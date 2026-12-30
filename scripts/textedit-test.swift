@@ -6,9 +6,9 @@ struct Failure: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
-func waitFor(_ what: String, timeout: Double = 10, _ done: () -> Bool) throws {
+func waitFor(_ what: String, timeout: Double = 10, _ done: () throws -> Bool) throws {
     let deadline = Date(timeIntervalSinceNow: timeout)
-    while !done() {
+    while try !done() {
         if Date() > deadline { throw Failure("timed out waiting for \(what)") }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.002))
     }
@@ -81,8 +81,17 @@ final class Document {
         return focused
     }
 
+    var focusLost: Failure {
+        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"
+        var focused: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(
+            axApp, kAXFocusedUIElementAttribute as CFString, &focused)
+        return Failure(
+            "the test document lost focus; frontmost: \(front), focus query: \(error.rawValue)")
+    }
+
     func text() throws -> String {
-        guard let area = focusedText else { throw Failure("the test document lost focus") }
+        guard let area = focusedText else { throw focusLost }
         return attribute(area, kAXValueAttribute) as? String ?? ""
     }
 
@@ -108,7 +117,7 @@ func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
 }
 
 func hold(in document: Document, while body: () throws -> Void) throws -> Date {
-    guard document.focusedText != nil else { throw Failure("the test document is not focused") }
+    guard document.focusedText != nil else { throw document.focusLost }
     post(rightOption, down: true, flags: rightOptionFlags)
     defer { post(rightOption, down: false, flags: []) }
     try body()
@@ -173,12 +182,12 @@ func dictate(_ rym: URL, _ wav: String, _ expected: String) throws {
     // paste lands with Option down and must neither pick it up nor cancel the recording.
     var visible = released
     let releasedAgain = try hold(in: page1) {
-        try waitFor("the first transcript") { (try? page1.text()) == expected }
+        try waitFor("the first transcript") { try page1.text() == expected }
         visible = Date()
         try waitFor("the clipboard to be restored") { readClipboard() == clipboard }
         guard NSPasteboard.general.changeCount > count else { throw Failure("clipboard unused") }
     }
-    try waitFor("the second transcript") { (try? page1.text()) == expected + expected }
+    try waitFor("the second transcript") { try page1.text() == expected + expected }
     let visibleAgain = Date()
     try waitFor("the clipboard to be restored again") { readClipboard() == clipboard }
 
