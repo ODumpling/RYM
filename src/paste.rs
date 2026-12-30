@@ -1,7 +1,8 @@
 use std::cell::Cell;
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use core_foundation::runloop::{CFRunLoop, CFRunLoopRunResult, kCFRunLoopDefaultMode};
 use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation, KeyCode};
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -13,6 +14,8 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSPasteboardWriting,
 };
 use objc2_foundation::{NSArray, NSData, NSString, ns_string};
+
+use crate::run_loop;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// A clipboard manager may read first, so leave time for the target app to read too.
@@ -35,6 +38,19 @@ pub struct Pasted {
 pub fn paste(text: &str) -> Result<Option<Pasted>> {
     ensure_access()?;
     paste_with(&NSPasteboard::generalPasteboard(), text, press_command_v)
+}
+
+/// Pastes from any other thread and waits for the result. The host must be running the main
+/// thread's run loop.
+pub fn paste_on_main_thread(text: &str) -> Result<Pasted> {
+    let (tx, rx) = channel();
+    let text = text.to_owned();
+    run_loop::perform(&CFRunLoop::get_main(), move || {
+        let _ = tx.send(paste(&text));
+    });
+    rx.recv()
+        .context("the main thread stopped before the paste")??
+        .context("no text to paste")
 }
 
 pub fn ensure_access() -> Result<()> {

@@ -64,21 +64,52 @@ impl Clip {
     }
 }
 
+/// Where takes record from.
+pub trait Source: Send {
+    fn open(&mut self) -> Result<Box<dyn Recording>>;
+}
+
+/// One open take. Dropping it discards the audio and releases the input.
+pub trait Recording {
+    fn finish(self: Box<Self>) -> Result<Clip>;
+}
+
+/// The default input device. Call [`ensure_microphone_access`] first.
+pub struct Microphone;
+
+impl Source for Microphone {
+    fn open(&mut self) -> Result<Box<dyn Recording>> {
+        Ok(Box::new(Recorder::start()?))
+    }
+}
+
+/// Every take yields the same clip.
+impl Source for Clip {
+    fn open(&mut self) -> Result<Box<dyn Recording>> {
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl Recording for Clip {
+    fn finish(self: Box<Self>) -> Result<Clip> {
+        Ok(*self)
+    }
+}
+
 #[derive(Default)]
 struct Capture {
     samples: Vec<f32>,
     error: Option<cpal::Error>,
 }
 
-/// An open microphone. Dropping it closes the device.
-pub struct Recorder {
+struct Recorder {
     stream: cpal::Stream,
     config: cpal::StreamConfig,
     capture: Arc<Mutex<Capture>>,
 }
 
 impl Recorder {
-    pub fn start() -> Result<Self> {
+    fn start() -> Result<Self> {
         let device = cpal::default_host()
             .default_input_device()
             .ok_or_else(|| anyhow!("no audio input device; connect or enable a microphone"))?;
@@ -108,12 +139,14 @@ impl Recorder {
             capture,
         })
     }
+}
 
-    pub fn finish(self) -> Result<Clip> {
+impl Recording for Recorder {
+    fn finish(self: Box<Self>) -> Result<Clip> {
         drop(self.stream);
         let capture = std::mem::take(&mut *self.capture.lock().unwrap());
         if let Some(error) = capture.error {
-            return Err(error).context("recording failed");
+            return Err(error).context("microphone: recording failed");
         }
         Clip::from_interleaved(
             &capture.samples,
