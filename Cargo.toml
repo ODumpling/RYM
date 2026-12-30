@@ -1,0 +1,23 @@
+[package]
+name = "rym"
+version = "0.1.0"
+edition = "2024"
+description = "Offline push-to-talk dictation for macOS"
+
+[dependencies]
+anyhow = "1"
+block2 = "0.6"
+clap = { version = "4", features = ["derive"] }
+core-foundation = "0.10"
+core-graphics = "0.25"
+cpal = "0.18"
+hound = "3.5"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSString"] }
+rubato = "5"
+whisper-rs = { version = "0.16", features = ["metal"] }
+
+[profile.dev]
+opt-level = 1
