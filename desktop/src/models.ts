@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useLive } from "./live";
 
 /** These mirror src-tauri/src/library.rs. */
@@ -36,9 +35,6 @@ export const hasModel = (groups: Group[], purpose: Purpose) =>
       group.models.some((model) => model.usable && model.usage !== "unused"),
   );
 
-export const download = ({ path }: Model) => invoke("download_model", { path });
-export const cancelDownload = ({ path }: Model) => invoke("cancel_download", { path });
-
 /** Like `size` in src-tauri/src/download.rs. */
 export const formatSize = (bytes: number) =>
-  bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.ceil(bytes / 1e6)} MB`;
+  bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`;

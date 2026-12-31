@@ -188,7 +188,7 @@ fn free_space(folder: &Path) -> Option<u64> {
 pub fn size(bytes: u64) -> String {
     match bytes {
         1_000_000_000.. => format!("{:.2} GB", bytes as f64 / 1e9),
-        _ => format!("{} MB", bytes.div_ceil(1_000_000)),
+        _ => format!("{:.0} MB", bytes as f64 / 1e6),
     }
 }
 

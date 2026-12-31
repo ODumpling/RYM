@@ -634,6 +634,8 @@ fn describe(
 pub fn check_files(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
+        // The check of a language model can take seconds.
+        publish(&app);
         let library = app.state::<Library>();
         for Group {
             purpose, models, ..
@@ -649,9 +651,9 @@ pub fn check_files(app: &AppHandle) {
                 let problem = purpose.check(&model.path).err();
                 let checked = Checked { stamp, problem };
                 library.checked.lock().unwrap().insert(model.path, checked);
+                publish(&app);
             }
         }
-        publish(&app);
     });
 }
 

@@ -1,0 +1,308 @@
+import AppKit
+import ApplicationServices
+import Network
+
+/// Stands in for the publisher of the models on this Mac.
+private final class Publisher {
+    enum Answer {
+        /// The first bytes of a file of this size, then nothing.
+        case stalls(size: Int)
+        case refuses
+        /// This file, in place of what RYM asked for.
+        case sends(Data)
+    }
+
+    private let listener = try! NWListener(using: .tcp, on: .any)
+    private let queue = DispatchQueue(label: "publisher")
+    private var answer = Answer.refuses
+    private var kept: [String] = []
+
+    /// The paths that RYM asked for.
+    var requests: [String] { queue.sync { kept } }
+    func next(_ answer: Answer) { queue.sync { self.answer = answer } }
+
+    func start() throws -> URL {
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connection.start(queue: self.queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, _, _ in
+                let request = String(decoding: data ?? Data(), as: UTF8.self)
+                self.kept.append(request.split(separator: " ").dropFirst().first.map(String.init) ?? "")
+                self.reply(on: connection)
+            }
+        }
+        listener.start(queue: queue)
+        try waitFor("the publisher to listen") { (listener.port?.rawValue ?? 0) != 0 }
+        return URL(string: "http://127.0.0.1:\(listener.port!.rawValue)")!
+    }
+
+    func stop() { listener.cancel() }
+
+    private func reply(on connection: NWConnection) {
+        func head(_ status: Int, _ length: Int) -> Data {
+            Data("HTTP/1.1 \(status) X\r\nConnection: close\r\nContent-Length: \(length)\r\n\r\n".utf8)
+        }
+        let close = NWConnection.SendCompletion.contentProcessed { _ in connection.cancel() }
+        switch answer {
+        case .refuses: connection.send(content: head(404, 0), completion: close)
+        case .stalls(let size):
+            let start = head(200, size) + Data(count: 50_000_000)
+            connection.send(content: start, completion: .contentProcessed { _ in })
+        case .sends(let file):
+            connection.send(content: head(200, file.count), completion: .contentProcessed { _ in })
+            connection.send(content: file, completion: close)
+        }
+    }
+}
+
+/// The memory of a process, as Activity Monitor shows it.
+private func memory(_ pid: pid_t) -> UInt64 {
+    var usage = rusage_info_v4()
+    _ = withUnsafeMutablePointer(to: &usage) {
+        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+            proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+        }
+    }
+    return usage.ri_phys_footprint
+}
+
+/// Switches, unloads and removes models in Settings, also during a take, and downloads one from a server
+/// on this Mac that fails. All files are copies. Needs the default model.
+func testModels(_ wav: URL, _ expected: String) throws {
+    let offline = ProcessInfo.processInfo.environment["RYM_OFFLINE"] == "1"
+    let files = FileManager.default
+    let publisher = Publisher()
+    let url = try publisher.start()
+    defer { publisher.stop() }
+    let page = Page("models page")
+    defer { page.window.close() }
+    let rym = try RYM(.app, hears: wav)
+    defer { rym.stop() }
+    rym.publisher = url
+
+    // A folder for models of its own, because this deletes some. A copy on the same disk takes no space.
+    let installed = URL.applicationSupportDirectory.appending(path: "rym/models/ggml-large-v3-turbo-q5_0.bin")
+    let folder = rym.folder.appending(path: "models")
+    try files.removeItem(at: folder)
+    try files.createDirectory(at: folder.appending(path: "downloads"), withIntermediateDirectories: true)
+    let shared = folder.appending(path: "ggml-large-v3-turbo-q5_0.bin")
+    try files.copyItem(at: installed.resolvingSymlinksInPath(), to: shared)
+    /// The user's own files: one in the folder of RYM, and a link to one elsewhere.
+    let inside = folder.appending(path: "mine.bin")
+    let target = rym.folder.appending(path: "elsewhere.bin"), link = rym.folder.appending(path: "link.bin")
+    try files.copyItem(at: shared, to: inside)
+    try files.copyItem(at: shared, to: target)
+    try files.createSymbolicLink(at: link, withDestinationURL: target)
+    /// The size of a download, but not one. It takes no space.
+    let gemma = folder.appending(path: "downloads/gemma-4-E2B_q4_0-it.gguf")
+    try Data("GGUF".utf8).write(to: gemma)
+    try FileHandle(forWritingTo: gemma).truncate(atOffset: 3_349_516_256)
+    let letters = rym.folder.appending(path: "letters.gguf")
+    try Data("not a model".utf8).write(to: letters)
+
+    func settings(_ name: String) -> URL { rym.folder.appending(path: "settings/\(name).json") }
+    // As a RYM without a library left them.
+    try JSONEncoder().encode(["path": inside.path]).write(to: settings("model"))
+    try JSONEncoder().encode(["path": letters.path]).write(to: settings("language-model"))
+    let mode: [String: Any] = [
+        "id": "1", "name": "Email", "prompt": "", "examples": [], "model": "local",
+        "context": ["selected_text": "off", "clipboard": "off"],
+    ]
+    try JSONSerialization.data(withJSONObject: ["selected": "plain", "custom": [mode]]).write(to: settings("modes"))
+    func chosen(_ name: String) -> String? {
+        let file = try? JSONSerialization.jsonObject(with: Data(contentsOf: settings(name))) as? [String: Any]
+        return file?["path"] as? String
+    }
+
+    let app = App(rym)
+    let whisper = "Whisper large-v3-turbo"
+    func says(_ model: String) -> String {
+        app.row(model).map { texts(tree($0)).joined(separator: "\n") } ?? "nothing"
+    }
+    func expect(_ model: String, _ text: String, timeout: Double = 60) throws {
+        try waitFor("\(model) to say \(text), not \(says(model))", timeout: timeout) { says(model).contains(text) }
+    }
+    func button(_ label: String, of model: String) -> AXUIElement? {
+        app.row(model).flatMap {
+            find($0) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(label, $0) }
+        }
+    }
+    func click(_ label: String, of model: String) throws {
+        try app.press("\(label) of \(model)") { button(label, of: model) }
+    }
+    func dictate(_ during: () throws -> Void = {}) throws {
+        try page.focus()
+        page.text.string = ""
+        try hold(in: page) {
+            pump(0.4)
+            try during()
+        }
+        try waitFor("the text, not \(page.text.string)", timeout: 90) { page.text.string == expected }
+    }
+    func shot(_ name: String, _ model: String) throws {
+        app.row(model).map { _ = AXUIElementPerformAction($0, "AXScrollToVisible" as CFString) }
+        pump(0.3)
+        try picture(name, rym, .normal)
+    }
+
+    // MARK: What is there
+
+    try rym.start()
+    try app.openSettings()
+    try expect("mine.bin", "your own file · works with RYM")
+    try expect("mine.bin", "In use. Loaded.")
+    try expect("letters.gguf", "RYM cannot use letters.gguf: the file is not a GGUF model.")
+    try expect("Gemma 4 E2B", "3.35 GB · downloaded by RYM · does not work with RYM")
+    try shot("models", "Speech model")
+    try shot("models-formatting", "Language model")
+    try dictate()
+    print("PASS an earlier choice is still in use, and each file shows its size, owner, use and defect")
+
+    // MARK: Switching
+
+    try dictate { try click("Use", of: whisper) }
+    try expect(whisper, "In use. Loaded.")
+    try expect("mine.bin", "your own file")
+    try check("the default is the choice", chosen("model") == nil)
+    // Two takes, so that the switch comes while one is transcribed and one waits.
+    try page.focus()
+    page.text.string = ""
+    for _ in 0..<2 { try hold(in: page) { pump(0.4) } }
+    try click("Use", of: "mine.bin")
+    try waitFor("both texts, not \(page.text.string)", timeout: 120) {
+        page.text.string.components(separatedBy: expected).count == 3
+    }
+    try expect("mine.bin", "In use. Loaded.")
+    print("PASS a switch during a recording and during a transcription loses no take, and the old model stays in the list")
+
+    // MARK: Unloading
+
+    let before = memory(rym.pid)
+    try dictate {
+        try click("Unload", of: "mine.bin")
+        try expect("mine.bin", "Not loaded")
+    }
+    try expect("mine.bin", "In use. Loaded.")
+    try click("Unload", of: "mine.bin")
+    try expect("mine.bin", "Not loaded")
+    let after = memory(rym.pid)
+    print("memory: \(before / 1_000_000) MB loaded, \(after / 1_000_000) MB unloaded")
+    try check("unloading frees memory", after + 50_000_000 < before)
+    try shot("models-unloaded", "mine.bin")
+    try dictate()
+    try expect("mine.bin", "In use. Loaded.")
+    print("PASS unloading frees the memory, and the next take loads the model again")
+
+    // MARK: Removing
+
+    try click("Remove…", of: "mine.bin")
+    try expect("Speech model", "Use another speech model before you remove this one.")
+    try click("Use", of: whisper)
+    try expect(whisper, "In use. Loaded.")
+    try click("Remove…", of: "mine.bin")
+    try waitFor("the question") { app.dialog.contains { $0.contains("The file stays at") } }
+    try app.click("Cancel")
+    try expect("mine.bin", "your own file")
+    try click("Remove…", of: "mine.bin")
+    try app.click("Remove")
+    try waitFor("the row to go") { app.row("mine.bin") == nil }
+    try check("the user's file in RYM's folder stays", files.contentsEqual(atPath: inside.path, andPath: shared.path))
+
+    try JSONEncoder().encode(["path": link.path]).write(to: settings("model"))
+    try rym.quit()
+    try rym.start()
+    try app.openSettings()
+    try expect("link.bin", "In use. Loaded.")
+    try click("Use", of: whisper)
+    try expect(whisper, "In use. Loaded.")
+    try click("Remove…", of: "link.bin")
+    try app.click("Remove")
+    try waitFor("the row to go") { app.row("link.bin") == nil }
+    try check("the link stays", (try? files.destinationOfSymbolicLink(atPath: link.path)) == target.path)
+    try check("its target stays", files.contentsEqual(atPath: target.path, andPath: shared.path))
+
+    try click("Remove…", of: "letters.gguf")
+    try waitFor("the warning") {
+        app.dialog.contains { $0.contains("The mode needs it") && $0.hasSuffix("choose another model: Email.") }
+    }
+    try picture("models-remove", rym, .modalPanel)
+    try app.click("Remove")
+    try waitFor("the row to go") { app.row("letters.gguf") == nil }
+    try check("the file stays", files.fileExists(atPath: letters.path))
+    try check("no language model is the choice", chosen("language-model") == nil)
+
+    try click("Remove…", of: "Gemma 4 E2B")
+    try waitFor("the question") { app.dialog.contains { $0.contains("deletes the file, which frees 3.35 GB") } }
+    try app.click("Remove")
+    try waitFor("the download to go") { !files.fileExists(atPath: gemma.path) }
+    try dictate()
+    print("PASS removing deletes a download only. A file of the user stays, also in RYM's folder or behind a link")
+
+    // MARK: What a mode needs
+
+    try app.openSettings()
+    try app.click("Edit")
+    try waitFor("what the mode needs") {
+        app.row("Edit Email").map { texts(tree($0)).joined() }?.contains("3.35 GB, from huggingface.co/google/") ?? false
+    }
+    try shot("models-required", "Edit Email")
+    try app.click("Cancel")
+    print("PASS a mode for a model on this Mac shows the download that it needs")
+
+    // MARK: Downloads
+
+    if offline {
+        try click("Download", of: "Gemma 4 E2B")
+        try expect("Gemma 4 E2B", "The download failed: ")
+        try dictate()
+        return print("PASS without a network, the installed models work, and a download says that it failed")
+    }
+    let partial = URL(filePath: shared.path + ".part")
+    let size = 574_041_195
+    guard try files.attributesOfItem(atPath: shared.path)[.size] as? Int != size else {
+        return print("SKIP failed downloads: RYM offers none for the default model, because it is there")
+    }
+    let old = try Data(contentsOf: shared, options: .mappedIfSafe)
+    func unchanged(_ when: String) throws {
+        try check("the old file stays \(when)", try Data(contentsOf: shared, options: .mappedIfSafe) == old)
+        try waitFor("nothing to be left \(when)") { !files.fileExists(atPath: partial.path) }
+    }
+    try expect(whisper, "A download replaces it.")
+    publisher.next(.refuses)
+    try click("Download", of: whisper)
+    try expect(whisper, "The download failed: the server refused the download")
+    try unchanged("after a refusal")
+    publisher.next(.sends(Data(count: 1000)))
+    try click("Download", of: whisper)
+    try expect(whisper, "The download failed: the server sent a different file than expected.")
+    try unchanged("after a wrong file")
+    try shot("models-failed", whisper)
+    publisher.next(.stalls(size: size))
+    try click("Download", of: whisper)
+    try expect(whisper, " of 574 MB")
+    try check("a download goes to another file", files.fileExists(atPath: partial.path))
+    try shot("models-downloading", whisper)
+    try dictate()
+    try click("Cancel Download", of: whisper)
+    try waitFor("the download to end") { button("Download", of: whisper) != nil }
+    try unchanged("after a cancelled one")
+    try click("Download", of: whisper)
+    try expect(whisper, " of 574 MB")
+    try rym.quit()
+    try rym.start()
+    try unchanged("after RYM quit during one")
+    try check("RYM asks for the same file each time", Set(publisher.requests).count == 1)
+    try check("RYM asks for the pinned file", publisher.requests[0].hasPrefix("/ggerganov/whisper.cpp/resolve/5359861c"))
+    try dictate()
+    print("PASS a refused, wrong, cancelled or interrupted download leaves the working model as it was")
+    try rym.quit()
+}
+
+private extension App {
+    /// The texts of a question that RYM asks.
+    var dialog: [String] {
+        windows(element).filter { !isNamed("RYM Settings", $0) }.flatMap { texts(tree($0)) }
+            + (window.map { children($0).filter { string($0, kAXRoleAttribute) == kAXSheetRole } } ?? [])
+            .flatMap { texts(tree($0)) }
+    }
+}

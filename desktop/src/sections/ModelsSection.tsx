@@ -1,8 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useId, useState } from "react";
 import {
-  cancelDownload,
-  download,
   formatSize,
   type Group,
   type Model,
@@ -36,8 +34,7 @@ export function ModelsSection() {
       ))}
       {!!downloaded && (
         <p className="note">
-          The models that RYM downloaded take {formatSize(downloaded)} of disk space. Your own files
-          stay where they are.
+          {`The models that RYM downloaded take ${formatSize(downloaded)} of disk space.`}
         </p>
       )}
     </section>
@@ -99,9 +96,10 @@ function ModelRow(props: { purpose: Purpose; model: Model; busy: boolean; remove
           {model.problem && <p>{model.problem}</p>}
           <p>{usages[usage](model)}</p>
         </div>
-        <Download model={model} />
+        <Offer model={model} />
       </div>
       <div className="actions">
+        <DownloadButton model={model} />
         {model.usable && usage === "unused" && (
           <button aria-disabled={busy} onClick={act("use_model", { path })}>
             Use
@@ -143,35 +141,34 @@ const usages: Record<Model["usage"], (model: Model) => string | false> = {
 };
 
 /** What a download needs before it starts, and how far it is. */
-function Download({ model }: { model: Model }) {
+function Offer({ model: { download: offer, installed, received, size } }: { model: Model }) {
   const id = useId();
-  const { download: offer, installed, received } = model;
   if (received !== null) {
-    const size = offer?.size ?? model.size ?? 0;
+    const total = offer?.size ?? size ?? 0;
     return (
-      <div className="download">
-        <div>
-          <span id={id}>Downloading</span>
-          <progress aria-labelledby={id} max={size} value={received} />
-          <p className="numbers">
-            {formatSize(received)} of {formatSize(size)}
-          </p>
-        </div>
-        <button onClick={() => cancelDownload(model)}>Cancel Download</button>
-      </div>
+      <>
+        <p id={id}>Downloading…</p>
+        <progress aria-labelledby={id} max={total} value={received} />
+        <p className="numbers">{`${formatSize(received)} of ${formatSize(total)}`}</p>
+      </>
     );
   }
   return (
     offer && (
-      <div className="download">
-        <p>
-          {installed && "This is not the file that RYM offers. A download replaces it. "}
-          {formatSize(offer.size)}, from {offer.page}
-        </p>
-        <button onClick={() => download(model)}>Download</button>
-      </div>
+      <p>
+        {installed && "This is not the file that RYM offers. A download replaces it. "}
+        {`${formatSize(offer.size)}, from ${offer.page}`}
+      </p>
     )
   );
+}
+
+function DownloadButton({ model }: { model: Model }) {
+  const { path, received, download } = model;
+  if (received !== null) {
+    return <button onClick={() => invoke("cancel_download", { path })}>Cancel Download</button>;
+  }
+  return download && <button onClick={() => invoke("download_model", { path })}>Download</button>;
 }
 
 /** Shown by a feature that cannot work yet, before the user turns it on: what it needs, and how to get it. */
@@ -189,7 +186,12 @@ export function RequiredModel({ purpose }: { purpose: Purpose }) {
       {model && (
         <>
           {model.problem && <p role="status">{model.problem}</p>}
-          <Download model={model} />
+          <div className="download">
+            <div>
+              <Offer model={model} />
+            </div>
+            <DownloadButton model={model} />
+          </div>
         </>
       )}
     </>
