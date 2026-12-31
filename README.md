@@ -77,7 +77,7 @@ curl -L --fail --create-dirs \
 
 ## Run the app
 
-RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has Pause, Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [mode](#modes), Pause, Settings and Quit.
 
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
@@ -89,6 +89,17 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 - Closing Settings does not stop dictation. Open the app again to bring Settings back.
 - Pause discards a recording in progress. RYM does not record until you choose Resume, even if you quit and reopen it.
 - Opening a second copy does nothing while RYM runs.
+
+### Modes
+
+A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words as RYM hears them, without a language model. In Settings you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
+
+**RYM cannot apply your modes yet.** It keeps them and you can choose one, but every mode still pastes the plain transcript.
+
+- The menu shows the active mode. Choose another one there or in Settings. RYM remembers it.
+- A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives.
+- If you delete the active mode, RYM goes back to Plain.
+- They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain only and keeps a copy as `modes.json.unreadable`.
 
 ### History
 
@@ -103,7 +114,7 @@ RYM keeps no dictation unless you turn on "Save dictations" in Settings. Then it
 
 Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G opens a folder by its path.
 
-- `Application Support/rym` has the settings, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
+- `Application Support/rym` has the settings, your modes, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
 macOS also remembers the permissions. To make it forget them, run this while `RYM.app` is still installed:
@@ -173,6 +184,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `textedit-cli`, `textedit-app` | Takes into a disposable TextEdit document: back to back, cancelled, too short, silent, after a change of focus, into a password field, after a failed paste, and with something copied meanwhile |
 | `overlay` | The overlay of the app never takes the keyboard |
 | `shortcuts` | Every shortcut key, picked in Settings |
+| `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |

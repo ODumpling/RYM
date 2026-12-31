@@ -4,7 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -17,15 +17,21 @@ impl Store {
         Self(dir)
     }
 
-    /// Returns the default if nothing was saved, or if the file is unreadable.
+    /// Returns the default if nothing was saved, or if the file is unreadable. The next `save`
+    /// replaces such a file, so this keeps a copy of it.
     pub fn load<T: DeserializeOwned + Default>(&self, name: &str) -> T {
         let path = self.path(name);
         let read = match fs::read(&path) {
             Err(error) if error.kind() == ErrorKind::NotFound => return T::default(),
             read => read.context("cannot read it"),
         };
-        read.and_then(|json| Ok(serde_json::from_slice(&json)?))
+        // The error of `serde_json` can quote the file, which can have the user's prompts.
+        let place = |error: serde_json::Error| {
+            anyhow!("line {}, column {}", error.line(), error.column()).context("cannot use it")
+        };
+        read.and_then(|json| serde_json::from_slice(&json).map_err(place))
             .unwrap_or_else(|error| {
+                let _ = fs::copy(&path, path.with_extension("json.unreadable"));
                 eprintln!("ignoring {}: {error:#}", path.display());
                 T::default()
             })
@@ -60,6 +66,9 @@ mod tests {
         assert_eq!(store.load::<Vec<u8>>("a"), [3]);
         fs::write(dir.join("settings/a.json"), "{").unwrap();
         assert!(store.load::<Vec<u8>>("a").is_empty());
+        store.save("a", &[4]).unwrap();
+        let kept = fs::read_to_string(dir.join("settings/a.json.unreadable"));
+        assert_eq!(kept.unwrap(), "{");
         assert_eq!(store.load::<String>("b"), "other");
         fs::remove_dir_all(dir).unwrap();
     }

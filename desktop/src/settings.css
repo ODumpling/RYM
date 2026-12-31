@@ -115,13 +115,77 @@ input[type="checkbox"] {
   margin: 1px 0;
 }
 
-input[type="search"] {
+input[type="search"],
+input[type="text"],
+textarea {
   display: block;
   box-sizing: border-box;
   width: 100%;
   height: 24px;
   margin: 4px 0 0;
   font: inherit;
+}
+
+textarea {
+  height: auto;
+  resize: vertical;
+}
+
+.choice {
+  display: flex;
+  gap: 8px;
+}
+
+.choice input {
+  flex-shrink: 0;
+  margin: 2px 0 0;
+}
+
+.choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The start of the instructions. */
+.choice > span > span {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--secondary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.editor {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.editor > button {
+  align-self: flex-start;
+}
+
+.editor > p:empty {
+  display: none;
+}
+
+.editor > .actions {
+  justify-content: flex-end;
+}
+
+.editor fieldset {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.editor fieldset label {
+  width: 100%;
 }
 
 /* Lines up with the field, below its label. */

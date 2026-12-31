@@ -7,6 +7,7 @@ mod dictation;
 mod download;
 mod history;
 mod model;
+mod modes;
 mod overlay;
 mod permissions;
 mod shortcuts;
@@ -24,6 +25,7 @@ use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder
 use crate::dictation::Dictation;
 use crate::history::History;
 use crate::model::Model;
+use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
 use crate::store::Store;
 
@@ -40,6 +42,7 @@ fn main() -> Result<()> {
     let mut app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ShortcutSettings::load(&store))
+        .manage(Modes::load(&store))
         .manage(store)
         .manage(Dictation::default())
         .manage(Model::default())
@@ -54,6 +57,11 @@ fn main() -> Result<()> {
             model::use_default_model,
             model::download_model,
             model::cancel_download,
+            modes::modes,
+            modes::select_mode,
+            modes::save_mode,
+            modes::duplicate_mode,
+            modes::delete_mode,
             overlay::overlay,
             overlay::overlay_drawn,
             overlay::overlay_sound,
