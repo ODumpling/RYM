@@ -27,6 +27,7 @@ pub struct History {
 
 /// What the commands and the writer share.
 struct Shared {
+    store: Store,
     current: Mutex<Current>,
     publish: Box<dyn Fn(View) + Send + Sync>,
 }
@@ -37,13 +38,21 @@ struct Current {
     problem: Option<String>,
 }
 
-/// Belongs to the thread that reads the engine's events. The writer has its own, so that a slow
-/// disk holds up nothing.
 struct Takes {
     /// The take whose delivery has not ended.
     delivering: Option<(TakeId, Entry)>,
     /// `None` once the app is exiting.
-    writer: Option<(Sender<Entry>, JoinHandle<()>)>,
+    writer: Option<(Sender<Change>, JoinHandle<()>)>,
+}
+
+/// The writer makes one change at a time, in order. So a slow disk holds up nothing else, and a take
+/// that ended before the user enabled or cleared the history does not turn up in it afterwards.
+enum Change {
+    /// Does nothing if the history is off.
+    Save(Entry),
+    Enable(bool),
+    Delete(i64),
+    Clear,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -61,18 +70,20 @@ pub struct View {
 }
 
 pub fn create(app: &AppHandle) -> Result<()> {
-    let Saved { enabled } = app.state::<Store>().load(NAME);
+    let store = app.state::<Store>().inner().clone();
     let path = rym::data_dir()?.join("history.sqlite3");
     let handle = app.clone();
-    app.manage(History::new(enabled, path, move |view| {
+    app.manage(History::new(store, path, move |view| {
         let _ = handle.emit(NAME, view);
     }));
     Ok(())
 }
 
 impl History {
-    fn new(enabled: bool, path: PathBuf, publish: impl Fn(View) + Send + Sync + 'static) -> Self {
+    fn new(store: Store, path: PathBuf, publish: impl Fn(View) + Send + Sync + 'static) -> Self {
+        let Saved { enabled } = store.load(NAME);
         let shared = Arc::new(Shared {
+            store,
             current: Mutex::new(Current {
                 enabled,
                 database: Database::new(path),
@@ -80,11 +91,11 @@ impl History {
             }),
             publish: Box::new(publish),
         });
-        let (sender, entries) = channel::<Entry>();
+        let (sender, changes) = channel();
         let writing = shared.clone();
         let thread = thread::spawn(move || {
-            for entry in entries {
-                writing.save(&entry);
+            for change in changes {
+                writing.make(change);
             }
         });
         Self {
@@ -110,7 +121,7 @@ impl History {
                     .delivering
                     .take_if(|(delivering, _)| delivering == take);
                 if let (Some((_, entry)), Some((writer, _))) = (ended, &takes.writer) {
-                    let _ = writer.send(entry);
+                    let _ = writer.send(Change::Save(entry));
                 }
             }
             Event::Cancelled { take } => {
@@ -119,6 +130,12 @@ impl History {
                     .take_if(|(delivering, _)| delivering == take);
             }
             _ => {}
+        }
+    }
+
+    fn send(&self, change: Change) {
+        if let Some((writer, _)) = &self.takes.lock().unwrap().writer {
+            let _ = writer.send(change);
         }
     }
 
@@ -138,40 +155,29 @@ impl Shared {
         self.current.lock().unwrap()
     }
 
-    fn save(&self, entry: &Entry) {
+    /// Makes the change and tells the windows about it, or why it failed.
+    fn make(&self, change: Change) {
         let mut current = self.current();
-        // Asked here, so that nothing is written once the user has turned it off.
-        if current.enabled {
-            let saved = current.database.insert(entry);
-            self.finish(current, "RYM could not save the last dictation", saved);
-        }
-    }
-
-    fn enable(&self, store: &Store, enabled: bool) {
-        let mut current = self.current();
-        let saved = store.save(NAME, &Saved { enabled });
-        if saved.is_ok() {
-            current.enabled = enabled;
-        }
-        self.finish(current, "RYM could not change this setting", saved);
-    }
-
-    fn delete(&self, time: i64) {
-        let mut current = self.current();
-        let deleted = current.database.delete(time);
-        self.finish(current, "RYM could not delete the dictation", deleted);
-    }
-
-    fn clear(&self) {
-        let mut current = self.current();
-        let cleared = current.database.clear();
-        self.finish(current, "RYM could not clear the history", cleared);
-    }
-
-    /// Tells the windows about a change, or why it failed. Publishes before it releases `current`,
-    /// so that the windows hear of changes in order.
-    fn finish(&self, mut current: MutexGuard<Current>, failure: &str, changed: Result<()>) {
-        current.problem = changed
+        let (failure, made) = match change {
+            Change::Save(_) if !current.enabled => return,
+            Change::Save(entry) => (
+                "RYM could not save the last dictation",
+                current.database.insert(&entry),
+            ),
+            Change::Enable(enabled) => {
+                let saved = self.store.save(NAME, &Saved { enabled });
+                if saved.is_ok() {
+                    current.enabled = enabled;
+                }
+                ("RYM could not change this setting", saved)
+            }
+            Change::Delete(time) => (
+                "RYM could not delete the dictation",
+                current.database.delete(time),
+            ),
+            Change::Clear => ("RYM could not clear the history", current.database.clear()),
+        };
+        current.problem = made
             .err()
             .map(|error| format!("{failure}: {}.", reason(&error)));
         if let Some(problem) = &current.problem {
@@ -192,16 +198,11 @@ impl Current {
     }
 }
 
-// Each command can wait for the disk, so none runs on the main thread.
+// These two can wait for the disk, so they do not run on the main thread.
 
 #[tauri::command(async)]
 pub fn history(history: State<History>) -> View {
     history.shared.current().view()
-}
-
-#[tauri::command(async)]
-pub fn enable_history(history: State<History>, store: State<Store>, enabled: bool) {
-    history.shared.enable(&store, enabled);
 }
 
 /// The newest dictations with these words, or the newest of all without words.
@@ -215,9 +216,14 @@ pub fn search_history(
     found.map_err(|error| format!("RYM could not read the history: {}.", reason(&error)))
 }
 
-#[tauri::command(async)]
+#[tauri::command]
+pub fn enable_history(history: State<History>, enabled: bool) {
+    history.send(Change::Enable(enabled));
+}
+
+#[tauri::command]
 pub fn delete_dictation(history: State<History>, time: i64) {
-    history.shared.delete(time);
+    history.send(Change::Delete(time));
 }
 
 /// Deletes every dictation, if the user confirms it.
@@ -235,7 +241,7 @@ pub fn clear_history(window: WebviewWindow) {
         .parent(&window)
         .show(move |confirmed| {
             if confirmed {
-                app.state::<History>().shared.clear();
+                app.state::<History>().send(Change::Clear);
             }
         });
 }
@@ -271,7 +277,6 @@ mod tests {
     /// A temporary data folder with a history in it.
     struct Data {
         dir: PathBuf,
-        store: Store,
         history: History,
         views: Receiver<View>,
     }
@@ -281,9 +286,8 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("rym-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
-            let (history, views) = open(&dir, Saved::default().enabled);
+            let (history, views) = open(&dir);
             Self {
-                store: Store::new(dir.join("settings")),
                 dir,
                 history,
                 views,
@@ -292,13 +296,19 @@ mod tests {
 
         fn restart(&mut self) {
             self.history.release();
-            let Saved { enabled } = self.store.load(NAME);
-            (self.history, self.views) = open(&self.dir, enabled);
+            (self.history, self.views) = open(&self.dir);
         }
 
-        fn enable(&self, enabled: bool) {
-            self.history.shared.enable(&self.store, enabled);
-            self.views.recv().unwrap();
+        /// Makes the change and returns the view after it.
+        fn change(&self, change: Change) -> View {
+            while self.views.try_recv().is_ok() {}
+            self.history.send(change);
+            self.views.recv_timeout(Duration::from_secs(5)).unwrap()
+        }
+
+        fn delete_newest(&self) {
+            let entries = self.history.shared.current().database.search("", 1);
+            self.change(Change::Delete(entries.unwrap()[0].time));
         }
 
         /// Runs one take per text through a real engine, and returns the events that end them.
@@ -343,11 +353,15 @@ mod tests {
         }
     }
 
-    fn open(dir: &Path, enabled: bool) -> (History, Receiver<View>) {
+    fn open(dir: &Path) -> (History, Receiver<View>) {
         let (sender, views) = channel();
         let publish = move |view| drop(sender.send(view));
         (
-            History::new(enabled, dir.join("history.sqlite3"), publish),
+            History::new(
+                Store::new(dir.join("settings")),
+                dir.join("history.sqlite3"),
+                publish,
+            ),
             views,
         )
     }
@@ -388,8 +402,8 @@ mod tests {
         let data = Data::new("history-off");
         assert_eq!(data.dictate(&["a private thought"], confirmed).len(), 1);
         assert!(data.found("").is_empty());
-        data.history.shared.delete(1);
-        data.history.shared.clear();
+        data.change(Change::Delete(1));
+        data.change(Change::Clear);
         data.history.release();
         assert!(data.files().is_empty());
     }
@@ -397,7 +411,7 @@ mod tests {
     #[test]
     fn keeps_each_finished_text_whether_or_not_it_arrived() {
         let mut data = Data::new("history-on");
-        data.enable(true);
+        data.change(Change::Enable(true));
         data.dictate(&["pasted", "", "also pasted"], confirmed);
         data.dictate(&["maybe"], || Ok(Delivery::Unconfirmed));
         data.dictate(&["skipped"], || {
@@ -425,19 +439,18 @@ mod tests {
         let file = fs::metadata(data.dir.join("history.sqlite3")).unwrap();
         assert_eq!(file.permissions().mode() & 0o777, 0o600);
 
-        data.enable(false);
+        data.change(Change::Enable(false));
         data.dictate(&["after it was turned off"], confirmed);
         data.restart();
         assert_eq!(data.found(""), all);
-        let entries = data.history.shared.current().database.search("", 1);
-        data.history.shared.delete(entries.unwrap()[0].time);
+        data.delete_newest();
         assert_eq!(data.found(""), all[1..]);
     }
 
     #[test]
     fn finds_words_by_their_start() {
         let data = Data::new("history-search");
-        data.enable(true);
+        data.change(Change::Enable(true));
         let texts = [
             "Don't move the meeting.",
             "Call Ren\u{e9} AND the caf\u{e9}",
@@ -469,7 +482,7 @@ mod tests {
     #[test]
     fn deleted_text_is_gone_from_the_files_and_stays_gone() {
         let mut data = Data::new("history-delete");
-        data.enable(true);
+        data.change(Change::Enable(true));
         let words = |number: usize| format!("alpha{number:05} omega{number:05}");
         let time = |number: usize| 1 + number as i64;
         {
@@ -482,7 +495,7 @@ mod tests {
         }
         assert!(on_disk(&data, "omega00250"));
         for number in (0..500).step_by(50) {
-            data.history.shared.delete(time(number));
+            data.change(Change::Delete(time(number)));
         }
         data.restart();
         for number in 0..500 {
@@ -492,7 +505,7 @@ mod tests {
             assert_eq!(on_disk(&data, &word), kept, "{word}");
         }
 
-        data.history.shared.clear();
+        data.change(Change::Clear);
         assert!(data.found("omega").is_empty());
         assert_eq!(data.files(), ["settings"]);
         data.restart();
@@ -501,15 +514,14 @@ mod tests {
         // The last entry takes the file with it.
         data.dictate(&["one more"], confirmed);
         data.views.recv().unwrap();
-        let entries = data.history.shared.current().database.search("", 1);
-        data.history.shared.delete(entries.unwrap()[0].time);
+        data.delete_newest();
         assert_eq!(data.files(), ["settings"]);
     }
 
     #[test]
     fn a_failed_write_does_not_prevent_the_delivery() {
         let data = Data::new("history-broken");
-        data.enable(true);
+        data.change(Change::Enable(true));
         let path = data.dir.join("history.sqlite3");
         fs::write(&path, "this is not a database, but it is long enough").unwrap();
         let ends = data.dictate(&["one", "two"], confirmed);
@@ -528,8 +540,7 @@ mod tests {
         assert!(data.views.recv().unwrap().problem.is_some());
 
         // The way out of a broken file.
-        data.history.shared.clear();
-        assert_eq!(data.views.recv().unwrap().problem, None);
+        assert_eq!(data.change(Change::Clear).problem, None);
         data.dictate(&["three"], confirmed);
         assert_eq!(data.views.recv().unwrap().problem, None);
         assert_eq!(data.found(""), ["three"]);
@@ -538,11 +549,31 @@ mod tests {
     #[test]
     fn a_slow_disk_does_not_delay_the_next_take() {
         let data = Data::new("history-slow");
-        data.enable(true);
+        data.change(Change::Enable(true));
         let writing = data.history.shared.current();
         assert_eq!(data.dictate(&["one", "two"], confirmed).len(), 2);
         drop(writing);
         data.history.release();
         assert_eq!(data.found(""), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_take_that_ended_before_a_change_does_not_outlive_it() {
+        let data = Data::new("history-order");
+        for (first, last) in [
+            (Change::Enable(false), Change::Enable(true)),
+            (Change::Enable(true), Change::Clear),
+        ] {
+            data.change(first);
+            // The writer has not come to the take yet.
+            let writing = data.history.shared.current();
+            data.dictate(&["before"], confirmed);
+            data.history.send(last);
+            drop(writing);
+            data.dictate(&["after"], confirmed);
+            data.change(Change::Enable(true));
+            assert_eq!(data.found(""), ["after"]);
+            data.change(Change::Clear);
+        }
     }
 }
