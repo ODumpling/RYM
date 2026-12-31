@@ -7,7 +7,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub fn folder(data_dir: &Path) -> PathBuf {
     data_dir.join("mcp")
@@ -15,6 +15,14 @@ pub fn folder(data_dir: &Path) -> PathBuf {
 
 pub fn path(data_dir: &Path) -> PathBuf {
     folder(data_dir).join("socket")
+}
+
+/// The system has a small limit, 103 bytes on macOS.
+pub fn check_length(path: &Path) -> io::Result<()> {
+    let error = "the path of RYM's data folder is too long for sharing";
+    SocketAddr::from_pathname(path)
+        .map(|_| ())
+        .map_err(|_| io::Error::new(ErrorKind::InvalidFilename, error))
 }
 
 /// Makes the folder private and locks it. The system releases the lock if the app crashes.
@@ -64,9 +72,16 @@ pub fn listen(path: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
+/// Tells a file from one that takes its place later, which can get the same number.
+pub type Identity = (u64, u64, Option<SystemTime>);
+
+pub fn identity(path: &Path) -> io::Result<Identity> {
+    fs::symlink_metadata(path).map(|file| (file.dev(), file.ino(), file.created().ok()))
+}
+
 /// Unlike the standard library, this does not wait if too many others do. That is `WouldBlock`.
 pub fn connect(path: &Path) -> io::Result<UnixStream> {
-    SocketAddr::from_pathname(path)?;
+    check_length(path)?;
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     address.sun_family = libc::AF_UNIX as libc::sa_family_t;
     for (to, from) in address.sun_path.iter_mut().zip(path.as_os_str().as_bytes()) {

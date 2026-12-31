@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use crate::protocol::{
     Answer, Kind, Listed, MAX_ANSWER, MAX_REQUEST, Quote, Request, Shared, line,
 };
-use crate::socket;
+use crate::socket::{self, Identity};
 
 const MAX_SHARES: usize = 32;
 const MAX_TITLE: usize = 200;
@@ -60,6 +60,8 @@ pub struct Active {
 pub struct Broker {
     state: Arc<State>,
     path: PathBuf,
+    /// Of the socket at `path`.
+    identity: Identity,
     /// Dropping the first ends the second.
     accepting: Option<(UnixStream, JoinHandle<()>)>,
     /// Keeps other apps away from the socket.
@@ -101,8 +103,10 @@ impl Broker {
     /// Starts to listen in the app's data folder, with nothing shared.
     pub fn start(data_dir: &Path) -> io::Result<Self> {
         let path = socket::path(data_dir);
+        socket::check_length(&path)?;
         let claim = socket::claim(&socket::folder(data_dir))?;
         let listener = socket::listen(&path)?;
+        let identity = socket::identity(&path)?;
         let state = Arc::new(State {
             inner: Mutex::default(),
             disconnected: Condvar::new(),
@@ -115,6 +119,7 @@ impl Broker {
         Ok(Self {
             state,
             path,
+            identity,
             accepting: Some((stop, thread)),
             _claim: claim,
         })
@@ -206,7 +211,9 @@ impl Drop for Broker {
         for connection in self.state.inner.lock().unwrap().connections.values() {
             let _ = connection.stream.shutdown(Shutdown::Both);
         }
-        let _ = fs::remove_file(&self.path);
+        if socket::identity(&self.path).is_ok_and(|identity| identity == self.identity) {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
