@@ -70,7 +70,7 @@ pub fn send(
     let request = request(url, headers, json).ok_or(Failure::Unreachable)?;
     let task = unsafe { session.dataTaskWithRequest_completionHandler(&request, &done) };
     // The first request of an app takes macOS tens of milliseconds to prepare.
-    if cancelled() || !may_send() {
+    if !may_send() || cancelled() {
         session.invalidateAndCancel();
         return Err(Failure::Cancelled);
     }

@@ -97,9 +97,9 @@ pub fn provider(app: &AppHandle) -> Provider {
             Ok((service.url, key))
         },
         move |request| {
-            let has_key = Service::current().is_ok_and(|service| Item(service.item).exists());
             let modes = app.state::<Modes>();
-            has_key && modes.current().may_send(&request.mode, &request.context)
+            let may_send = modes.current().may_send(&request.mode, &request.context);
+            may_send && Service::current().is_ok_and(|service| Item(service.item).exists())
         },
     )
 }
