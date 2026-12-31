@@ -356,19 +356,23 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     try controls.expect("Recording a meeting")
     try indicators.expect(["mic", "aud"], "after Resume")
     pump(0.5)
-    let again = now()
+    let resounding = now()
 
+    // Across both changes, so that sound outside of the reported times would show.
+    let aside = try Tone(2600, on: microphone, in: folder)
+    pump(0.8)
+    let muting = now()
     try controls.click("Mute Me")
     try controls.expect("Muted")
     try indicators.expect(["aud"], "while muted")
     let muted = now()
-    let aside = try Tone(2600, on: microphone, in: folder)
     pump(1.2)
-    aside.stop()
-    pump(0.3)
     let unmuted = now()
     try controls.click("Unmute Me")
     try indicators.expect(["mic", "aud"], "after Unmute")
+    pump(0.8)
+    let aloud = now()
+    aside.stop()
     try check("the window never takes the keyboard", page.hasKeyboard && page.text.string.isEmpty)
 
     // A headset, made in software from the same input. macOS removes it as if someone unplugged it.
@@ -424,7 +428,7 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     // An app that stalls while it plays. A tap can lose its sound then, but the user does not.
     try setDefault(kAudioHardwarePropertyDefaultOutputDevice, microphone)
     let song = folder.appending(path: "song.wav")
-    try write((0..<(16_000 * 14)).map { Int16(6000 * sin(Double($0) * 900 * 2 * .pi / 16_000)) }, to: song)
+    try write((0..<(16_000 * 34)).map { Int16(6000 * sin(Double($0) * 900 * 2 * .pi / 16_000)) }, to: song)
     let app = Process()
     app.executableURL = URL(filePath: "/usr/bin/afplay")
     app.arguments = [song.path]
@@ -432,11 +436,17 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     try app.run()
     defer { app.terminate() }
     pump(1.5)
-    for _ in 0..<6 {
+    // It does not happen each time. The recording grows while the meeting goes on.
+    var stalls = 0
+    func isLost() throws -> Bool {
+        try Recorded(rym.meeting!).of("system", "dropped").contains { $0.at > stalling && $0.to! - $0.at > 500_000_000 }
+    }
+    while try stalls < 6 || (stalls < 20 && !isLost()) {
         kill(app.processIdentifier, SIGSTOP)
         usleep(40_000)
         kill(app.processIdentifier, SIGCONT)
         pump(1.4)
+        stalls += 1
     }
     pump(2)
     let stalled = now()
@@ -488,21 +498,24 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
         let inside = recorded.of(track, "audio").filter { $0.end > paused && $0.at < resumed }
         try check("no sound of \(track) is from the pause", inside.isEmpty)
         let near = max(
-            recorded.peak(track, after + 500_000_000, pausing), recorded.peak(track, paused, again))
+            recorded.peak(track, after + 500_000_000, pausing), recorded.peak(track, paused, resounding))
         try check("\(track) is silent next to the pause, not at \(near)", near < 0.001)
         let (level, at) = recorded.trace(2000, track, 0, dictated)
         try check("the tone of the pause is not on \(track), at \(level) at \(at)", level < 0.01)
     }
     print("PASS a pause of \((resumed - paused) / 1_000_000) ms left no buffer and no trace of its tone")
 
-    let quiet = recorded.of("microphone", "audio").filter { $0.end > muted && $0.at < unmuted }
-    let (level, at) = recorded.trace(2600, "microphone", 0, dictated)
-    try check(
-        "the muted microphone has no sound, not \(quiet.count) buffers, \(level) at \(at)",
-        quiet.isEmpty && level < 0.01)
-    let near = recorded.peak("microphone", again, changed)
-    try check("the microphone is silent next to the mute, not at \(near)", near < 0.001)
-    try hears(2600, "system", muted, unmuted - 300_000_000)
+    guard let off = recorded.of("microphone", "off").first(where: { $0.why == "Muted" })?.at,
+        let on = recorded.of("microphone", "on").first(where: { $0.at > off })?.at
+    else { throw Failure("no mute on the microphone") }
+    let wait = (Int(off) - Int(muting)) / 1_000_000
+    try check("Mute Me works at once, not after \(wait) ms", (0..<1000).contains(wait) && off < muted)
+    try check("the microphone comes back only after Unmute Me", on > unmuted)
+    let quiet = recorded.of("microphone", "audio").filter { $0.end > off + 6_000_000 && $0.at < on }
+    try check("the muted microphone has no sound, not \(quiet.count) buffers", quiet.isEmpty)
+    try hears(2600, "microphone", resounding, off)
+    try hears(2600, "microphone", on, aloud)
+    try hears(2600, "system", resounding, aloud)
     print("PASS a muted microphone records nothing while the system audio goes on")
 
     let inputs = recorded.of("microphone", "on").map { $0.input! }
@@ -544,12 +557,16 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     }.longest
     try check("a lost sound comes back in 1.6 s, not after \(longest * 100) ms", longest <= 16)
     // A reader must be able to tell it from a silence.
-    let silent = missed.filter {
-        let samples = recorded.sound("system", $0, $0 + step).samples
-        return samples.count > 1500 && samples.allSatisfy { abs($0) < 0.001 }
-    }
+    let losses = recorded.of("system", "dropped").filter { $0.at > stalling && $0.at < stalled }
+    let untold = missed.filter { at in !losses.contains { $0.at < at + step && $0.to! > at } }
+    let silent = untold.filter { recorded.peak("system", $0, $0 + step) < 0.001 }
     try check("a loss is reported and not \(silent.count * 100) ms of silence", silent.count <= 2)
-    print("PASS an app that stalls 6 times is heard again; the longest loss was \(longest * 100) ms, and is reported")
+    print("  the longest loss was \(longest * 100) ms; \(untold.count * 100) ms with cuts are not reported")
+    if losses.contains(where: { $0.to! - $0.at > 500_000_000 }) {
+        print("PASS the sound of an app that stalls comes back, and the loss is reported")
+    } else {
+        print("SKIP \(stalls) stalls of an app made the tap lose nothing")
+    }
     let dropped = recorded.events.filter { $0.kind == "dropped" }
     let lost = dropped.reduce(0) { $0 + ($1.to! - $1.at) } / 1_000_000
     print("  \(dropped.count) dropped parts, \(lost) ms in all")

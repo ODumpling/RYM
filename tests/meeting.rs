@@ -23,8 +23,9 @@ struct State {
     next: u64,
     opened: usize,
     stalled: bool,
-    /// How long the microphone takes to close.
-    closing: Duration,
+    /// The input that takes long to close, and whether it closes now.
+    slow_to_close: Option<(Track, Duration)>,
+    closing: bool,
     /// The microphones have a third of the usual sample rate.
     slow: bool,
     /// An app plays, or keeps its output open.
@@ -101,8 +102,15 @@ impl Hardware {
         self.0.lock().unwrap().stalled = stalled;
     }
 
-    fn close_slowly(&self) {
-        self.0.lock().unwrap().closing = Duration::from_millis(150);
+    fn close_slowly(&self, track: Track, ms: u64) {
+        self.0.lock().unwrap().slow_to_close = Some((track, Duration::from_millis(ms)));
+    }
+
+    /// Waits until the slow input starts to close.
+    fn wait_for_close(&self) {
+        while !self.0.lock().unwrap().closing {
+            wait(1);
+        }
     }
 
     fn open(&self) -> Vec<Track> {
@@ -131,9 +139,10 @@ struct Guard(Hardware, Track, usize);
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        let closing = self.0.0.lock().unwrap().closing;
-        if self.1 == Track::Microphone {
-            thread::sleep(closing);
+        let slow = self.0.0.lock().unwrap().slow_to_close;
+        if let Some((_, time)) = slow.filter(|slow| slow.0 == self.1) {
+            self.0.0.lock().unwrap().closing = true;
+            thread::sleep(time);
         }
         self.0
             .0
@@ -268,7 +277,7 @@ fn both_tracks_stay_apart_on_one_clock() {
 #[test]
 fn paused_time_has_no_sound_and_no_open_input() {
     let hardware = Hardware::new();
-    hardware.close_slowly();
+    hardware.close_slowly(Track::Microphone, 150);
     let (meeting, events) = hardware.meeting(&BOTH);
     wait(300);
     let paused = HostTime::now();
@@ -291,7 +300,7 @@ fn paused_time_has_no_sound_and_no_open_input() {
 #[test]
 fn a_pause_while_the_microphone_still_closes_is_exact() {
     let hardware = Hardware::new();
-    hardware.close_slowly();
+    hardware.close_slowly(Track::Microphone, 150);
     let (meeting, events) = hardware.meeting(&BOTH);
     wait(300);
     meeting.mute();
@@ -308,25 +317,62 @@ fn a_pause_while_the_microphone_still_closes_is_exact() {
     assert!(paused - end <= JITTER + Duration::from_millis(15));
 }
 
+/// Both inputs are lost, and the system audio is back while the microphone still closes.
+fn lose_both(hardware: &Hardware) {
+    hardware.close_slowly(Track::Microphone, 150);
+    wait(300);
+    hardware.stall(true);
+    hardware.wait_for_close();
+    hardware.stall(false);
+    wait(50);
+}
+
 #[test]
 fn a_pause_while_a_lost_input_closes_is_exact() {
     let hardware = Hardware::new();
-    hardware.close_slowly();
     let (meeting, events) = hardware.meeting(&BOTH);
-    wait(300);
-    // Both are due for a change, and the microphone goes first.
-    hardware.connect(Track::Microphone, 0.25);
-    hardware.connect(Track::System, 0.5);
-    wait(70);
+    lose_both(&hardware);
     let paused = HostTime::now();
     meeting.pause();
     wait(400);
     meeting.stop();
     let events: Vec<_> = events.collect();
-    for track in BOTH {
-        let (_, end) = *covered(&events, track).last().unwrap();
-        assert!(end <= paused + JITTER, "{track:?} {:?} late", end - paused);
-    }
+    let (_, end) = *covered(&events, Track::System).last().unwrap();
+    assert!(end <= paused + JITTER, "{:?} late", end - paused);
+    assert!(
+        paused - end < Duration::from_millis(30),
+        "{:?} early",
+        paused - end
+    );
+}
+
+#[test]
+fn a_mute_while_a_lost_input_closes_cuts_no_system_audio() {
+    let hardware = Hardware::new();
+    let (meeting, events) = hardware.meeting(&BOTH);
+    lose_both(&hardware);
+    meeting.mute();
+    wait(400);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    let [(_, end), (start, _)] = covered(&events, Track::System)[..] else {
+        panic!("{events:?}");
+    };
+    assert!(start - end < Duration::from_millis(50), "{:?}", start - end);
+}
+
+#[test]
+fn a_microphone_that_closes_slowly_does_not_lose_the_system_audio() {
+    let hardware = Hardware::new();
+    hardware.close_slowly(Track::Microphone, 1300);
+    let (meeting, events) = hardware.meeting(&BOTH);
+    wait(300);
+    hardware.connect(Track::Microphone, 0.25);
+    wait(1800);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    assert_eq!(covered(&events, Track::System).len(), 1);
+    assert_eq!(whys(&events, Track::System), [Why::Stopped]);
 }
 
 #[test]
@@ -438,6 +484,67 @@ fn a_stuck_system_audio_is_opened_again_and_its_loss_is_reported() {
         _ => None,
     });
     assert!(silence.flatten().count() < 160, "a loss looks like silence");
+}
+
+#[test]
+fn a_tap_that_still_closes_adds_nothing_to_the_next_one() {
+    let hardware = Hardware::new();
+    hardware.close_slowly(Track::System, 200);
+    let (meeting, events) = hardware.meeting(&[Track::System]);
+    wait(300);
+    {
+        let mut state = hardware.0.lock().unwrap();
+        (state.playing, state.working) = (true, usize::MAX);
+    }
+    // Both have only zeros. The sound comes back too late for a loss.
+    hardware.wait_for_close();
+    wait(80);
+    let back = HostTime::now();
+    hardware.0.lock().unwrap().working = 0;
+    wait(500);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    assert_eq!(covered(&events, Track::System).len(), 1);
+    let loud = events.iter().find_map(|event| match event {
+        Event::Audio(buffer) if buffer.end() > back => {
+            let first = buffer.samples.iter().position(|sample| *sample > 0.4)?;
+            Some(buffer.at + Duration::from_micros(first as u64 * 1_000_000 / 16_000))
+        }
+        _ => None,
+    });
+    let late = loud.expect("the sound never came back") - back;
+    assert!(late < Duration::from_millis(30), "{late:?}");
+}
+
+#[test]
+fn sound_after_a_pause_does_not_undo_the_silence_before_it() {
+    let hardware = Hardware::new();
+    hardware.close_slowly(Track::Microphone, 150);
+    let (meeting, events) = hardware.meeting(&BOTH);
+    wait(300);
+    let opened = hardware.opened();
+    {
+        let mut state = hardware.0.lock().unwrap();
+        (state.playing, state.working) = (true, usize::MAX);
+    }
+    while hardware.opened() == opened {
+        wait(1);
+    }
+    wait(15);
+    let paused = HostTime::now();
+    meeting.pause();
+    hardware.0.lock().unwrap().working = 0;
+    wait(400);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    let [(_, end)] = covered(&events, Track::System)[..] else {
+        panic!("{events:?}");
+    };
+    assert!(
+        paused - end < Duration::from_millis(30),
+        "{:?} early",
+        paused - end
+    );
 }
 
 #[test]

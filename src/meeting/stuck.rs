@@ -5,6 +5,7 @@
 //! reports no error. A new tap hears it again, see docs/meetings.md.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::time::Duration;
 
 use super::{HostTime, JITTER, QUIET};
@@ -39,7 +40,7 @@ pub struct Watch {
     cuts: VecDeque<HostTime>,
     zeros: usize,
     was_loud: bool,
-    held: Vec<(HostTime, HostTime)>,
+    held: Vec<Range<HostTime>>,
 }
 
 /// What to do with the sound of a tap.
@@ -48,7 +49,7 @@ pub enum Verdict {
     /// Nobody knows yet whether these zeros are silence.
     Wait,
     /// Record it, after these times of silence.
-    Keep(Vec<(HostTime, HostTime)>),
+    Keep(Vec<Range<HostTime>>),
 }
 
 impl Watch {
@@ -67,8 +68,10 @@ impl Watch {
         }
     }
 
-    /// `samples` must be as the tap gave them, from `at` to `end`. A resampler leaves no exact zeros.
-    pub fn hear(&mut self, at: HostTime, end: HostTime, samples: &[f32]) -> Verdict {
+    /// `samples` must be as the tap gave them, because a resampler leaves no exact zeros. Sound that
+    /// the track does not take must not get here, or it could pass for the end of a loss.
+    pub fn hear(&mut self, time: Range<HostTime>, samples: &[f32]) -> Verdict {
+        let at = time.start;
         self.now = at;
         let mut is_zero = true;
         for sample in samples {
@@ -104,20 +107,20 @@ impl Watch {
             return Verdict::Keep(self.release());
         }
         match self.held.last_mut() {
-            Some((_, held)) if at.0.abs_diff(held.0) <= JITTER.as_nanos() as u64 => *held = end,
-            _ => self.held.push((at, end)),
+            Some(held) if at - held.end <= JITTER => held.end = held.end.max(time.end),
+            _ => self.held.push(time),
         }
         Verdict::Wait
     }
 
     /// The zeros that wait, as silence.
-    pub fn release(&mut self) -> Vec<(HostTime, HostTime)> {
+    pub fn release(&mut self) -> Vec<Range<HostTime>> {
         std::mem::take(&mut self.held)
     }
 
     /// The end of the zeros that wait.
     pub fn end(&self) -> Option<HostTime> {
-        self.held.last().map(|(_, end)| *end)
+        self.held.last().map(|held| held.end)
     }
 
     /// Whether a new tap should hear more, if any app plays.
@@ -134,9 +137,13 @@ impl Watch {
         self.cuts.clear();
     }
 
-    /// The new tap has its first buffer.
+    /// The new tap has its first buffer. From here on, only its sound counts.
     pub fn take_over(&mut self, at: HostTime) {
         self.fresh = Some(at);
+        for held in &mut self.held {
+            held.end = held.end.min(at);
+        }
+        self.held.retain(|held| !held.is_empty());
     }
 }
 
@@ -149,7 +156,7 @@ mod tests {
         let at = |i: u64| HostTime(second * 1_000_000_000 + i * 10_000_000);
         let mut samples = vec![level; 480];
         samples[480 - cut..].fill(0.0);
-        let verdicts = (0..100).map(|i| watch.hear(at(i), at(i + 1), &samples));
+        let verdicts = (0..100).map(|i| watch.hear(at(i)..at(i + 1), &samples));
         verdicts.collect()
     }
 
@@ -162,8 +169,7 @@ mod tests {
         }
         // Not even a single sudden end.
         watch.hear(
-            HostTime(5_000_000_000),
-            HostTime(5_010_000_000),
+            HostTime(5_000_000_000)..HostTime(5_010_000_000),
             &[0.0; 480],
         );
         assert_eq!(watch.cuts.len(), 1);
@@ -193,7 +199,7 @@ mod tests {
                 watch.renew();
                 watch.take_over(HostTime(3_000_000_000));
             }
-            let silence = vec![(HostTime(2_000_000_000), HostTime(3_000_000_000))];
+            let silence = [HostTime(2_000_000_000)..HostTime(3_000_000_000)].to_vec();
             let expected = if is_loss { Vec::new() } else { silence };
             let sound = hear(&mut watch, 3, 0.1, 0);
             assert_eq!(sound[0], Verdict::Keep(expected));
@@ -204,6 +210,20 @@ mod tests {
     fn silence_before_the_first_sound_does_not_wait() {
         let zeros = hear(&mut Watch::new(), 1, 0.0, 0);
         assert!(zeros.iter().all(|it| *it == Verdict::Keep(Vec::new())));
+    }
+
+    #[test]
+    fn held_zeros_keep_their_end() {
+        let mut watch = Watch::new();
+        let ms = |ms: u64| HostTime(1_000_000_000 + ms * 1_000_000);
+        watch.hear(ms(0)..ms(10), &[0.1; 480]);
+        watch.hear(ms(10)..ms(100), &[0.0; 4320]);
+        // The clock steps back.
+        watch.hear(ms(96)..ms(97), &[0.0; 48]);
+        assert_eq!(watch.end(), Some(ms(100)));
+        // The old tap still sent zeros when the new one began.
+        watch.take_over(ms(60));
+        assert_eq!(watch.release(), [ms(10)..ms(60)]);
     }
 
     #[test]
@@ -218,7 +238,7 @@ mod tests {
         let Some(Verdict::Keep(silence)) = kept else {
             panic!("{late:?}");
         };
-        assert_eq!(silence[0].0, HostTime(2_000_000_000));
+        assert_eq!(silence[0].start, HostTime(2_000_000_000));
         assert_eq!(late[99], Verdict::Keep(Vec::new()));
     }
 }

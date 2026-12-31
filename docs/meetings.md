@@ -14,7 +14,7 @@ A meeting is a stream of events. Each belongs to one track and has a time on one
 | `Silent`, `Heard` | Nothing was to hear for 10 s, and the end of that |
 | `Off` | No sound from here, and the input is released: paused, muted, another input, lost, or stopped |
 
-From `On` to `Off`, all time is in an `Audio` or a `Dropped`. Two devices run at slightly different speeds, so place each buffer by its time and do not count samples. At most 60 s wait in memory for a slow reader. Then the oldest become a `Dropped`. A silence of the system audio can come up to 3 s late, for [this reason](#a-tap-can-lose-an-app). Its times are right.
+From `On` to `Off`, all time is in an `Audio` or a `Dropped`. Two devices run at slightly different speeds, so place each buffer by its time and do not count samples. At most 60 s wait in memory for a slow reader. Then the oldest become a `Dropped`. A silence of the system audio can come 3 to 4 s late, for [this reason](#a-tap-can-lose-an-app). Its times are right.
 
 Whoever reads the events should know:
 
@@ -70,11 +70,11 @@ In a virtual machine with macOS 26.6, on 2026-12-31, with BlackHole 2ch as the m
 | A tone into both tracks | At the same time to within 24 ms |
 | A tone that only the Mac plays | On the system track only |
 | Tones during a pause of 2.4 s | No buffer from the pause, silence on both sides of it, and no trace of the tones, on both tracks |
-| A tone into the muted microphone | On the system track only |
+| A tone from before a mute until after it | On the microphone track up to the mute and again after it, and all of it on the system track |
 | A second input appears, becomes the default and is removed | The microphone track goes on with the new one, then with the old one |
 | The default output changes and changes back | No gap in the system track |
 | The device in use for both changes to 16 kHz, as a Bluetooth headset can | The tone keeps its pitch on both tracks |
-| An app that stalls for 40 ms, six times | The microphone, on the same virtual device, hears all of it. The system track has it again within 1.6 s each time, and reports the loss |
+| An app that stalls for 40 ms, until the tap loses it, at least six times | The microphone, on the same virtual device, hears all of it. The system track has it again within 1.6 s each time, and reports the loss |
 | A dictation during the meeting | Its text is pasted once. No gap in the meeting |
 | Text field and clipboard, apart from that dictation | Untouched |
 | Pause, Stop, Quit, `kill -9` | macOS shows neither source as in use: about 1 s after Quit and at once after `kill -9` |

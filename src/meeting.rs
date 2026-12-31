@@ -9,7 +9,7 @@ mod stuck;
 mod timeline;
 
 use std::collections::VecDeque;
-use std::ops::{Add, Sub};
+use std::ops::{Add, Range, Sub};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -208,6 +208,16 @@ enum Command {
     Stop,
 }
 
+impl Command {
+    fn ends(self, track: Track) -> bool {
+        match self {
+            Self::Pause(paused) => paused,
+            Self::Mute(muted) => muted && track == Track::Microphone,
+            Self::Stop => true,
+        }
+    }
+}
+
 /// A meeting that records. No method waits. Dropping it stops the meeting.
 pub struct Meeting(Sender<Message>);
 
@@ -338,7 +348,7 @@ impl Recorder {
             match self.mail.next(CHECK.saturating_sub(checked.elapsed())) {
                 Some(Message::Sound { input, at, samples }) => {
                     if !self.hear(input, at, &samples) {
-                        self.follow(HostTime::now(), false);
+                        self.follow(at, false);
                     }
                 }
                 Some(Message::User(Command::Stop, at)) => {
@@ -364,7 +374,8 @@ impl Recorder {
         }
     }
 
-    /// Opens and closes inputs until they match what the user wants and what is connected.
+    /// Opens and closes inputs until they match what the user wants and what is connected. All that
+    /// arrived until `at` is on its track. While one input closes, sound of the other one waits.
     fn follow(&mut self, at: HostTime, at_once: bool) {
         for index in 0..self.tracks.len() {
             let track = self.tracks[index].track;
@@ -382,7 +393,7 @@ impl Recorder {
             let device = self.inputs.current(track);
             if let Some(input) = &self.tracks[index].input {
                 let end = self.tracks[index].watch.end().max(input.timeline.end());
-                let Some(why) = input.fault(device, end) else {
+                let Some(why) = input.fault(device, end, at) else {
                     self.renew_if_stuck(index, device);
                     continue;
                 };
@@ -483,6 +494,7 @@ impl Recorder {
     /// Releases the input, then gives out what it heard until `at`.
     fn turn_off(&mut self, index: usize, at: HostTime, why: Why) {
         let mut end = at;
+        let track = self.tracks[index].track;
         self.tracks[index].next = None;
         if let Some(input) = &mut self.tracks[index].input {
             let id = input.id;
@@ -490,7 +502,8 @@ impl Recorder {
             input.guard = Box::new(());
             let sound = self.mail.sound_of(id);
             // The user can have paused or stopped since. Nothing after that may get in.
-            end = at.min(self.mail.next_command().unwrap_or(at));
+            let next = self.mail.next_end(track);
+            end = next.map_or(at, |next| next.min(at));
             input.timeline.end_at(end);
             for (at, samples) in sound {
                 self.hear(id, at, &samples);
@@ -540,8 +553,10 @@ impl Recorder {
                     return false;
                 }
                 if track == Track::System {
-                    let end = input.timeline.end_of(at, samples);
-                    match watch.hear(at, end, samples) {
+                    let Some((time, samples)) = input.timeline.clip(at, samples) else {
+                        continue;
+                    };
+                    match watch.hear(time, samples) {
                         Verdict::Wait => continue,
                         Verdict::Keep(silence) => self.keep_silence(index, silence),
                     }
@@ -556,10 +571,10 @@ impl Recorder {
         true
     }
 
-    fn keep_silence(&mut self, index: usize, silence: Vec<(HostTime, HostTime)>) {
-        for (from, to) in silence {
+    fn keep_silence(&mut self, index: usize, silence: Vec<Range<HostTime>>) {
+        for time in silence {
             if let Some(input) = &mut self.tracks[index].input {
-                let pieces = input.timeline.hear_silence(from, to);
+                let pieces = input.timeline.hear_silence(time);
                 self.give(index, pieces);
             }
         }
@@ -604,8 +619,8 @@ impl Recorder {
 
 impl Input {
     /// Why this input is of no more use. `device` is what a new one would open.
-    /// `end` is that of the latest sound.
-    fn fault(&self, device: Option<u64>, end: Option<HostTime>) -> Option<Why> {
+    /// `end` is that of the latest sound until `now`.
+    fn fault(&self, device: Option<u64>, end: Option<HostTime>, now: HostTime) -> Option<Why> {
         let (last, limit) = match end {
             Some(end) => (end, STALLED),
             None => (self.opened, SLOW_START),
@@ -615,7 +630,7 @@ impl Input {
             Some(Why::Lost(format!("{name} was disconnected")))
         } else if device != self.device {
             Some(Why::InputChanged)
-        } else if HostTime::now() - last > limit {
+        } else if now - last > limit {
             Some(Why::Lost(format!("{name} stopped sending sound")))
         } else {
             None
@@ -630,11 +645,11 @@ impl Mail {
         later.or_else(|| self.received.recv_timeout(wait).ok())
     }
 
-    /// The time of the first command that is still to do.
-    fn next_command(&self) -> Option<HostTime> {
+    /// When the user ended this track with a command that is still to do.
+    fn next_end(&self, track: Track) -> Option<HostTime> {
         self.later.iter().find_map(|message| match message {
-            Message::User(_, at) => Some(*at),
-            Message::Sound { .. } => None,
+            Message::User(command, at) if command.ends(track) => Some(*at),
+            _ => None,
         })
     }
 

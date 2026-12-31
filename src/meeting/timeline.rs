@@ -44,20 +44,15 @@ impl Timeline {
     }
 
     /// Hears zeros for this time.
-    pub fn hear_silence(&mut self, from: HostTime, to: HostTime) -> Vec<Piece> {
-        let count = ((to - from).as_secs_f64() * f64::from(self.rate)).round() as usize;
+    pub fn hear_silence(&mut self, time: Range<HostTime>) -> Vec<Piece> {
+        let count = ((time.end - time.start).as_secs_f64() * f64::from(self.rate)).round() as usize;
         let zeros = vec![0.0; self.rate as usize / 10];
         let mut pieces = Vec::new();
         for first in (0..count).step_by(zeros.len()) {
             let rest = zeros.len().min(count - first);
-            pieces.extend(self.hear(from + self.length(first), &zeros[..rest]));
+            pieces.extend(self.hear(time.start + self.length(first), &zeros[..rest]));
         }
         pieces
-    }
-
-    /// When the sound that starts at `at` ends.
-    pub fn end_of(&self, at: HostTime, samples: &[f32]) -> HostTime {
-        at + self.length(samples.len())
     }
 
     pub fn end_at(&mut self, stop: HostTime) {
@@ -70,11 +65,10 @@ impl Timeline {
     }
 
     pub fn hear(&mut self, at: HostTime, samples: &[f32]) -> Vec<Piece> {
-        let kept = self.kept(at, samples.len());
-        if kept.is_empty() {
+        let Some((time, samples)) = self.clip(at, samples) else {
             return Vec::new();
-        }
-        let at = at + self.length(kept.start);
+        };
+        let at = time.start;
         let mut pieces = Vec::new();
         if let Some(end) = self.end
             && at - end > JITTER
@@ -82,14 +76,25 @@ impl Timeline {
             pieces = self.finish();
             pieces.push(Piece::Missing { from: end, to: at });
         }
-        self.end = Some(at + self.length(kept.len()));
-        pieces.extend(self.resampler.hear(at, &samples[kept]));
+        self.end = Some(time.end);
+        pieces.extend(self.resampler.hear(at, samples));
         pieces
     }
 
     /// What the resampler still holds. More sound can follow.
     pub fn finish(&mut self) -> Vec<Piece> {
         self.resampler.finish()
+    }
+
+    /// The part of this sound that `hear` would take, and its time.
+    pub fn clip<'a>(
+        &self,
+        at: HostTime,
+        samples: &'a [f32],
+    ) -> Option<(Range<HostTime>, &'a [f32])> {
+        let kept = self.kept(at, samples.len());
+        let time = at + self.length(kept.start)..at + self.length(kept.end);
+        (!kept.is_empty()).then(|| (time, &samples[kept]))
     }
 
     /// The samples from the start to the stop that are not there yet.
