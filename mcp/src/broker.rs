@@ -18,6 +18,8 @@ use crate::socket;
 const MAX_SHARES: usize = 32;
 const MAX_TITLE: usize = 200;
 const MAX_CLIENTS: usize = 8;
+/// In each second, for all clients together. Enough to read everything at once.
+const MAX_REQUESTS: usize = 40;
 /// For a client to say what it wants.
 const REQUEST_LIMIT: Duration = Duration::from_secs(1);
 /// For a client to take the answer and pass it on.
@@ -76,6 +78,9 @@ struct Inner {
     deleted: HashSet<String>,
     connections: HashMap<u64, Connection>,
     connected: u64,
+    /// The start of the current second, and the requests since then.
+    second: Option<Instant>,
+    requests: usize,
 }
 
 struct Share {
@@ -280,7 +285,7 @@ fn accept(state: &Arc<State>, listener: &UnixListener, stop: &UnixStream) {
     }
 }
 
-/// Serves the client on a thread of its own, or hangs up if there are too many.
+/// Serves the client on a thread of its own, or hangs up if there are too many or too often.
 fn admit(state: &Arc<State>, stream: UnixStream) {
     // macOS passes this on from the listener.
     if stream.set_nonblocking(false).is_err() {
@@ -289,9 +294,16 @@ fn admit(state: &Arc<State>, stream: UnixStream) {
     let stream = Arc::new(stream);
     let number = {
         let mut inner = state.inner.lock().unwrap();
-        if inner.connections.len() == MAX_CLIENTS {
+        let now = Instant::now();
+        let second = inner.second.filter(|it| now - *it < Duration::from_secs(1));
+        if second.is_none() {
+            inner.requests = 0;
+        }
+        inner.second = second.or(Some(now));
+        if inner.connections.len() == MAX_CLIENTS || inner.requests == MAX_REQUESTS {
             return;
         }
+        inner.requests += 1;
         inner.connected += 1;
         let number = inner.connected;
         let connection = Connection {
