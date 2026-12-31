@@ -111,7 +111,7 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 
 A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words without a language model. In Settings you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
-Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead. [What happens in each case](docs/formatting.md).
+Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "Anthropic", RYM [sends it over the internet](#anthropic). With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead. [What happens in each case](docs/formatting.md).
 
 - RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or in Settings. RYM remembers it.
 - A mode can have [extra text to work with](docs/formatting.md#extra-text): the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.

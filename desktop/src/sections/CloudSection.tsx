@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useLive } from "../live";
 
 /** Mirrors `View` in src-tauri/src/cloud.rs. It never has the key. */
-type Cloud = { hasKey: boolean; model: string; checking: boolean; note: string | null };
+export type Cloud = { hasKey: boolean; model: string; checking: boolean; note: string | null };
 
 export function CloudSection() {
   const cloud = useLive<Cloud>("cloud");

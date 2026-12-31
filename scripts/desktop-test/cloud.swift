@@ -111,8 +111,8 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         ]
     }
     let modes = [
-        mode("Cloud", "cloud", "local", "local"), mode("Allowed", "cloud", "remote", "remote"),
-        mode("Off", "off", "local", "local"), mode("Local", "local", "local", "local"),
+        mode("Cloud", "off", "local", "local"), mode("Off", "off", "local", "local"),
+        mode("Local", "local", "local", "local"),
     ]
     try JSONSerialization.data(withJSONObject: ["selected": "ID-Cloud", "custom": modes])
         .write(to: rym.folder.appending(path: "settings/modes.json"))
@@ -146,8 +146,51 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         app.window.map { texts(tree($0)).contains { $0.contains(text) } } ?? false
     }
 
+    /// Changes the first mode in Settings.
+    func edit(_ change: () throws -> Void) throws {
+        try app.openSettings()
+        try app.click("Edit")
+        try waitFor("the editor") { app.inSettings(kAXPopUpButtonRole, "Language model") != nil }
+        try change()
+        try app.click("Save")
+        try waitFor("the editor to close") { app.inSettings(kAXButtonRole, "Save") == nil }
+    }
+    func choose(_ model: String, _ key: Key) throws {
+        func popup() -> AXUIElement? { app.inSettings(kAXPopUpButtonRole, "Language model") }
+        try app.press("the language models") { popup() }
+        pump(0.5)
+        tap(key)
+        pump(0.2)
+        tap(Key(name: "Return", code: 36))
+        try waitFor("\(model) as the language model") {
+            popup().flatMap { string($0, kAXValueAttribute) } == model
+        }
+    }
+    func isAllowed(_ source: String) -> Bool {
+        app.inSettings(kAXCheckBoxRole, source).map { attribute($0, kAXValueAttribute) as? Int == 1 } ?? false
+    }
+    func allow(_ source: String, _ allowed: Bool) throws {
+        try check("\(source) was not allowed: \(allowed)", isAllowed(source) != allowed)
+        try app.press(source) { app.inSettings(kAXCheckBoxRole, source) }
+        try waitFor("\(source) to be allowed: \(allowed)") { isAllowed(source) == allowed }
+    }
+
     // MARK: The key
 
+    try edit {
+        try check("the mode may read both", isAllowed("Selected text") && isAllowed("Clipboard"))
+        try choose("Anthropic", Key(name: "A", code: 0))
+        try waitFor("the destination") { shows("at api.anthropic.com") && shows("Add an API key") }
+        try check("but may send neither", !isAllowed("Selected text") && !isAllowed("Clipboard"))
+        try app.inSettings(kAXPopUpButtonRole, "Language model").map {
+            AXUIElementPerformAction($0, "AXScrollToVisible" as CFString)
+            try picture("cloud-mode", rym, .normal)
+        }
+    }
+    try waitFor("the summary of the mode") {
+        app.inSettings(kAXRadioButtonRole, "Cloud").flatMap { string($0, kAXHelpAttribute) }?
+            .hasSuffix("Sends to Anthropic: your words, instructions") ?? false
+    }
     try dictate()
     try expectOffer("RYM has no API key for Anthropic.")
     try check("nothing was sent without a key", service.requests.isEmpty)
@@ -182,27 +225,37 @@ func testCloud(_ wav: URL, _ expected: String) throws {
 
     // MARK: Requests
 
-    for (name, allowed) in [("Cloud", false), ("Allowed", true)] {
-        try app.setDefault(name)
-        service.write("WRITTEN-\(name)")
+    /// Dictates in the mode for Anthropic, and checks what RYM sends.
+    func expectRequest(with extra: [String], not others: [String], _ when: String) throws {
+        service.write("WRITTEN")
         let before = service.requests.count
         try dictate()
-        try waitFor("the text of \(name)") { page.text.string == "WRITTEN-\(name)" }
+        try waitFor("the text \(when)") { page.text.string == "WRITTEN" }
         pump(1)
-        try check("it is pasted once", page.text.string == "WRITTEN-\(name)")
-        try check("one request", service.requests.count == before + 1)
+        try check("it is pasted once \(when)", page.text.string == "WRITTEN")
+        try check("one request \(when)", service.requests.count == before + 1)
         let request = service.requests.last!
         try check("it has the key",
             request.head.components(separatedBy: "\r\n").contains("Authorization: Bearer \(key)"))
-        try check("it has the instructions and the words",
-            request.body.contains("PROMPT-MARKER") && request.body.contains(expected))
-        for marker in [selected, copied] {
-            try check("\(name) sends \(marker): \(allowed)", request.body.contains(marker) == allowed)
+        for marker in ["PROMPT-MARKER", expected] + extra {
+            try check("the request \(when) has \(marker)", request.body.contains(marker))
         }
-        for marker in ["WRITTEN", "ID-", "Cloud", "Allowed", "VOCABULARY", key, NSUserName(), "cloud page"] {
-            try check("the request does not have \(marker)", !request.body.contains(marker))
+        for marker in others
+            + ["WRITTEN", "ID-", "Cloud", "VOCABULARY", key, NSUserName(), "cloud page"]
+        {
+            try check("the request \(when) does not have \(marker)", !request.body.contains(marker))
         }
     }
+    try expectRequest(with: [], not: [selected, copied], "with nothing allowed")
+    try edit { try allow("Selected text", true) }
+    try expectRequest(with: [selected], not: [copied], "with the selected text")
+    try edit {
+        try allow("Selected text", false)
+        try allow("Clipboard", true)
+    }
+    try expectRequest(with: [copied], not: [selected], "with the clipboard")
+    try edit { try allow("Clipboard", false) }
+    try expectRequest(with: [], not: [selected, copied], "after taking both back")
     let sent = service.requests.count
     for name in ["Plain", "Off", "Local"] {
         try app.setDefault(name)
@@ -210,11 +263,16 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         try waitFor("the transcript in \(name)") { page.text.string == expected }
     }
     try check("Plain, Off and Local send nothing", service.requests.count == sent)
+    try app.setDefault("Cloud")
+    try edit { try choose("None", Key(name: "N", code: 45)) }
+    try dictate()
+    try waitFor("the transcript without a language model") { page.text.string == expected }
+    try check("a mode that no longer uses Anthropic sends nothing", service.requests.count == sent)
+    try edit { try choose("Anthropic", Key(name: "A", code: 0)) }
     print("PASS a request has the words, the instructions and only the extra text that the user allows")
 
     // MARK: Failures
 
-    try app.setDefault("Cloud")
     service.answerNothing()
     try dictate()
     try waitFor("the request") { service.requests.count == sent + 1 }

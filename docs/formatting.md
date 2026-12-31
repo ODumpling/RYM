@@ -1,6 +1,6 @@
 # Formatting
 
-Between the transcript and the paste, a language model can write a take in the style of its mode. Each mode of your own names its model: none, or the one [on this Mac](language-model.md). RYM never changes from one to another by itself.
+Between the transcript and the paste, a language model can write a take in the style of its mode. Each mode of your own names its model: none, the one [on this Mac](language-model.md), or [Anthropic](#anthropic). RYM never changes from one to another by itself.
 
 ## What the user gets
 
@@ -36,7 +36,7 @@ A mode can also use the selected text and the clipboard, so that you can select 
 - **It skips** password fields, a clipboard that its app marked as private, as password managers do, and a clipboard with a picture or files. Some apps do not say what is selected.
 - **It reads at most 4,000 bytes of each**, about 650 English words. If the selected text is longer, RYM does not paste the result, because that would replace the part it did not read. The overlay offers it instead.
 - **The overlay says what RYM uses**, or why it cannot, from the recording to the end of the formatting.
-- **A language model can follow orders in it**, although RYM tells it not to. The [model on this Mac](language-model.md#why-this-model) often did in our tests. Read the result if you did not write the extra text yourself.
+- **A language model can follow orders in it**, although RYM tells it not to. The [model on this Mac](language-model.md#why-this-model) often did in our tests, and we have not tested Claude. Read the result if you did not write the extra text yourself.
 - **It is in no log and not in the history.** The history has what the language model wrote, which can repeat it.
 - **It stays on this Mac**, unless you allow [Anthropic](#anthropic) to get it. That is a permission of its own, for each mode and each of the two. Turning the switch off takes it back, also for a dictation that was not sent yet. A copy of the mode does not get it.
 
