@@ -17,6 +17,8 @@ mod tray;
 use std::fs::{self, File, TryLockError};
 
 use anyhow::{Context, Result};
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSApplication;
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::dictation::Dictation;
@@ -132,7 +134,12 @@ fn show_settings(app: &AppHandle) {
     );
     if let Err(error) = window.and_then(|window| {
         window.unminimize()?;
-        Ok(window.set_focus()?)
+        // Not `set_focus`, which does nothing while the window still leaves the Dock.
+        window.show()?;
+        let main = MainThreadMarker::new().context("not on the main thread")?;
+        #[allow(deprecated)] // The new `activate` waits for the other app to give way.
+        NSApplication::sharedApplication(main).activateIgnoringOtherApps(true);
+        Ok(())
     }) {
         eprintln!("cannot open Settings: {error:#}");
     }
