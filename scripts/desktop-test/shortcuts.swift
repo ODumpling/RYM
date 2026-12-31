@@ -27,7 +27,8 @@ final class App {
         return String(help?.dropFirst("RYM: ".count) ?? "")
     }
 
-    var window: AXUIElement? { windows(element).first }
+    /// Settings. The overlay is a window too.
+    var window: AXUIElement? { windows(element).first { isNamed("RYM Settings", $0) } }
 
     var isInFront: Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == rym.process.processIdentifier
