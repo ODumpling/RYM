@@ -91,13 +91,19 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
 
     print("later launch->ready")
     var starts: [[Double]] = [[], []]
+    var overlays: [Double] = []
     for start in 0..<5 {
         for (i, side) in sides.enumerated() {
             if start > 0 { try side.rym.quit() }
             starts[i].append(try side.rym.start())
             try page.focus()
             // The first hold after a launch, right after RYM is ready.
+            let pressed = Date()
             try hold(side.key, in: page) {
+                if side.rym.host == .app {
+                    try waitFor("the first overlay", timeout: 3) { Overlay(pid: side.rym.pid).frame != nil }
+                    overlays.append(Date().timeIntervalSince(pressed))
+                }
                 try waitFor("the first take of the \(side.rym.host)", timeout: 2) {
                     side.rym.count("recording,") == 1
                 }
@@ -110,6 +116,7 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
     for (i, side) in sides.enumerated() {
         print("  \(side.rym.host)  \(summary(starts[i]))")
     }
+    print("press->first overlay after a launch\n  app  \(summary(overlays))")
 
     var times: [[[Double]]] = [[[], [], []], [[], [], []]]
     for _ in 0..<rounds {
@@ -148,5 +155,52 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
         for (i, side) in sides.enumerated() {
             print("  \(side.rym.host)  \(summary(times[i][number]))")
         }
+    }
+    try measureFormatting(wav, expected, rounds: rounds)
+}
+
+/// The same clip in a mode that uses the language model on this Mac, already loaded.
+private func measureFormatting(_ wav: URL, _ expected: String, rounds: Int) throws {
+    guard let model = languageModel else { return print("SKIP formatting: the language model is not on this Mac") }
+    let page = Page("formatting timings")
+    defer { page.window.close() }
+    let rym = try RYM(.app, hears: wav)
+    defer { rym.stop() }
+    try JSONEncoder().encode(["path": model.path])
+        .write(to: rym.folder.appending(path: "settings/language-model.json"))
+    let prompt = "Fix punctuation and capitals. Keep the words."
+    let mode = ["id": "1", "name": "Clean", "prompt": prompt, "model": "local"]
+    try JSONSerialization.data(withJSONObject: ["selected": "1", "custom": [mode]])
+        .write(to: rym.folder.appending(path: "settings/modes.json"))
+    try rym.start()
+    let lines = ["release->transcript", "transcript->formatted"]
+    var times: [[Double]] = [[], [], []]
+    // The first take loads the model and does not count.
+    for round in 0...rounds {
+        pump(1.5)
+        page.text.string = ""
+        try page.focus()
+        var (released, arrived) = (Date(), Date())
+        try rym.logs("release->pasted") {
+            released = try hold(in: page) { pump(0.35) }
+            try waitFor("the formatted text", timeout: 60) {
+                arrived = Date()
+                return !page.text.string.isEmpty
+            }
+        }
+        if round == 0 {
+            print("formatted: \(page.text.string)")
+            continue
+        }
+        for (number, line) in lines.enumerated() {
+            let last = rym.log.components(separatedBy: "\(line) ").last ?? ""
+            guard let time = Double(last.prefix { $0.isNumber }) else { throw Failure("no time for \(line)") }
+            times[number].append(time / 1000)
+        }
+        times[2].append(arrived.timeIntervalSince(released))
+    }
+    print("in a mode with the language model on this Mac")
+    for (line, time) in zip(lines + ["release->text in the target field"], times) {
+        print("  \(line)  \(summary(time))")
     }
 }

@@ -3,7 +3,7 @@ import ApplicationServices
 import Network
 
 /// Stands in for the service of Anthropic on this Mac, and keeps every request.
-private final class Service {
+final class Service {
     struct Request {
         let head: String
         let body: String
@@ -13,6 +13,7 @@ private final class Service {
     private let queue = DispatchQueue(label: "service")
     private var kept: [Request] = []
     private var reply: (Int, String)? = (200, "{}")
+    private var delay = 0.0
     private var hangingUp = 0
 
     /// Requests so far, and how many connections RYM closed without a reply.
@@ -21,6 +22,8 @@ private final class Service {
     /// `nil` answers nothing.
     func answer(_ status: Int, _ body: String) { queue.sync { reply = (status, body) } }
     func answerNothing() { queue.sync { reply = nil } }
+    /// From now on, each answer waits this long.
+    func wait(_ seconds: Double) { queue.sync { delay = seconds } }
     func write(_ text: String) {
         let body: [String: Any] = [
             "content": [["type": "text", "text": text]], "stop_reason": "end_turn",
@@ -57,8 +60,10 @@ private final class Service {
                 return
             }
             let head = "HTTP/1.1 \(status) X\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n"
-            connection.send(
-                content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            self.queue.asyncAfter(deadline: .now() + self.delay) {
+                connection.send(
+                    content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
         }
     }
 
@@ -70,6 +75,33 @@ private final class Service {
             .flatMap { Int($0.dropFirst(16)) } ?? 0
         let body = data[end.upperBound...]
         return body.count < length ? nil : Request(head: head, body: String(decoding: body, as: UTF8.self))
+    }
+}
+
+/// Deletes the key of the tests from the keychain. A run that failed can have left one.
+func deleteTestKey() throws {
+    let delete = Process()
+    delete.executableURL = URL(filePath: "/usr/bin/security")
+    delete.arguments = [
+        "delete-generic-password", "-s", "io.github.odumpling.rym.anthropic-test",
+    ]
+    (delete.standardOutput, delete.standardError) = (Pipe(), Pipe())
+    try delete.run()
+    while delete.isRunning { pump(0.01) }
+}
+
+extension App {
+    /// Types an API key into the password field that this button opens.
+    func enterKey(_ button: String, _ key: String) throws {
+        try openSettings()
+        try click(button)
+        try waitFor("the password field") {
+            window.flatMap { find($0) { string($0, kAXSubroleAttribute) == kAXSecureTextFieldSubrole } }
+                .map { attribute($0, kAXFocusedAttribute) as? Bool == true } ?? false
+        }
+        paste(key)
+        pump(0.7)
+        try click("Save")
     }
 }
 
@@ -86,19 +118,8 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     defer { service.stop() }
     let page = Page("cloud page")
     defer { page.window.close() }
-    // A run that failed can have left one.
-    func deleteKey() throws {
-        let delete = Process()
-        delete.executableURL = URL(filePath: "/usr/bin/security")
-        delete.arguments = [
-            "delete-generic-password", "-s", "io.github.odumpling.rym.anthropic-test",
-        ]
-        (delete.standardOutput, delete.standardError) = (Pipe(), Pipe())
-        try delete.run()
-        while delete.isRunning { pump(0.01) }
-    }
-    try deleteKey()
-    defer { try? deleteKey() }
+    try deleteTestKey()
+    defer { try? deleteTestKey() }
 
     let rym = try RYM(.app, hears: wav)
     defer { rym.stop() }
@@ -199,29 +220,18 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     try expectOffer("RYM has no API key for Anthropic.")
     try check("nothing was sent without a key", service.requests.isEmpty)
 
-    func enter(_ button: String, _ key: String) throws {
-        try app.openSettings()
-        try app.click(button)
-        try waitFor("the password field") {
-            app.window.flatMap { find($0) { string($0, kAXSubroleAttribute) == kAXSecureTextFieldSubrole } }
-                .map { attribute($0, kAXFocusedAttribute) as? Bool == true } ?? false
-        }
-        app.paste(key)
-        pump(0.7)
-        try app.click("Save")
-    }
     service.answer(401, #"{"error":{"message":"test-WRONG-MARKER"}}"#)
-    try enter("Add Key…", "test-WRONG-MARKER")
+    try app.enterKey("Add Key…", "test-WRONG-MARKER")
     try waitFor("the refusal") { shows("so RYM did not save it. RYM has no API key.") }
     service.answer(200, "{}")
-    try enter("Add Key…", "test-FIRST-MARKER")
+    try app.enterKey("Add Key…", "test-FIRST-MARKER")
     try waitFor("the key to work") { shows("The API key works. Your API key is in the keychain") }
-    try enter("Replace Key…", key)
+    try app.enterKey("Replace Key…", key)
     try waitFor("the check of the new key") { service.requests.count == 3 }
     try waitFor("the new key to work") { shows("The API key works. Your API key is in the keychain") }
     // A key that Anthropic refuses does not replace the one that works.
     service.answer(403, "{}")
-    try enter("Replace Key…", "test-WRONG-MARKER")
+    try app.enterKey("Replace Key…", "test-WRONG-MARKER")
     try waitFor("the second refusal") { shows("so RYM did not save it. Your API key is in the keychain") }
     service.answer(200, "{}")
     pump(0.5)  // The sheet fades.
