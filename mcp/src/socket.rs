@@ -161,6 +161,12 @@ pub fn closed(mut stream: &UnixStream, until: Instant) {
     }
 }
 
+/// Whether the other side still sends, although it has nothing to say.
+pub fn is_open(mut stream: &UnixStream) -> bool {
+    stream.set_nonblocking(true).is_ok()
+        && matches!(stream.read(&mut [0]), Err(error) if error.kind() == ErrorKind::WouldBlock)
+}
+
 fn left(until: Instant) -> io::Result<Duration> {
     let left = until.saturating_duration_since(Instant::now());
     // A timeout of zero is an error.
