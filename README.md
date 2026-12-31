@@ -46,7 +46,7 @@ Any whisper.cpp model works with `--model PATH`. On an M3 Pro, for a 4.8 s clip:
 
 ## Run the app
 
-Move `RYM.app` to Applications and open it. It lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or failed at the last dictation. The menu has Pause, Settings and Quit.
+Move `RYM.app` to Applications and open it. It lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has Pause, Settings and Quit.
 
 - If Settings says "Setup required", do what it lists and choose Check Again. macOS applies some permissions only after you quit and reopen RYM.
 - Closing Settings does not stop dictation. Open the app again to bring Settings back.

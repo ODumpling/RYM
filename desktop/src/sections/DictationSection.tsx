@@ -30,7 +30,7 @@ const titles: Record<Status["state"], string> = {
   recording: "Recording",
   processing: "Processing",
   paused: "Paused",
-  error: "The last dictation failed",
+  error: "A dictation failed",
 };
 
 function Detail({ status }: { status: Status }) {

@@ -17,7 +17,7 @@ pub enum Status {
     Recording,
     Processing,
     Paused,
-    /// The last take failed. The next one can still succeed.
+    /// A take failed since the last recording began. The next one can still succeed.
     Error {
         message: String,
     },

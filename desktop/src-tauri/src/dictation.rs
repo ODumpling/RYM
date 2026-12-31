@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
 use rym::audio::{self, Clip, Microphone, Source};
@@ -31,6 +31,8 @@ enum Phase {
     /// Loading the model, which must end before the app may exit.
     Loading,
     Running(Engine, Takes),
+    /// The app is exiting, so nothing may start.
+    Quitting,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -54,7 +56,7 @@ impl Dictation {
             Phase::Stopped(problems) => Status::SetupRequired {
                 problems: problems.clone(),
             },
-            Phase::Checking | Phase::Loading => Status::Starting,
+            Phase::Checking | Phase::Loading | Phase::Quitting => Status::Starting,
             Phase::Running(_, takes) => takes.status(),
         }
     }
@@ -63,12 +65,14 @@ impl Dictation {
     /// thread. It keeps the run loop going, because a paste in progress needs it to put the
     /// clipboard back.
     pub fn release(&self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            match &*self.phase() {
-                Phase::Stopped(_) | Phase::Checking => return,
+        loop {
+            match &mut *self.phase() {
                 Phase::Loading => {}
                 Phase::Running(engine, _) => engine.shutdown(),
+                phase => {
+                    *phase = Phase::Quitting;
+                    return;
+                }
             }
             let slice = Duration::from_millis(20);
             CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, slice, true);
@@ -143,7 +147,9 @@ fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
         return Err(problems);
     }
 
-    enter(app, Phase::Loading);
+    if !enter(app, Phase::Loading) {
+        return Err(Vec::new());
+    }
     let source: Box<dyn Source> = match audio_file {
         Some(path) => Box::new(Clip::from_wav(path.as_ref()).map_err(problem)?),
         None => Box::new(Microphone),
@@ -188,9 +194,14 @@ fn missing_setup(model: &Path, microphone: bool) -> Vec<String> {
     problems
 }
 
-fn enter(app: &AppHandle, phase: Phase) {
-    *app.state::<Dictation>().phase() = phase;
+/// Returns false if the app is exiting.
+fn enter(app: &AppHandle, next: Phase) -> bool {
+    match &mut *app.state::<Dictation>().phase() {
+        Phase::Quitting => return false,
+        phase => *phase = next,
+    }
     publish(app);
+    true
 }
 
 /// Shows the status at the time the main thread gets to it, so the last change always wins.

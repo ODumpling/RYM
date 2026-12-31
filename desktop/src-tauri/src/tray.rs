@@ -79,9 +79,6 @@ fn face(status: &Status) -> (Image<'static>, &'static str) {
         Status::Recording => (include_image!("icons/tray/recording.png"), "Recording"),
         Status::Processing => (include_image!("icons/tray/processing.png"), "Processing"),
         Status::Paused => (include_image!("icons/tray/paused.png"), "Paused"),
-        Status::Error { .. } => (
-            include_image!("icons/tray/error.png"),
-            "The last dictation failed",
-        ),
+        Status::Error { .. } => (include_image!("icons/tray/error.png"), "A dictation failed"),
     }
 }

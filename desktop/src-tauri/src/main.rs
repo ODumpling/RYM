@@ -73,7 +73,10 @@ fn show_settings(app: &AppHandle) {
         },
         anyhow::Ok,
     );
-    if let Err(error) = window.and_then(|window| Ok(window.set_focus()?)) {
+    if let Err(error) = window.and_then(|window| {
+        window.unminimize()?;
+        Ok(window.set_focus()?)
+    }) {
         eprintln!("cannot open Settings: {error:#}");
     }
 }
