@@ -1,0 +1,102 @@
+# Release checklist
+
+What was tested for a release, and what was not. Fill it in again for each version.
+
+## 0.1.0
+
+| | |
+| --- | --- |
+| Commit and zip SHA-256 | PENDING |
+| Mac | MacBook Pro, M3 Pro |
+| macOS | 26.6.2 |
+| Model | `ggml-large-v3-turbo-q5_0.bin` (574 MB) |
+| Signature | Developer ID, not notarized |
+
+### Automatic checks
+
+| Check | Result |
+| --- | --- |
+| `scripts/package.sh` in a fresh clone: arm64 only, for macOS 14.2, only libraries of macOS, no instruction that an M1 lacks, no path of the build Mac, valid signature, no entitlement but the microphone | PENDING |
+| `scripts/test.sh` | PENDING |
+| Offline: `scripts/desktop-test.sh` with the packaged app and [no network](#offline) | PENDING |
+
+### By hand
+
+| Check | Result |
+| --- | --- |
+| [Clean Mac](#clean-mac), offline, installed and opened in Finder | All 12 steps passed at `6990015`, in a new virtual machine with macOS 26.6.2, with key and mouse events and speech played into a virtual microphone. It found that Settings went behind another window after the microphone prompt. That is fixed since: PENDING |
+| [Microphone and headsets](microphone.md#test-by-hand) | Not done |
+
+### Not tested
+
+- Any Mac but this one: no M1, M2 or M4, and no macOS older than 26. Its CPU instructions were compared with what an M1 has, and the functions it imports with the versions in Apple's headers. Nobody has run it there.
+- A headset, wired, USB or Bluetooth, and a microphone that is unplugged during a take. Input changes were tested with Core Audio devices made in software.
+- A person at a physical keyboard and microphone. The automatic checks and the virtual machine use key events and recorded speech. F14 and F15 were left out, because macOS may change the screen brightness.
+- Someone listening with VoiceOver, and Reduce Motion in System Settings. The first was checked through the accessibility tree, the second in a browser that emulates it.
+- Dictation into Electron apps and into web pages other than one text box in Chrome.
+- Locking the screen during a hold.
+- The first launch after a restart of the Mac, which also has to read the model from the disk.
+
+The [known limits](../README.md#known-limits) are in the README.
+
+## Make a release
+
+1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the zip take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
+2. In a fresh clone, run `scripts/package.sh` with `APPLE_SIGNING_IDENTITY` set to a Developer ID Application identity.
+3. Run `scripts/test.sh`, the [offline check](#offline) and the steps on a [clean Mac](#clean-mac). Fill in the tables above.
+
+`scripts/package.sh` never uploads anything. These steps are left to the maintainer:
+
+4. Notarize the app. This needs an Apple Developer account and sends the app to Apple:
+
+   ```sh
+   cd target/package
+   xcrun notarytool submit RYM-0.1.0-arm64.zip --keychain-profile PROFILE --wait
+   xcrun stapler staple release/bundle/macos/RYM.app
+   rm RYM-0.1.0-arm64.zip
+   ditto -c -k --keepParent release/bundle/macos/RYM.app RYM-0.1.0-arm64.zip
+   ```
+
+   `xcrun notarytool store-credentials PROFILE` creates the profile. Pack the app again as above, because the ticket goes into the app and not into the zip. Then `spctl --assess -vv release/bundle/macos/RYM.app` must say `source=Notarized Developer ID`.
+5. Choose a license for the repository, and add the notices of the bundled libraries. There are none yet.
+6. Tag the commit and upload the zip to a GitHub release, with its SHA-256.
+
+### What macOS does without notarization
+
+Tested on macOS 26.6.2 with a Developer ID build under another bundle ID, once marked as a download from Safari and once not:
+
+- Marked as a download, macOS does not run it. It says "Apple could not verify “RYM” is free of malware that may harm your Mac or compromise your privacy", with only Done and Move to Bin. A signature alone does not change this: `spctl --assess` rejects the app as `Unnotarized Developer ID`.
+- Copied without that mark, for example with `cp` or from `/Users/Shared`, it opens without a warning.
+
+According to [Apple](https://support.apple.com/en-us/102445), a person who trusts the app can still open it with Open Anyway in System Settings > Privacy & Security, after trying to open it once. That was not tested here. Do not ask people to turn off Gatekeeper. Notarize the app before you offer it as a download.
+
+## Offline
+
+`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online:
+
+```sh
+RYM_OFFLINE=1 RYM_APP=target/package/release/bundle/macos/RYM.app scripts/desktop-test.sh
+```
+
+## Clean Mac
+
+About 10 minutes. The best place is a new virtual machine with macOS, for example with [Tart](https://tart.run). It has no earlier permissions, and going offline there does not affect your Mac. It needs a microphone, which can be a virtual one that plays recorded speech. Its GPU is slow, so its times mean nothing.
+
+Put `target/package/RYM-<version>-arm64.zip` and the model in one folder there, `/Users/Shared/RYM-test` in the steps below. Without a download, macOS does not warn about the app.
+
+A new account on your own Mac works too, and has your real keyboard and microphone. But macOS keeps Accessibility and Input Monitoring for all accounts together, so these two can already be allowed. All accounts also share Applications, so move your own RYM away first and put it back afterwards.
+
+| | Do | Expect |
+| --- | --- | --- |
+| 1 | Turn the network off. | |
+| 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the zip to Downloads and open it there. Drag RYM to Applications and open it. | No warning. Settings opens. It says "No speech model" and lists the permissions. macOS asks nothing yet. |
+| 3 | Speech model: Choose File…, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
+| 4 | Permissions: choose Allow… next to each one that is not allowed, and do what macOS asks. Note which were already allowed. | After the microphone prompt, Settings is in front again. In the end all say "Allowed", and RYM is ready without a relaunch. It can say "Starting…" for about 10 s first. |
+| 5 | Open a new TextEdit document. Hold Right Option, say a sentence, release. | An overlay while you speak, then your sentence in the document. The orange dot in the menu bar goes away. |
+| 6 | Hold Right Option, speak, press Escape, release. | No text. |
+| 7 | RYM Settings: turn on Save dictations. Hands-free: choose Change and press Right Command. In TextEdit, press Right Command, say a sentence, press it again. | Your sentence in the document. |
+| 8 | Select a word in TextEdit and copy it. Press Right Command, speak, click on the desktop, press Right Command. | The overlay says "Not pasted". The document stays the same. |
+| 9 | In TextEdit, press Command-V. Then choose Copy in the overlay and press Command-V again. | First the word you copied, then the sentence. |
+| 10 | Quit RYM from its menu and open it from Applications. Open it once more to see Settings. | Ready, with the same model. History lists the sentences of steps 7 and 8. |
+| 11 | Delete one sentence, then choose Clear History…. Quit and open RYM as before. | History is empty. |
+| 12 | In TextEdit, press Right Command, speak, and quit RYM from its menu. | The orange dot goes away. No text. |
