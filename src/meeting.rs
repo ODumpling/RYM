@@ -434,8 +434,15 @@ impl Recorder {
         }
         let is_due = *track == Track::System && next.is_none() && watch.suspects();
         if is_due && self.inputs.is_playing() {
-            self.tracks[index].next = self.open(index, device).ok();
-            self.tracks[index].watch.renew();
+            let opened = self.open(index, device);
+            let Channel { next, watch, .. } = &mut self.tracks[index];
+            match opened {
+                Ok(input) => {
+                    *next = Some(input);
+                    watch.renew();
+                }
+                Err(_) => watch.retry(),
+            }
         }
     }
 

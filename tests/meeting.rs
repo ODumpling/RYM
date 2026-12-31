@@ -32,6 +32,8 @@ struct State {
     playing: bool,
     /// The number of the first input that hears the system audio. The ones before it are stuck.
     working: usize,
+    /// How often the system audio still fails to open.
+    refusals: usize,
     /// The stuck ones hear a part of each buffer, not nothing.
     cuts: bool,
 }
@@ -162,6 +164,10 @@ impl Inputs for Hardware {
     fn open(&mut self, track: Track, sink: Sink) -> Result<Opened> {
         let mut state = self.0.lock().unwrap();
         state.opened += 1;
+        if track == Track::System && state.refusals > 0 {
+            state.refusals -= 1;
+            bail!("the system audio is busy");
+        }
         let Some((id, level)) = state.devices.get(&track).copied() else {
             bail!("nothing is connected");
         };
@@ -455,15 +461,29 @@ fn a_new_sample_rate_never_mixes_with_the_old_one() {
 /// The system audio goes on, but as nothing or in pieces, while the user still hears the app.
 #[test]
 fn a_stuck_system_audio_is_opened_again_and_its_loss_is_reported() {
+    recovers_after(0);
+}
+
+#[test]
+fn a_new_tap_that_fails_once_is_tried_again_in_time_to_report_the_loss() {
+    recovers_after(1);
+}
+
+fn recovers_after(refusals: usize) {
     let hardware = Hardware::new();
     hardware.0.lock().unwrap().playing = true;
     let (meeting, events) = hardware.meeting(&BOTH);
     wait(400);
     let stuck = HostTime::now();
     let opened = hardware.opened();
-    hardware.0.lock().unwrap().working = opened + 1;
-    wait(1900);
-    assert_eq!(hardware.opened(), opened + 1);
+    {
+        let mut state = hardware.0.lock().unwrap();
+        state.working = opened + refusals + 1;
+        state.refusals = refusals;
+    }
+    let tries = refusals as u64 + 1;
+    wait(500 + 1400 * tries);
+    assert_eq!(hardware.opened(), opened + refusals + 1);
     assert_eq!(hardware.open(), BOTH, "the old one is released");
     meeting.stop();
     let events: Vec<_> = events.collect();
@@ -478,7 +498,11 @@ fn a_stuck_system_audio_is_opened_again_and_its_loss_is_reported() {
         panic!("not one hole");
     };
     assert!(from.0.abs_diff(stuck.0) < 50_000_000, "{:?}", from - stuck);
-    assert!(to - stuck < Duration::from_millis(1500), "{:?}", to - stuck);
+    assert!(
+        to - stuck < Duration::from_millis(100 + 1400 * tries),
+        "{:?}",
+        to - stuck
+    );
     let silence = sound.iter().filter_map(|event| match event {
         Event::Audio(buffer) => Some(buffer.samples.iter().filter(|sample| **sample == 0.0)),
         _ => None,

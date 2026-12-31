@@ -363,6 +363,7 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     pump(0.8)
     let muting = now()
     try controls.click("Mute Me")
+    let clicked = now()
     try controls.expect("Muted")
     try indicators.expect(["aud"], "while muted")
     let muted = now()
@@ -508,14 +509,19 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     guard let off = recorded.of("microphone", "off").first(where: { $0.why == "Muted" })?.at,
         let on = recorded.of("microphone", "on").first(where: { $0.at > off })?.at
     else { throw Failure("no mute on the microphone") }
-    let wait = (Int(off) - Int(muting)) / 1_000_000
-    try check("Mute Me works at once, not after \(wait) ms", (0..<1000).contains(wait) && off < muted)
+    let wait = (Int(off) - Int(clicked)) / 1_000_000
+    try check("Mute Me works at once, not \(wait) ms after the click", off > muting && wait < 100)
     try check("the microphone comes back only after Unmute Me", on > unmuted)
     let quiet = recorded.of("microphone", "audio").filter { $0.end > off + 6_000_000 && $0.at < on }
     try check("the muted microphone has no sound, not \(quiet.count) buffers", quiet.isEmpty)
     try hears(2600, "microphone", resounding, off)
     try hears(2600, "microphone", on, aloud)
-    try hears(2600, "system", resounding, aloud)
+    for (from, to) in [(resounding, muting), (muted, unmuted), (unmuted, aloud)] {
+        try hears(2600, "system", from, to)
+    }
+    let missing = recorded.of("system", "dropped").filter { $0.at > muting && $0.at < aloud }
+        .reduce(0) { $0 + ($1.to! - $1.at) } / 1_000_000
+    try check("the system audio goes on during the mute, and does not miss \(missing) ms", missing < 300)
     print("PASS a muted microphone records nothing while the system audio goes on")
 
     let inputs = recorded.of("microphone", "on").map { $0.input! }
@@ -557,11 +563,11 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     }.longest
     try check("a lost sound comes back in 1.6 s, not after \(longest * 100) ms", longest <= 16)
     // A reader must be able to tell it from a silence.
+    let recordedThen = missed.map { recorded.sound("system", $0, $0 + step).samples }
+    let silent = recordedThen.reduce(0) { $0 + $1.filter { abs($0) < 0.001 }.count } / 16
+    try check("a loss is reported and not \(silent) ms of silence", silent <= 200)
+    print("  the longest loss was \(longest * 100) ms, with \(silent) ms as silence")
     let losses = recorded.of("system", "dropped").filter { $0.at > stalling && $0.at < stalled }
-    let untold = missed.filter { at in !losses.contains { $0.at < at + step && $0.to! > at } }
-    let silent = untold.filter { recorded.peak("system", $0, $0 + step) < 0.001 }
-    try check("a loss is reported and not \(silent.count * 100) ms of silence", silent.count <= 2)
-    print("  the longest loss was \(longest * 100) ms; \(untold.count * 100) ms with cuts are not reported")
     if losses.contains(where: { $0.to! - $0.at > 500_000_000 }) {
         print("PASS the sound of an app that stalls comes back, and the loss is reported")
     } else {

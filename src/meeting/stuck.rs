@@ -137,6 +137,11 @@ impl Watch {
         self.cuts.clear();
     }
 
+    /// No new tap could be opened. That says nothing about the app, so the next time is no later.
+    pub fn retry(&mut self) {
+        self.renewed = Some(self.now);
+    }
+
     /// The new tap has its first buffer. From here on, only its sound counts.
     pub fn take_over(&mut self, at: HostTime) {
         self.fresh = Some(at);
