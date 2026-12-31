@@ -1,0 +1,446 @@
+//! `Microphone` on an audio host that the tests control.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use cpal::platform::CustomHost;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{
+    Data, DeviceDescription, DeviceDescriptionBuilder, DeviceId, Error, ErrorKind, FrameCount,
+    InputCallbackInfo, InputStreamTimestamp, OutputCallbackInfo, SampleFormat, StreamConfig,
+    StreamInstant, SupportedBufferSize, SupportedStreamConfig, SupportedStreamConfigRange,
+};
+use rym::audio::{Clip, Microphone, Source};
+use rym::engine::{Engine, Event};
+
+/// What each start delivers first: sound from when the input last ran.
+const STALE: [f32; 512] = [9.0; 512];
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Device {
+    name: &'static str,
+    rate: u32,
+}
+
+const BUILT_IN: Device = Device {
+    name: "built-in",
+    rate: Clip::RATE,
+};
+
+/// The fake hardware.
+#[derive(Clone, Default)]
+struct Hardware(Arc<Mutex<State>>);
+
+#[derive(Default)]
+struct State {
+    plugged_in: Option<Device>,
+    streams: Vec<Weak<Stream>>,
+    built: usize,
+    next_start_fails: bool,
+    stops_fail: bool,
+}
+
+struct Stream {
+    on_data: Mutex<Box<dyn FnMut(&Data, &InputCallbackInfo) + Send>>,
+    on_error: Mutex<Box<dyn FnMut(Error) + Send>>,
+    runs: AtomicBool,
+    hardware: Hardware,
+}
+
+impl Hardware {
+    fn with(device: Device) -> Self {
+        let hardware = Self::default();
+        hardware.plug_in(device);
+        hardware
+    }
+
+    fn microphone(&self) -> Microphone {
+        Microphone::new(CustomHost::from_host(Host(self.clone())).into())
+    }
+
+    fn plug_in(&self, device: Device) {
+        self.0.lock().unwrap().plugged_in = Some(device);
+    }
+
+    fn unplug(&self) {
+        self.0.lock().unwrap().plugged_in = None;
+        self.fail(ErrorKind::DeviceNotAvailable);
+    }
+
+    fn streams(&self) -> Vec<Arc<Stream>> {
+        let state = self.0.lock().unwrap();
+        state.streams.iter().filter_map(Weak::upgrade).collect()
+    }
+
+    fn built(&self) -> usize {
+        self.0.lock().unwrap().built
+    }
+
+    fn runs(&self) -> bool {
+        let runs = |stream: &Arc<Stream>| stream.runs.load(Ordering::SeqCst);
+        self.streams().iter().any(runs)
+    }
+
+    /// Delivers samples to every stream, even one that is stopped: a buffer can come late.
+    fn hear(&self, samples: &[f32]) {
+        let mut samples = samples.to_vec();
+        let data = unsafe {
+            Data::from_parts(
+                samples.as_mut_ptr().cast(),
+                samples.len(),
+                SampleFormat::F32,
+            )
+        };
+        let info = InputCallbackInfo::new(InputStreamTimestamp {
+            callback: StreamInstant::ZERO,
+            capture: StreamInstant::ZERO,
+        });
+        for stream in self.streams() {
+            stream.on_data.lock().unwrap()(&data, &info);
+        }
+    }
+
+    fn fail(&self, kind: ErrorKind) {
+        for stream in self.streams() {
+            stream.on_error.lock().unwrap()(kind.into());
+        }
+    }
+}
+
+struct Host(Hardware);
+
+impl HostTrait for Host {
+    type Devices = std::iter::Empty<FakeDevice>;
+    type Device = FakeDevice;
+
+    fn is_available() -> bool {
+        true
+    }
+
+    fn devices(&self) -> Result<Self::Devices, Error> {
+        Ok(std::iter::empty())
+    }
+
+    fn default_input_device(&self) -> Option<FakeDevice> {
+        let device = self.0.0.lock().unwrap().plugged_in.clone()?;
+        Some(FakeDevice(device, self.0.clone()))
+    }
+
+    fn default_output_device(&self) -> Option<FakeDevice> {
+        None
+    }
+}
+
+#[derive(Clone)]
+struct FakeDevice(Device, Hardware);
+
+impl PartialEq for FakeDevice {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for FakeDevice {}
+
+impl std::hash::Hash for FakeDevice {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+impl std::fmt::Debug for FakeDevice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::fmt::Display for FakeDevice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.name)
+    }
+}
+
+impl DeviceTrait for FakeDevice {
+    type SupportedInputConfigs = std::iter::Empty<SupportedStreamConfigRange>;
+    type SupportedOutputConfigs = std::iter::Empty<SupportedStreamConfigRange>;
+    type Stream = FakeStream;
+
+    fn description(&self) -> Result<DeviceDescription, Error> {
+        Ok(DeviceDescriptionBuilder::new(self.0.name).build())
+    }
+
+    fn id(&self) -> Result<DeviceId, Error> {
+        Ok(DeviceId::new(cpal::HostId::Custom, self.0.name))
+    }
+
+    fn supported_input_configs(&self) -> Result<Self::SupportedInputConfigs, Error> {
+        Ok(std::iter::empty())
+    }
+
+    fn supported_output_configs(&self) -> Result<Self::SupportedOutputConfigs, Error> {
+        Ok(std::iter::empty())
+    }
+
+    fn default_input_config(&self) -> Result<SupportedStreamConfig, Error> {
+        Ok(SupportedStreamConfig::new(
+            1,
+            self.0.rate,
+            SupportedBufferSize::Unknown,
+            SampleFormat::F32,
+        ))
+    }
+
+    fn default_output_config(&self) -> Result<SupportedStreamConfig, Error> {
+        Err(ErrorKind::UnsupportedOperation.into())
+    }
+
+    fn build_input_stream_raw<D, E>(
+        &self,
+        _: StreamConfig,
+        _: SampleFormat,
+        on_data: D,
+        on_error: E,
+        _: Option<Duration>,
+    ) -> Result<FakeStream, Error>
+    where
+        D: FnMut(&Data, &InputCallbackInfo) + Send + 'static,
+        E: FnMut(Error) + Send + 'static,
+    {
+        let stream = Arc::new(Stream {
+            on_data: Mutex::new(Box::new(on_data)),
+            on_error: Mutex::new(Box::new(on_error)),
+            runs: AtomicBool::new(false),
+            hardware: self.1.clone(),
+        });
+        let mut state = self.1.0.lock().unwrap();
+        state.built += 1;
+        state.streams.push(Arc::downgrade(&stream));
+        Ok(FakeStream(stream))
+    }
+
+    fn build_output_stream_raw<D, E>(
+        &self,
+        _: StreamConfig,
+        _: SampleFormat,
+        _: D,
+        _: E,
+        _: Option<Duration>,
+    ) -> Result<FakeStream, Error>
+    where
+        D: FnMut(&mut Data, &OutputCallbackInfo) + Send + 'static,
+        E: FnMut(Error) + Send + 'static,
+    {
+        Err(ErrorKind::UnsupportedOperation.into())
+    }
+}
+
+struct FakeStream(Arc<Stream>);
+
+impl StreamTrait for FakeStream {
+    fn play(&self) -> Result<(), Error> {
+        let mut state = self.0.hardware.0.lock().unwrap();
+        if std::mem::take(&mut state.next_start_fails) {
+            return Err(ErrorKind::DeviceNotAvailable.into());
+        }
+        self.0.runs.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn pause(&self) -> Result<(), Error> {
+        if self.0.hardware.0.lock().unwrap().stops_fail {
+            return Err(ErrorKind::BackendError.into());
+        }
+        self.0.runs.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn now(&self) -> StreamInstant {
+        StreamInstant::ZERO
+    }
+
+    fn buffer_size(&self) -> Result<FrameCount, Error> {
+        Ok(STALE.len() as FrameCount)
+    }
+}
+
+/// Records one take that hears `samples`.
+#[track_caller]
+fn take(hardware: &Hardware, microphone: &mut Microphone, samples: &[f32]) -> Vec<f32> {
+    let recording = microphone.open().unwrap();
+    hardware.hear(&STALE);
+    hardware.hear(samples);
+    recording.finish().unwrap().samples().to_vec()
+}
+
+#[test]
+fn the_input_runs_only_during_a_take() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    assert_eq!((hardware.built(), hardware.runs()), (1, false));
+
+    let recording = microphone.open().unwrap();
+    assert!(hardware.runs());
+    hardware.hear(&STALE);
+    hardware.hear(&[0.1]);
+    recording.finish().unwrap();
+    assert!(!hardware.runs());
+
+    let recording = microphone.open().unwrap();
+    assert!(hardware.runs());
+    drop(recording);
+    assert!(!hardware.runs());
+
+    assert_eq!(hardware.built(), 1);
+    drop(microphone);
+    assert!(hardware.streams().is_empty());
+}
+
+#[test]
+fn a_take_holds_only_what_was_heard_while_it_was_open() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    hardware.hear(&[0.9; 1000]);
+    assert_eq!(take(&hardware, &mut microphone, &[0.1; 700]), [0.1; 700]);
+
+    hardware.hear(&[0.9; 1000]);
+    let cancelled = microphone.open().unwrap();
+    hardware.hear(&[0.2; 1000]);
+    drop(cancelled);
+
+    hardware.hear(&[0.9; 1000]);
+    assert_eq!(take(&hardware, &mut microphone, &[0.3; 20]), [0.3; 20]);
+}
+
+#[test]
+fn an_error_fails_its_take_and_the_next_one_starts_clean() {
+    for kind in [ErrorKind::DeviceNotAvailable, ErrorKind::StreamInvalidated] {
+        let hardware = Hardware::with(BUILT_IN);
+        let mut microphone = hardware.microphone();
+        let recording = microphone.open().unwrap();
+        hardware.hear(&STALE);
+        hardware.hear(&[0.1; 100]);
+        hardware.fail(kind);
+        let error = format!("{:#}", recording.finish().unwrap_err());
+        assert!(error.contains("recording failed"), "{error}");
+        assert!(!hardware.runs());
+
+        assert_eq!(take(&hardware, &mut microphone, &[0.2; 50]), [0.2; 50]);
+        assert_eq!(hardware.built(), 2);
+    }
+}
+
+#[test]
+fn a_glitch_does_not_fail_a_take() {
+    let hardware = Hardware::with(BUILT_IN);
+    let recording = hardware.microphone().open().unwrap();
+    hardware.hear(&STALE);
+    hardware.hear(&[0.1; 10]);
+    hardware.fail(ErrorKind::Xrun);
+    hardware.hear(&[0.2; 10]);
+    let clip = recording.finish().unwrap();
+    assert_eq!(clip.samples(), [[0.1; 10], [0.2; 10]].concat());
+}
+
+#[test]
+fn a_take_uses_the_input_and_format_of_the_moment() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    take(&hardware, &mut microphone, &[0.1; 100]);
+
+    let headset = |rate| Device {
+        name: "headset",
+        rate,
+    };
+    for (built, rate) in [(2, BUILT_IN.rate), (3, 48_000)] {
+        hardware.plug_in(headset(rate));
+        // One second at this rate is one second of a clip.
+        let samples = take(&hardware, &mut microphone, &vec![0.5; rate as usize]);
+        assert_eq!(samples.len(), Clip::RATE as usize);
+        assert_eq!(hardware.built(), built);
+    }
+}
+
+#[test]
+fn an_input_that_fails_between_takes_is_replaced() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    hardware.fail(ErrorKind::StreamInvalidated);
+    assert_eq!(take(&hardware, &mut microphone, &[0.1; 10]), [0.1; 10]);
+    assert_eq!(hardware.built(), 2);
+
+    hardware.0.lock().unwrap().next_start_fails = true;
+    assert_eq!(take(&hardware, &mut microphone, &[0.2; 10]), [0.2; 10]);
+    assert_eq!(hardware.built(), 3);
+}
+
+#[test]
+fn takes_work_again_once_an_input_is_connected() {
+    let hardware = Hardware::default();
+    let mut microphone = hardware.microphone();
+    for _ in 0..2 {
+        let error = microphone.open().err().unwrap().to_string();
+        assert!(error.contains("connect or enable a microphone"), "{error}");
+        hardware.plug_in(BUILT_IN);
+        assert_eq!(take(&hardware, &mut microphone, &[0.1; 10]), [0.1; 10]);
+        hardware.unplug();
+    }
+}
+
+#[test]
+fn an_input_without_audio_is_an_error_and_is_replaced() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    let recording = microphone.open().unwrap();
+    hardware.hear(&STALE);
+    let error = recording.finish().unwrap_err().to_string();
+    assert!(error.contains("no audio"), "{error}");
+    take(&hardware, &mut microphone, &[0.1; 10]);
+    assert_eq!(hardware.built(), 2);
+}
+
+#[test]
+fn an_input_that_does_not_stop_is_closed() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    hardware.0.lock().unwrap().stops_fail = true;
+    let recording = microphone.open().unwrap();
+    drop(recording);
+    assert!(hardware.streams().is_empty());
+    assert_eq!(take(&hardware, &mut microphone, &[0.1; 10]), [0.1; 10]);
+    assert!(hardware.streams().is_empty());
+}
+
+#[test]
+fn the_engine_releases_the_input_on_cancel_and_on_shutdown() {
+    let hardware = Hardware::with(BUILT_IN);
+    let (engine, events) = Engine::new(
+        Box::new(hardware.microphone()),
+        |_| Ok(String::new()),
+        |_| unreachable!("nothing was said"),
+    );
+    let next = || events.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    engine.start();
+    assert!(matches!(next(), Event::Recording { .. }));
+    assert!(hardware.runs());
+    engine.cancel();
+    assert!(matches!(next(), Event::Cancelled { .. }));
+    assert!(!hardware.runs());
+
+    engine.start();
+    assert!(matches!(next(), Event::Recording { .. }));
+    hardware.unplug();
+    engine.stop();
+    assert!(matches!(next(), Event::Failed { .. }));
+    assert!(!hardware.runs());
+    hardware.plug_in(BUILT_IN);
+
+    engine.start();
+    assert!(matches!(next(), Event::Recording { .. }));
+    assert!(hardware.runs());
+    engine.shutdown();
+    assert!(matches!(next(), Event::Cancelled { .. }));
+    assert!(events.recv_timeout(Duration::from_secs(5)).is_err());
+    assert!(hardware.streams().is_empty());
+}
