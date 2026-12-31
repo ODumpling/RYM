@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use rym::archive::{
-    Archive, Ended, Heard, MeetingId, Recorder, Room, State as Saved, Step, Transcript,
+    Archive, Ended, Heard, MeetingId, Record, Recorder, Room, State as Saved, Step, Transcript,
 };
 use rym::live::Segment;
 use rym::meeting::{Event, HostTime};
+use rym::speakers::Found;
 use rym::speech::Detector;
 use rym::transcribe::Reading;
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::dictation::Dictation;
 use crate::model::{self, Model};
+use crate::speakers::{self, Outcome};
 use crate::store::Store;
 use crate::{preview, show_settings};
 
@@ -41,16 +43,36 @@ pub struct SavedMeetings {
     current: Mutex<Current>,
     /// Held while the windows get a new view, so that an old one never comes last.
     publishing: Mutex<()>,
+    /// Held while somebody changes the speakers of a meeting, or deletes one.
+    correcting: Mutex<()>,
 }
 
 #[derive(Default)]
 struct Current {
     settings: Settings,
-    /// The meetings that a thread transcribes or deletes. A transcript ends when its flag is set.
-    working: BTreeMap<MeetingId, Arc<AtomicBool>>,
+    /// The meetings that a thread transcribes or deletes.
+    working: BTreeMap<MeetingId, Arc<Work>>,
     /// The app is exiting, so nothing may start.
     quitting: bool,
     problem: Option<String>,
+}
+
+#[derive(Default)]
+struct Work {
+    /// Ends it when it is set.
+    ended: AtomicBool,
+    /// How much of the audio RYM has heard in search of the speakers. `None` while it transcribes.
+    heard: Mutex<Option<Duration>>,
+}
+
+impl Work {
+    fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::Relaxed)
+    }
+
+    fn end(&self) {
+        self.ended.store(true, Ordering::Relaxed);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +117,18 @@ struct Row {
     missing: usize,
     /// The bytes of audio.
     audio: u64,
+    speakers: Speakers,
+}
+
+/// What Settings says about the speakers of a meeting.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Speakers {
+    found: bool,
+    /// Why the last try failed.
+    problem: Option<String>,
+    /// How many seconds of the audio the try that runs now has heard.
+    heard: Option<u64>,
 }
 
 /// Call it before anything records. Opens Settings if a meeting was interrupted since the last start.
@@ -112,6 +146,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
             ..Current::default()
         }),
         publishing: Mutex::default(),
+        correcting: Mutex::default(),
         store,
     });
     if recovered.map_or(true, |interrupted| !interrupted.is_empty()) {
@@ -139,13 +174,43 @@ impl SavedMeetings {
         }
     }
 
+    pub fn open(&self, id: MeetingId) -> Result<Record> {
+        self.archive.open(id)
+    }
+
+    /// Runs what changes the speakers of a meeting. Two at once could lose one of the changes.
+    pub fn correct<T>(&self, change: impl FnOnce() -> T) -> T {
+        let _correcting = self.correcting.lock().unwrap();
+        change()
+    }
+
     fn view(&self) -> View {
         let meetings = self.archive.list();
+        let found = |id| self.open(id).and_then(|record| Found::of(&record));
+        let found = |meeting: &rym::archive::Meeting| match found(meeting.id) {
+            Ok(found) => (found.analysis.is_some(), found.problem),
+            // One that cannot be read says so itself.
+            Err(_) if meeting.state == Saved::Failed => (false, None),
+            Err(error) => (false, Some(format!("{error:#}"))),
+        };
+        let meetings = meetings.map(|meetings| {
+            let meetings = meetings.into_iter();
+            let meetings = meetings.map(|meeting| (found(&meeting), meeting));
+            meetings.collect::<Vec<_>>()
+        });
         let current = self.current();
         let error = meetings.as_ref().err();
         let error = error.map(|error| format!("RYM could not read the meetings: {error:#}."));
-        let row = |meeting: rym::archive::Meeting| Row {
+        let row = |((found, why), meeting): (_, rym::archive::Meeting)| Row {
             id: meeting.id,
+            speakers: Speakers {
+                found,
+                problem: why,
+                heard: current.working.get(&meeting.id).and_then(|work| {
+                    let heard = *work.heard.lock().unwrap();
+                    heard.map(|heard| heard.as_secs())
+                }),
+            },
             state: match meeting.state {
                 // It could not even save that it failed, such as on a full disk.
                 Saved::Recording | Saved::Processing
@@ -175,9 +240,7 @@ impl SavedMeetings {
     pub fn release(&self) {
         let mut current = self.current();
         current.quitting = true;
-        for ended in current.working.values() {
-            ended.store(true, Ordering::Relaxed);
-        }
+        current.working.values().for_each(|work| work.end());
     }
 
     /// Ends the transcript, if one is made, and waits for that. None starts until the result is
@@ -185,11 +248,11 @@ impl SavedMeetings {
     fn reserve(&self, id: MeetingId) -> Reserved<'_> {
         loop {
             let mut current = self.current();
-            let Some(ended) = current.working.get(&id) else {
+            let Some(work) = current.working.get(&id) else {
                 current.working.insert(id, Arc::default());
                 return Reserved(self, id);
             };
-            ended.store(true, Ordering::Relaxed);
+            work.end();
             drop(current);
             thread::sleep(Duration::from_millis(10));
         }
@@ -318,22 +381,10 @@ impl Recording {
 /// Transcribes a meeting in a thread until all is done. `again` is for one that was interrupted, has
 /// failed or misses parts, and tries those too.
 fn work(app: &AppHandle, id: MeetingId, again: bool) {
-    let ended = Arc::new(AtomicBool::new(false));
-    {
+    start(app, id, move |app, work| {
         let meetings = app.state::<SavedMeetings>();
-        let mut current = meetings.current();
-        if current.quitting || current.working.contains_key(&id) {
-            return;
-        }
-        current.working.insert(id, ended.clone());
-        current.problem = None;
-    }
-    let app = app.clone();
-    thread::spawn(move || {
-        let ended = || ended.load(Ordering::Relaxed);
-        let meetings = app.state::<SavedMeetings>();
-        while let Err(error) = transcribe(&app, id, again, &ended) {
-            if ended() {
+        while let Err(error) = transcribe(app, id, again, work) {
+            if work.has_ended() {
                 break;
             }
             let record = meetings.archive.open(id);
@@ -345,16 +396,36 @@ fn work(app: &AppHandle, id: MeetingId, again: bool) {
             }
             eprintln!("cannot transcribe the meeting: {error:#}");
             if let Err(error) = record.and_then(|record| record.fail(&format!("{error:#}"))) {
-                tell(&app, "RYM could not go on with the meeting", &error);
+                tell(app, "RYM could not go on with the meeting", &error);
             }
             break;
         }
+    });
+}
+
+/// Runs `job` in a thread, unless another one already works on the meeting.
+fn start(app: &AppHandle, id: MeetingId, job: impl FnOnce(&AppHandle, &Work) + Send + 'static) {
+    let work = Arc::<Work>::default();
+    {
+        let meetings = app.state::<SavedMeetings>();
+        let mut current = meetings.current();
+        if current.quitting || current.working.contains_key(&id) {
+            return;
+        }
+        current.working.insert(id, work.clone());
+        current.problem = None;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        job(&app, &work);
         let last = {
+            let meetings = app.state::<SavedMeetings>();
             let mut current = meetings.current();
             current.working.remove(&id);
             current.working.is_empty() && !current.quitting
         };
         publish(&app);
+        speakers::publish(&app, id);
         if last && !preview::is_enabled(&app) {
             app.state::<Model>()
                 .adjust(|transcriber| transcriber.release_live());
@@ -362,8 +433,9 @@ fn work(app: &AppHandle, id: MeetingId, again: bool) {
     });
 }
 
-/// Returns early if `ended` says so.
-fn transcribe(app: &AppHandle, id: MeetingId, again: bool, ended: &dyn Fn() -> bool) -> Result<()> {
+/// Returns early if the work was ended.
+fn transcribe(app: &AppHandle, id: MeetingId, again: bool, work: &Work) -> Result<()> {
+    let ended = &|| work.has_ended();
     let meetings = app.state::<SavedMeetings>();
     let unmarked = |error: &anyhow::Error| eprintln!("no text is marked as unclear: {error:#}");
     let mut detector = Detector::load().inspect_err(unmarked).ok();
@@ -405,8 +477,34 @@ fn transcribe(app: &AppHandle, id: MeetingId, again: bool, ended: &dyn Fn() -> b
     if again && transcript.retry(&mut read)? == Step::Stopped {
         return Ok(());
     }
-    let keep_audio = meetings.current().settings.keep_audio;
-    transcript.record().finish(keep_audio)
+    let record = transcript.record();
+    let found = Found::of(record).unwrap_or_default();
+    // Text that was missing does not change who spoke when.
+    let is_known = found.analysis.is_some() && found.problem.is_none();
+    let outcome = if is_known {
+        Outcome::Found
+    } else {
+        find_in(app, record, work)?
+    };
+    if outcome == Outcome::Stopped {
+        return Ok(());
+    }
+    // The next try needs it.
+    let keep_audio = outcome == Outcome::Failed || meetings.current().settings.keep_audio;
+    record.finish(keep_audio)
+}
+
+fn find_in(app: &AppHandle, record: &Record, work: &Work) -> Result<Outcome> {
+    let mut published = None::<Instant>;
+    let outcome = speakers::find(app, record, &|| work.has_ended(), &mut |heard| {
+        *work.heard.lock().unwrap() = Some(heard);
+        if published.is_none_or(|published| published.elapsed() >= UPDATE) {
+            publish(app);
+            published = Some(Instant::now());
+        }
+    });
+    *work.heard.lock().unwrap() = None;
+    outcome
 }
 
 /// Reads one window with the speech model. A dictation comes first, from its first moment on: what was
@@ -459,6 +557,39 @@ pub fn resume_meeting(app: AppHandle, id: MeetingId) {
     work(&app, id, true);
 }
 
+/// Finds the speakers of a meeting whose transcript is done, also if RYM did that before. What the
+/// user corrected stays.
+#[tauri::command]
+pub fn find_speakers(app: AppHandle, id: MeetingId) {
+    start(&app, id, move |app, work| {
+        let find = || {
+            let meetings = app.state::<SavedMeetings>();
+            let record = meetings.open(id)?;
+            let meeting = record.meeting()?;
+            if meeting.state != Saved::Done || meeting.audio == 0 {
+                return Ok(());
+            }
+            let failed_before = Found::of(&record).is_ok_and(|found| found.problem.is_some());
+            match find_in(app, &record, work)? {
+                // The audio stayed only for this.
+                Outcome::Found if failed_before && !meetings.current().settings.keep_audio => {
+                    record.finish(false)
+                }
+                Outcome::Off => meetings.correct(|| {
+                    Found::fail(
+                        &record,
+                        "RYM has no speaker model. Choose or download one below",
+                    )
+                }),
+                Outcome::Found | Outcome::Failed | Outcome::Stopped => Ok(()),
+            }
+        };
+        if let Err(error) = find() {
+            tell(app, "RYM could not find the speakers", &error);
+        }
+    });
+}
+
 /// Deletes everything about a meeting, if the user confirms it.
 #[tauri::command]
 pub fn delete_meeting(window: WebviewWindow, id: MeetingId) {
@@ -467,7 +598,7 @@ pub fn delete_meeting(window: WebviewWindow, id: MeetingId) {
     confirm(&window, title, message, "Delete Meeting", move |app| {
         let meetings = app.state::<SavedMeetings>();
         let _reserved = meetings.reserve(id);
-        meetings.archive.delete(id)
+        meetings.correct(|| meetings.archive.delete(id))
     });
 }
 
@@ -475,8 +606,8 @@ pub fn delete_meeting(window: WebviewWindow, id: MeetingId) {
 #[tauri::command]
 pub fn delete_meeting_audio(window: WebviewWindow, id: MeetingId) {
     let title = "Delete the audio?";
-    let message = "The transcript stays, but RYM cannot transcribe any part of it again. You cannot \
-                   undo this.";
+    let message = "The transcript stays, but RYM cannot transcribe any part of it or find its \
+                   speakers again. You cannot undo this.";
     confirm(&window, title, message, "Delete Audio", move |app| {
         let meetings = app.state::<SavedMeetings>();
         let _reserved = meetings.reserve(id);

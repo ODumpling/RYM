@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use rym::speakers::Network;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -94,6 +94,40 @@ fn load(app: &AppHandle, path: &Path) -> bool {
     drop(current);
     publish(app);
     worked
+}
+
+/// Runs `work` with the chosen model, and loads it before if necessary, only for that. `None` if the
+/// user has not chosen one.
+pub fn with_network<T>(
+    app: &AppHandle,
+    work: impl FnOnce(&Network) -> Result<T>,
+) -> Option<Result<T>> {
+    let model = app.state::<SpeakerModel>();
+    let turn = model.turn.lock().unwrap();
+    let path = saved(app)?;
+    let loaded = || {
+        let current = model.current();
+        let loaded = current.loaded.as_ref();
+        loaded.and_then(|(loaded, network)| (*loaded == path).then(|| network.clone()))
+    };
+    let already = loaded();
+    let is_mine = already.is_none() && load(app, &path);
+    let network = already.or_else(loaded);
+    drop(turn);
+    let Some(network) = network else {
+        let failure = model.current().failure.clone();
+        let why = failure.map_or("RYM cannot load the speaker model".into(), |failure| {
+            failure.message.trim_end_matches('.').to_owned()
+        });
+        return Some(Err(anyhow!(why)));
+    };
+    let result = work(&network);
+    // The user can have chosen another one meanwhile.
+    let is_same = |(_, loaded): &mut (_, Arc<Network>)| Arc::ptr_eq(loaded, &network);
+    if is_mine && model.current().loaded.take_if(is_same).is_some() {
+        publish(app);
+    }
+    Some(result)
 }
 
 pub fn unload(app: &AppHandle) {

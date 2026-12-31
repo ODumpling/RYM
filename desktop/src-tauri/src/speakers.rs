@@ -1,0 +1,155 @@
+//! Finds the speakers of saved meetings, and lets the user correct them.
+//!
+//! Without a speaker model there are no labels, and RYM never downloads one by itself.
+
+use std::thread;
+use std::time::Duration;
+
+use anyhow::Result;
+use rym::archive::{MeetingId, Record, SegmentId};
+use rym::speakers::{self, Edit, Found, Person, Place, SpeakerId};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::archive::SavedMeetings;
+use crate::dictation::Dictation;
+use crate::speaker_model;
+
+/// The name of the event with the [`MeetingId`] of a transcript or its speakers that changed.
+const NAME: &str = "speakers";
+
+/// The transcript of one meeting with its speakers.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    people: Vec<Speaker>,
+    /// In the order of their start.
+    segments: Vec<Segment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Speaker {
+    id: SpeakerId,
+    /// The name, or "Speaker 1".
+    title: String,
+    name: Option<String>,
+    place: Option<Place>,
+    /// Who else is this person, each with the title of their own.
+    merged: Vec<(SpeakerId, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Segment {
+    id: SegmentId,
+    /// In seconds.
+    start: f64,
+    end: f64,
+    place: Place,
+    text: String,
+    unclear: bool,
+    speaker: Option<SpeakerId>,
+    sure: bool,
+    others: Vec<SpeakerId>,
+    echo: bool,
+    by_user: bool,
+}
+
+impl From<Person> for Speaker {
+    fn from(person: Person) -> Self {
+        let merged = person.merged.iter().map(|id| (*id, id.to_string()));
+        Self {
+            id: person.id,
+            title: person.title(),
+            merged: merged.collect(),
+            name: person.name,
+            place: person.place,
+        }
+    }
+}
+
+/// How a try to find the speakers ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The user has not chosen a speaker model, so nobody wants to know.
+    Off,
+    Found,
+    /// [`Found::problem`] has the reason.
+    Failed,
+    /// `ended` said so.
+    Stopped,
+}
+
+/// Finds the speakers in the audio of a meeting and saves them with it. A dictation comes first. An
+/// error means that the result could not be saved.
+pub fn find(
+    app: &AppHandle,
+    record: &Record,
+    ended: &dyn Fn() -> bool,
+    heard: &mut dyn FnMut(Duration),
+) -> Result<Outcome> {
+    let dictation = app.state::<Dictation>();
+    let mut go_on = |time| {
+        while dictation.has_takes() && !ended() {
+            thread::sleep(Duration::from_millis(50));
+        }
+        heard(time);
+        !ended()
+    };
+    let found =
+        speaker_model::with_network(app, |network| speakers::find(record, network, &mut go_on));
+    let meetings = app.state::<SavedMeetings>();
+    let outcome = match found {
+        None => return Ok(Outcome::Off),
+        Some(Ok(None)) => return Ok(Outcome::Stopped),
+        Some(Ok(Some(analysis))) => {
+            meetings.correct(|| Found::save(record, analysis))?;
+            Outcome::Found
+        }
+        Some(Err(error)) => {
+            eprintln!("cannot find the speakers: {error:#}");
+            meetings.correct(|| Found::fail(record, &format!("{error:#}")))?;
+            Outcome::Failed
+        }
+    };
+    Ok(outcome)
+}
+
+/// Tells the windows that a transcript or its speakers changed.
+pub fn publish(app: &AppHandle, id: MeetingId) {
+    let _ = app.emit(NAME, id);
+}
+
+#[tauri::command(async)]
+pub fn speakers(meetings: State<SavedMeetings>, id: MeetingId) -> Result<View, String> {
+    let labels = meetings
+        .open(id)
+        .and_then(|record| speakers::labels(&record));
+    let labels = labels.map_err(|error| format!("RYM could not read the speakers: {error:#}."))?;
+    let segments = labels.segments.into_iter().map(|(segment, label)| Segment {
+        id: segment.id,
+        start: segment.start.as_secs_f64(),
+        end: segment.end.as_secs_f64(),
+        place: segment.track.into(),
+        text: segment.text,
+        unclear: segment.unclear,
+        speaker: label.speaker,
+        sure: label.is_sure(),
+        others: label.others,
+        echo: label.echo,
+        by_user: label.by_user,
+    });
+    Ok(View {
+        segments: segments.collect(),
+        people: labels.people.into_iter().map(Speaker::from).collect(),
+    })
+}
+
+#[tauri::command(async)]
+pub fn edit_speakers(app: AppHandle, id: MeetingId, edit: Edit) -> Result<(), String> {
+    let meetings = app.state::<SavedMeetings>();
+    let edited = meetings.correct(|| speakers::edit(&meetings.open(id)?, edit));
+    publish(&app, id);
+    edited.map_err(|error| format!("RYM could not save this: {error:#}."))
+}

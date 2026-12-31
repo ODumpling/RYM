@@ -21,6 +21,7 @@ mod permissions;
 mod preview;
 mod shortcuts;
 mod speaker_model;
+mod speakers;
 mod status;
 mod store;
 mod tray;
@@ -93,8 +94,11 @@ fn main() -> Result<()> {
             archive::archive,
             archive::keep_meeting_audio,
             archive::resume_meeting,
+            archive::find_speakers,
             archive::delete_meeting,
             archive::delete_meeting_audio,
+            speakers::speakers,
+            speakers::edit_speakers,
             meeting::meeting,
             meeting::start_meeting,
             meeting::pause_meeting,

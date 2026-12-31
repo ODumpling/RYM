@@ -19,6 +19,13 @@ export type SavedMeeting = {
   settled: number;
   missing: number;
   audio: number;
+  speakers: {
+    found: boolean;
+    /** Why the last try failed. */
+    problem: string | null;
+    /** How many seconds the try that runs now has heard. */
+    heard: number | null;
+  };
 };
 
 export const useArchive = () => useLive<Archive>("archive");
