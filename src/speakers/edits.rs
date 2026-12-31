@@ -11,6 +11,7 @@ use crate::archive::SegmentId;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Edits {
+    /// An empty one hides those of the speakers who were merged into this one.
     names: BTreeMap<SpeakerId, String>,
     /// Who is in truth whom.
     merged: BTreeMap<SpeakerId, SpeakerId>,
@@ -42,10 +43,11 @@ impl Edits {
     /// An empty name takes the name away.
     pub fn rename(&mut self, speaker: SpeakerId, name: &str) {
         let speaker = self.resolve(speaker);
-        match name.trim() {
-            "" => self.names.remove(&speaker),
-            name => self.names.insert(speaker, name.into()),
-        };
+        self.names.remove(&speaker);
+        let name = name.trim();
+        if !name.is_empty() || self.name(speaker).is_some() {
+            self.names.insert(speaker, name.into());
+        }
     }
 
     /// Both are the same person from now on, with the name of `into` if it has one.
@@ -103,8 +105,13 @@ impl Edits {
         let names = self.names.iter();
         let mut merged = names.filter(|(id, _)| self.resolve(**id) == speaker);
         let own = self.names.get(&speaker);
-        own.or_else(|| merged.next().map(|(_, name)| name))
-            .map(String::as_str)
+        own.or_else(|| {
+            merged
+                .find(|(_, name)| !name.is_empty())
+                .map(|(_, name)| name)
+        })
+        .map(String::as_str)
+        .filter(|name| !name.is_empty())
     }
 
     /// The person that this speaker was merged into, or the speaker.
@@ -197,6 +204,14 @@ mod tests {
         assert_eq!(edits.people(&analysis)[0].merged, [ONE, TWO]);
         edits.separate(TWO);
         let expected = [(2, Some("Anna".into())), (3, Some("Bea".into()))];
+        assert_eq!(people(&edits, &analysis), expected);
+
+        // Without a name again, although a merged one still has its own.
+        edits.merge(TWO, THREE);
+        edits.rename(THREE, "");
+        assert_eq!(people(&edits, &analysis), [(3, None)]);
+        edits.separate(TWO);
+        let expected = [(2, Some("Anna".into())), (3, None)];
         assert_eq!(people(&edits, &analysis), expected);
     }
 

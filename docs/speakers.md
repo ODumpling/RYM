@@ -57,7 +57,7 @@ RYM finds the speakers of a [saved meeting](meetings.md) when its transcript is 
 
 - **No model, no labels.** RYM never downloads the model by itself. A meeting from before the download can get its speakers later, if its audio is still there.
 - **A failure costs only the labels.** The transcript is done, Settings shows the reason, and the audio stays for another try, also if it is not to be kept. Once that works, RYM deletes it. If RYM ends during the search, Finish Transcript goes on with it.
-- **A dictation comes first.** The search waits after each second of sound while there is a take.
+- **A dictation comes first.** The search waits while there is a take. The network hears 27 s of sound at once, which cannot be stopped, so the search has a lower priority too.
 - **Two notes in the database of the meeting**, `speakers` and `speaker-edits`. The first has what RYM found, and a new search replaces it. The second has what you corrected, and only you change it. Both go with the meeting. Neither the names nor the text are in the log.
 - **Unclear text makes no speaker.** Whisper [invents words for noise](meetings.md#the-transcript). Somebody who would only have such text is not in the list, and any speaker of such text is a guess.
 

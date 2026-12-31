@@ -56,10 +56,20 @@ fn main() -> Result<()> {
             let record = newest(&Archive::new(folder.into()))?;
             let started = Instant::now();
             let network = Network::load(model.as_ref())?;
-            if let Some(analysis) = speakers::find(&record, &network, &mut |_| true)? {
+            let (mut asked, mut longest) = (Instant::now(), Duration::ZERO);
+            let found = speakers::find(&record, &network, &mut |_| {
+                longest = longest.max(asked.elapsed());
+                asked = Instant::now();
+                true
+            })?;
+            longest = longest.max(asked.elapsed());
+            if let Some(analysis) = found {
                 Found::save(&record, analysis)?;
             }
-            println!("found the speakers in {:.1?}", started.elapsed());
+            println!(
+                "found the speakers in {:.1?}, at most {longest:.1?} without a chance to stop",
+                started.elapsed(),
+            );
             Ok(())
         }
         ["show", folder] => {

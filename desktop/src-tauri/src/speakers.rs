@@ -81,14 +81,17 @@ pub enum Outcome {
     Stopped,
 }
 
-/// Finds the speakers in the audio of a meeting and saves them with it. A dictation comes first. An
-/// error means that the result could not be saved.
+/// Finds the speakers in the audio of a meeting and saves them with it. A dictation comes first, so
+/// the thread has a low priority from then on. An
+/// error means that not even the reason of a failure could be saved.
 pub fn find(
     app: &AppHandle,
     record: &Record,
     ended: &dyn Fn() -> bool,
     heard: &mut dyn FnMut(Duration),
 ) -> Result<Outcome> {
+    // The network hears 27 s at once, and a dictation can begin meanwhile. SAFETY: it takes no pointers.
+    unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
     let dictation = app.state::<Dictation>();
     let mut go_on = |time| {
         heard(time);
@@ -100,20 +103,18 @@ pub fn find(
     let found =
         speaker_model::with_network(app, |network| speakers::find(record, network, &mut go_on));
     let meetings = app.state::<SavedMeetings>();
-    let outcome = match found {
+    let saved = match found {
         None => return Ok(Outcome::Off),
         Some(Ok(None)) => return Ok(Outcome::Stopped),
-        Some(Ok(Some(analysis))) => {
-            meetings.correct(|| Found::save(record, analysis))?;
-            Outcome::Found
-        }
-        Some(Err(error)) => {
-            eprintln!("cannot find the speakers: {error:#}");
-            meetings.correct(|| Found::fail(record, &format!("{error:#}")))?;
-            Outcome::Failed
-        }
+        Some(Ok(Some(analysis))) => meetings.correct(|| Found::save(record, analysis)),
+        Some(Err(error)) => Err(error),
     };
-    Ok(outcome)
+    let Err(error) = saved else {
+        return Ok(Outcome::Found);
+    };
+    eprintln!("cannot find the speakers: {error:#}");
+    meetings.correct(|| Found::fail(record, &format!("{error:#}")))?;
+    Ok(Outcome::Failed)
 }
 
 /// Tells the windows that a transcript or its speakers changed.

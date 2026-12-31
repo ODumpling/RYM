@@ -77,7 +77,17 @@ pub fn find(
         }
         goes_on
     })?;
-    Ok(all.then(|| analyzer.finish()))
+    if !all {
+        return Ok(None);
+    }
+    let analysis = analyzer.finish();
+    // The weights of a model file can be damaged. JSON has no such numbers, so nobody could read it.
+    let mut turns = analysis.turns.iter();
+    ensure!(
+        turns.all(|turn| turn.certainty.is_finite()),
+        "the speaker model does not work"
+    );
+    Ok(Some(analysis))
 }
 
 /// What the user corrects.
@@ -153,17 +163,22 @@ fn label(segments: Vec<Segment>, analysis: &Analysis, edits: &Edits) -> Labels {
         .collect();
 
     // The text of an unclear segment may be made up from noise. So it is no proof that somebody spoke.
-    let counts = |(segment, label): &&(Segment, Label)| !segment.unclear || label.by_user;
+    // Only the user can know that.
     let heard: BTreeSet<_> = segments
         .iter()
-        .filter(counts)
-        .flat_map(|(_, label)| label.speaker.iter().chain(&label.others).copied())
+        .flat_map(|(segment, label)| {
+            let speaker = label.speaker.filter(|_| !segment.unclear || label.by_user);
+            let others = label.others.iter().filter(|_| !segment.unclear);
+            speaker.into_iter().chain(others.copied())
+        })
         .collect();
     for (segment, label) in &mut segments {
-        if segment.unclear && !label.by_user {
+        if segment.unclear {
             label.speaker.take_if(|speaker| !heard.contains(speaker));
             label.others.retain(|speaker| heard.contains(speaker));
-            label.certainty = 0.0;
+            if !label.by_user {
+                label.certainty = 0.0;
+            }
         }
     }
     let mut people = edits.people(analysis);
@@ -415,6 +430,13 @@ mod tests {
         let labels = label(segments, &analysis, &edits);
         assert_eq!(numbers(&labels), [1, 2]);
         assert_eq!(said_by(&labels)[2], (Some(TWO), true));
+
+        // A correction does not make the wrong guess a person.
+        edits.assign(SegmentId(3), ONE);
+        let segments = vec![segment(1, 0, false), segment(3, 10, true)];
+        let labels = label(segments, &analysis, &edits);
+        assert_eq!(numbers(&labels), [1]);
+        assert_eq!(labels.segments[1].1.others, []);
     }
 
     /// A meeting of 30 s with a word every 10 s.
@@ -431,10 +453,7 @@ mod tests {
         let mut read = |samples: &[f32]| {
             let mut segments = Vec::new();
             for (index, second) in samples.chunks(RATE).enumerate() {
-                if second[RATE / 2..]
-                    .first()
-                    .is_some_and(|sample| *sample > 0.1)
-                {
+                if second.get(RATE / 2).is_some_and(|sample| *sample > 0.1) {
                     segments.push(live::Segment {
                         start: Duration::from_secs(index as u64),
                         end: Duration::from_secs(index as u64 + 1),

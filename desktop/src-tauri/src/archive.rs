@@ -486,12 +486,14 @@ fn transcribe(app: &AppHandle, id: MeetingId, again: bool, work: &Work) -> Resul
     } else {
         find_in(app, record, work)?
     };
-    if outcome == Outcome::Stopped {
-        return Ok(());
-    }
-    // The next try needs it.
-    let keep_audio = outcome == Outcome::Failed || meetings.current().settings.keep_audio;
-    record.finish(keep_audio)
+    // The next try needs the audio.
+    let failed = match outcome {
+        Outcome::Stopped => return Ok(()),
+        Outcome::Failed => true,
+        Outcome::Off => found.problem.is_some(),
+        Outcome::Found => false,
+    };
+    record.finish(failed || meetings.current().settings.keep_audio)
 }
 
 fn find_in(app: &AppHandle, record: &Record, work: &Work) -> Result<Outcome> {

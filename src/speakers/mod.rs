@@ -204,11 +204,12 @@ const LEAST: Duration = Duration::from_millis(200);
 
 impl Analysis {
     /// Gives the speakers the numbers that they had in the analysis before, which the edits use. Both
-    /// are of the same recording, but one may have more of it. New speakers get new numbers.
+    /// are of the same recording, but one may have more of it. New speakers get new numbers. So does
+    /// one who is now in the other place: two people who talk at the same time must not swap names.
     pub fn keep_speakers(&mut self, before: &Analysis, edits: &Edits) {
         let mut shared = Vec::new();
         for new in &self.speakers {
-            for old in &before.speakers {
+            for old in before.speakers.iter().filter(|old| old.place == new.place) {
                 let (new_turns, old_turns) = (self.turns_of(new.id), before.turns_of(old.id));
                 let time = |turns: &[Turn]| turns.iter().map(|turn| turn.end - turn.start).sum();
                 let (new_time, old_time): (Duration, Duration) =
@@ -429,6 +430,19 @@ mod tests {
         let mut after = analysis(&[(ONE, There), (TWO, Here)], &[(ONE, 0, 5), (TWO, 4, 9)]);
         after.keep_speakers(&before, &Edits::default());
         assert_eq!(after, before);
+    }
+
+    #[test]
+    fn two_people_who_talk_at_the_same_time_keep_their_names() {
+        let turns = [(ONE, 0, 10), (TWO, 0, 10), (ONE, 20, 24), (TWO, 30, 34)];
+        let before = analysis(&[(ONE, There), (TWO, Here)], &turns);
+        // The other way round, and only the time together is found again.
+        let mut after = analysis(&[(ONE, Here), (TWO, There)], &turns[..2]);
+        after.keep_speakers(&before, &Edits::default());
+        assert_eq!(
+            after.speakers.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [TWO, ONE]
+        );
     }
 
     #[test]
