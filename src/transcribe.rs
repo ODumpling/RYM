@@ -1,12 +1,15 @@
+use std::ffi::c_void;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use whisper_rs::{
     FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
 };
 
 use crate::audio::Clip;
+use crate::live::Segment;
 use crate::model_file;
 
 const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
@@ -29,7 +32,21 @@ fn failed(model: &Path) -> String {
     format!("cannot load model {}", model.display())
 }
 
-pub struct Transcriber(WhisperState);
+pub struct Transcriber {
+    context: WhisperContext,
+    state: WhisperState,
+    /// Made for the first live text. With flash attention, whisper.cpp also reads what an earlier pass
+    /// of another length left in the state, so one state for both changes the text of a complete clip.
+    live: Option<WhisperState>,
+}
+
+/// What the text of a window is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// It is replaced in a moment, so it must be fast.
+    Provisional,
+    Stable,
+}
 
 impl Transcriber {
     pub fn load(model: &Path) -> Result<Self> {
@@ -45,10 +62,14 @@ impl Transcriber {
         whisper_rs::install_logging_hooks();
         let mut params = WhisperContextParameters::default();
         params.flash_attn(true);
-        let state = WhisperContext::new_with_params(model, params)
-            .and_then(|context| context.create_state())
-            .with_context(|| failed(model))?;
-        let mut transcriber = Self(state);
+        let context =
+            WhisperContext::new_with_params(model, params).with_context(|| failed(model))?;
+        let state = context.create_state().with_context(|| failed(model))?;
+        let mut transcriber = Self {
+            context,
+            state,
+            live: None,
+        };
         transcriber.infer(&[])?;
         Ok(transcriber)
     }
@@ -66,23 +87,85 @@ impl Transcriber {
         }
     }
 
-    fn infer(&mut self, samples: &[f32]) -> Result<String> {
-        let mut samples = samples.to_vec();
-        samples.resize(samples.len().max(MIN_SAMPLES), 0.0);
+    /// Reads one window of a [`Live`](crate::live::Live), at most 20 s. It is faster than
+    /// [`transcribe`](Self::transcribe), because it looks only at the window and not at 30 s.
+    ///
+    /// Fails soon after `stop` returns true, but not in the middle of a pass of the encoder.
+    pub fn read(
+        &mut self,
+        samples: &[f32],
+        reading: Reading,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<Segment>> {
+        let samples = padded(samples);
+        let seconds = samples.len() as i32 / Clip::RATE as i32 + 1;
+        let mut params = params();
+        // The encoder has 50 positions for a second. With too few, Whisper repeats itself. In steps of
+        // 256, whisper.cpp needs no padding, which would hold what an earlier pass left there.
+        let positions = (seconds * 50 + 128).max(512);
+        params.set_audio_ctx((positions as u32).next_multiple_of(256) as i32);
+        // Nobody speaks that fast, so this ends a repetition.
+        params.set_max_tokens(12 + seconds * 7);
+        if reading == Reading::Provisional {
+            // No second try at a doubtful text.
+            params.set_temperature_inc(0.0);
+        }
+        // `set_abort_callback_safe` of whisper-rs 0.16 calls the closure through a wrong pointer.
+        unsafe extern "C" fn stopped(stop: *mut c_void) -> bool {
+            unsafe { (*stop.cast::<&dyn Fn() -> bool>())() }
+        }
+        // Both live longer than the call that uses them.
+        unsafe {
+            params.set_abort_callback(Some(stopped));
+            params.set_abort_callback_user_data((&raw const stop).cast_mut().cast());
+        }
+        if self.live.is_none() {
+            self.live = Some(self.context.create_state()?);
+        }
+        let state = self.live.as_mut().context("made above")?;
+        let read = state.full(params, &samples);
+        ensure!(!stop(), "stopped");
+        read?;
 
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(Some("en"));
-        params.set_no_context(true);
-        params.set_suppress_nst(true);
-        params.set_print_progress(false);
-        self.0.full(params, &samples)?;
+        let time = |centiseconds: i64| Duration::from_millis(centiseconds.max(0) as u64 * 10);
+        let mut segments = Vec::new();
+        for segment in state.as_iter() {
+            let text = segment.to_str_lossy()?.trim().to_owned();
+            if text.contains(char::is_alphanumeric) {
+                segments.push(Segment {
+                    start: time(segment.start_timestamp()),
+                    end: time(segment.end_timestamp()),
+                    text,
+                });
+            }
+        }
+        Ok(segments)
+    }
+
+    fn infer(&mut self, samples: &[f32]) -> Result<String> {
+        self.state.full(params(), &padded(samples))?;
 
         let mut text = String::new();
-        for segment in self.0.as_iter() {
+        for segment in self.state.as_iter() {
             text.push_str(&segment.to_str_lossy()?);
         }
         Ok(text.trim().to_owned())
     }
+}
+
+fn params() -> FullParams<'static, 'static> {
+    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    params.set_language(Some("en"));
+    params.set_no_context(true);
+    params.set_suppress_nst(true);
+    params.set_print_progress(false);
+    params
+}
+
+fn padded(samples: &[f32]) -> Vec<f32> {
+    let mut samples = samples.to_vec();
+    samples.resize(samples.len().max(MIN_SAMPLES), 0.0);
+    samples
 }
 
 /// Whisper invents "Thank you." for silence, and its no-speech score does not catch it on every

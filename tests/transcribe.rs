@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::Duration;
 
 use rym::audio::Clip;
+use rym::transcribe::{Reading, Transcriber};
 
 const EXPECTED: &str = include_str!("fixtures/meeting.txt");
 
@@ -131,4 +133,20 @@ fn a_cut_off_model_fails_cleanly() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("the file is incomplete"), "{stderr}");
+}
+
+#[test]
+fn live_text_does_not_change_the_text_of_a_complete_clip() {
+    let model = rym::transcribe::default_model().unwrap();
+    let mut transcriber = Transcriber::load(&model).unwrap();
+    let clip = Clip::from_wav(&fixture()).unwrap();
+    let live = transcriber.read(clip.samples(), Reading::Provisional, &|| false);
+    let live = live.unwrap();
+    assert!(live[0].text.to_lowercase().contains("moved to thursday"));
+    let length = Duration::from_secs_f32(clip.seconds() + 0.1);
+    assert!(live[0].start < live[0].end && live[0].end <= length);
+
+    let stopped = transcriber.read(clip.samples(), Reading::Stable, &|| true);
+    assert_eq!(stopped.unwrap_err().to_string(), "stopped");
+    assert_eq!(transcriber.transcribe(&clip).unwrap(), EXPECTED.trim_end());
 }
