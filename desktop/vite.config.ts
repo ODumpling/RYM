@@ -6,5 +6,8 @@ export default defineConfig({
   // Keep Rust errors on screen, and use the port tauri.conf.json expects.
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
-  build: { target: "safari16" },
+  build: {
+    target: "safari16",
+    rolldownOptions: { input: ["index.html", "overlay.html"] },
+  },
 });

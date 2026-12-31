@@ -16,7 +16,7 @@ use crate::model::{self, Model};
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
-use crate::{show_settings, tray};
+use crate::{overlay, show_settings, tray};
 
 /// Emitted to every window with the new [`Status`].
 const STATUS_EVENT: &str = "status";
@@ -115,6 +115,7 @@ pub fn start(app: &AppHandle, show_problems: bool) {
         let problems = match open(&app) {
             Ok(events) => {
                 for event in events {
+                    overlay::on(&app, &event);
                     if let Phase::Running(_, takes) = &mut *app.state::<Dictation>().phase() {
                         takes.on(event);
                     }

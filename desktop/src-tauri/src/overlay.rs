@@ -1,0 +1,200 @@
+//! Shows what RYM hears and does, over every app, without taking the keyboard.
+//!
+//! The engine's events change [`Takes`]. The page draws the view and reports its size, and only
+//! then does the panel show it, so that the panel never shows what the page drew before.
+
+mod panel;
+mod takes;
+
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use dispatch2::MainThreadBound;
+use objc2::MainThreadMarker;
+use rym::engine::{Event, TakeId};
+use rym::paste;
+use serde::Serialize;
+use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+
+use self::panel::Panel;
+use self::takes::{Takes, View};
+
+/// The window, and the event it gets with each new [`Shown`].
+const OVERLAY: &str = "overlay";
+
+/// How long a brief notice stays, at least.
+const BRIEF: Duration = Duration::from_secs(8);
+
+pub struct Overlay {
+    takes: Mutex<Takes>,
+    shown: Mutex<Shown>,
+    panel: MainThreadBound<Panel>,
+}
+
+/// The view on the page.
+#[derive(Clone, Serialize)]
+pub struct Shown {
+    /// Counts the views, so that a late answer about an earlier one is ignored.
+    id: u64,
+    take: u64,
+    view: View,
+}
+
+#[derive(Serialize)]
+pub struct Sound {
+    seconds: f32,
+    peak: f32,
+}
+
+/// Call it on the main thread.
+pub fn create(app: &AppHandle) -> Result<()> {
+    let main = MainThreadMarker::new().context("not on the main thread")?;
+    let page = WebviewUrl::App("overlay.html".into());
+    let window = WebviewWindowBuilder::new(app, OVERLAY, page)
+        .visible(false)
+        .focused(false)
+        .accept_first_mouse(true)
+        // macOS suspends a page that nobody has seen for some minutes.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled)
+        .build()?;
+    let panel = Panel::adopt(&window, main)?;
+    app.manage(Overlay {
+        takes: Mutex::default(),
+        shown: Mutex::new(Shown {
+            id: 0,
+            take: 0,
+            view: View::Hidden,
+        }),
+        panel: MainThreadBound::new(panel, main),
+    });
+    Ok(())
+}
+
+pub fn on(app: &AppHandle, event: &Event) {
+    app.state::<Overlay>().takes().on(event);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || update(&handle));
+}
+
+#[tauri::command]
+pub fn overlay(overlay: State<Overlay>) -> Shown {
+    overlay.shown().clone()
+}
+
+/// The page has drawn the view `id` at this size.
+#[tauri::command]
+pub fn overlay_drawn(overlay: State<Overlay>, id: u64, width: f64, height: f64) {
+    let shown = overlay.shown();
+    if shown.id == id && shown.view != View::Hidden {
+        let clickable = matches!(shown.view, View::Notice { .. });
+        overlay.panel().show(width, height, clickable);
+    }
+}
+
+/// How the recording goes, or nothing when it is over.
+#[tauri::command]
+pub fn overlay_sound(overlay: State<Overlay>) -> Option<Sound> {
+    let takes = overlay.takes();
+    let (since, level) = takes.recording()?;
+    Some(Sound {
+        seconds: since.elapsed().as_secs_f32(),
+        peak: level.take_peak(),
+    })
+}
+
+#[tauri::command]
+pub fn overlay_copy(app: AppHandle, take: u64) {
+    let copied = match app.state::<Overlay>().takes().text(TakeId(take)) {
+        Some(text) => paste::copy(text),
+        None => return,
+    };
+    match copied {
+        Ok(()) => overlay_dismiss(app, take),
+        Err(error) => eprintln!("{error:#}"),
+    }
+}
+
+#[tauri::command]
+pub fn overlay_dismiss(app: AppHandle, take: u64) {
+    app.state::<Overlay>().takes().dismiss(TakeId(take));
+    update(&app);
+}
+
+/// Brings the page and the panel up to date with the takes. Runs on the main thread.
+fn update(app: &AppHandle) {
+    let overlay = app.state::<Overlay>();
+    let (take, view) = {
+        let takes = overlay.takes();
+        (takes.newest().map_or(0, |take| take.0), takes.view())
+    };
+    let shown = {
+        let mut shown = overlay.shown();
+        if shown.take == take && shown.view == view {
+            return;
+        }
+        if shown.take != take {
+            overlay.panel().aim();
+        }
+        *shown = Shown {
+            id: shown.id + 1,
+            take,
+            view,
+        };
+        shown.clone()
+    };
+    let _ = app.emit_to(OVERLAY, OVERLAY, &shown);
+    match &shown.view {
+        View::Hidden => overlay.panel().hide(),
+        View::Notice {
+            title,
+            detail,
+            brief,
+            ..
+        } => {
+            panel::announce(&format!("{title}. {detail}"));
+            if *brief {
+                expire(app, shown.id, BRIEF);
+            }
+        }
+        // VoiceOver would talk into the recording, and the rest passes too fast to read out.
+        View::Recording | View::Transcribing | View::Pasting => {}
+    }
+}
+
+/// Ends the brief notice `id` after `time`, once the mouse is not on it.
+fn expire(app: &AppHandle, id: u64, time: Duration) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(time);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let overlay = handle.state::<Overlay>();
+            if overlay.shown().id != id {
+                return;
+            }
+            if overlay.panel().has_mouse() {
+                return expire(&handle, id, Duration::from_secs(1));
+            }
+            overlay.takes().expire();
+            update(&handle);
+        });
+    });
+}
+
+impl Overlay {
+    fn takes(&self) -> MutexGuard<'_, Takes> {
+        self.takes.lock().unwrap()
+    }
+
+    fn shown(&self) -> MutexGuard<'_, Shown> {
+        self.shown.lock().unwrap()
+    }
+
+    fn panel(&self) -> &Panel {
+        let main = MainThreadMarker::new().expect("the overlay changes on the main thread");
+        self.panel.get(main)
+    }
+}

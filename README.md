@@ -57,6 +57,7 @@ curl -L --fail --create-dirs \
 
 Move `RYM.app` to Applications and open it. It lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has Pause, Settings and Quit.
 
+- While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
 - If Settings says "Setup required", do what it lists and choose Check Again. macOS applies some permissions only after you quit and reopen RYM.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
 - A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu.
@@ -94,7 +95,7 @@ npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side and `desktop/src` is the Settings window, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
 RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone.
 
@@ -104,6 +105,7 @@ RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to
 cargo test --release      # needs the default model
 cargo test --release -p rym-desktop
 scripts/textedit-test.sh  # types into TextEdit; quit TextEdit first, hands off for 30 s
+scripts/overlay-test.sh   # needs a built RYM.app; hands off for 60 s
 scripts/shortcuts-test.sh # picks keys in RYM's Settings and dictates; quit RYM first, hands off for 2 min
 scripts/bench.sh          # needs every model you want compared
 scripts/capture.sh        # plays sounds, records and changes the input for 2 min

@@ -142,6 +142,18 @@ impl<'a> Snapshot<'a> {
     }
 }
 
+/// Puts `text` on the clipboard for the user.
+pub fn copy(text: &str) -> Result<()> {
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    let kind = unsafe { NSPasteboardTypeString };
+    ensure!(
+        pasteboard.setString_forType(&NSString::from_str(text), kind),
+        "cannot write to the clipboard"
+    );
+    Ok(())
+}
+
 fn offer(text: &str) -> Retained<NSPasteboardItem> {
     let item = NSPasteboardItem::new();
     item.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
