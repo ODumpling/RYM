@@ -60,7 +60,7 @@ scripts/capture.sh        # plays sounds, records and changes the input for 2 mi
 ## Known limits
 
 - English only.
-- The microphone is off between takes and needs 35 to 50 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
+- The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.
 - Paste sends the physical V key with Command, which is a different shortcut on layouts such as Dvorak.
 - While a password field has focus, macOS may hide the hotkey from `rym`.

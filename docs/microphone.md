@@ -4,16 +4,30 @@
 
 ## Measurements
 
-Built-in microphone and speakers of an M3 Pro, macOS 26.6.2, 2026-12-31. `scripts/capture.sh` repeats them. "Built on the press" is what `rym` did before: it makes a new `Microphone` for each take.
+Built-in microphone and speakers of an M3 Pro, macOS 26.6.2, 2026-12-31. These commands repeat them:
+
+```sh
+scripts/capture.sh                              # 0.5 s idle, and Samantha
+scripts/capture.sh startup --rounds 5 --idle 8
+scripts/capture.sh first-word --voice Daniel
+```
+
+"Built on the press" uses the recorder of today with a new `Microphone` for each take, so that both kinds differ only in when the stream is built. The first version of `rym` also built its stream on each press. At its commit, before takes dropped old sound (see below), two sets of 15 presses had medians of 60 and 61 ms (worst 95 ms), but the first 11 ms of that sound were old.
 
 Time from the press, median (worst) in ms, with the two kinds of take alternating:
 
-| Stream | Presses | Idle before each | Build | Start | First samples | First sound kept |
-| --- | --- | --- | --- | --- | --- | --- |
-| Built on the press | 15 | 0.5 s | 38 (85) | 39 (68) | 98 (137) | 85 (124) |
-| Built before it | 15 | 0.5 s | 0 | 38 (57) | 52 (89) | 35 (65) |
-| Built on the press | 5 | 8 s | 53 (54) | 37 (37) | 102 (103) | 89 (90) |
-| Built before it | 5 | 8 s | 0 | 53 (55) | 64 (66) | 51 (53) |
+| Run | Stream | Build | Start | First samples | First sound kept |
+| --- | --- | --- | --- | --- | --- |
+| 1: 15 presses, 0.5 s idle | on the press | 52 (54) | 37 (37) | 101 (111) | 88 (89) |
+| | before it | 0 | 54 (58) | 66 (76) | 53 (56) |
+| 2: 15 presses, 0.5 s idle | on the press | 38 (85) | 39 (68) | 98 (137) | 85 (124) |
+| | before it | 0 | 38 (57) | 52 (89) | 35 (65) |
+| 3: 15 presses, 0.5 s idle | on the press | 52 (54) | 37 (38) | 101 (111) | 88 (90) |
+| | before it | 0 | 55 (56) | 67 (75) | 53 (54) |
+| 4: 5 presses, 8 s idle | on the press | 53 (54) | 37 (37) | 102 (103) | 89 (90) |
+| | before it | 0 | 53 (55) | 64 (66) | 51 (53) |
+
+A stream built before the press keeps sound 35 to 50 ms sooner.
 
 "Press" is the call that opens the take. The time from the key to that call is not included. "First sound kept" comes from Core Audio's timestamps.
 

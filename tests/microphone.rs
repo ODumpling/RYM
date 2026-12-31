@@ -17,7 +17,7 @@ use rym::engine::{Engine, Event};
 /// What each start delivers first: sound from when the input last ran.
 const STALE: [f32; 512] = [9.0; 512];
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 struct Device {
     name: &'static str,
     rate: u32,
@@ -140,7 +140,7 @@ struct FakeDevice(Device, Hardware);
 
 impl PartialEq for FakeDevice {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
+        self.0.name == other.0.name
     }
 }
 
@@ -148,7 +148,7 @@ impl Eq for FakeDevice {}
 
 impl std::hash::Hash for FakeDevice {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.hash(state);
+        self.0.name.hash(state);
     }
 }
 
@@ -186,9 +186,11 @@ impl DeviceTrait for FakeDevice {
     }
 
     fn default_input_config(&self) -> Result<SupportedStreamConfig, Error> {
+        let plugged_in = self.1.0.lock().unwrap().plugged_in.clone();
+        let device = plugged_in.filter(|device| device.name == self.0.name);
         Ok(SupportedStreamConfig::new(
             1,
-            self.0.rate,
+            device.ok_or(ErrorKind::DeviceNotAvailable)?.rate,
             SupportedBufferSize::Unknown,
             SampleFormat::F32,
         ))
@@ -330,6 +332,27 @@ fn an_error_fails_its_take_and_the_next_one_starts_clean() {
 
         assert_eq!(take(&hardware, &mut microphone, &[0.2; 50]), [0.2; 50]);
         assert_eq!(hardware.built(), 2);
+    }
+}
+
+#[test]
+fn a_take_fails_if_its_input_is_gone_before_the_error_arrives() {
+    let changed = Device {
+        rate: 48_000,
+        ..BUILT_IN
+    };
+    for after in [None, Some(changed)] {
+        let hardware = Hardware::with(BUILT_IN);
+        let mut microphone = hardware.microphone();
+        let recording = microphone.open().unwrap();
+        hardware.hear(&STALE);
+        hardware.hear(&[0.1; 100]);
+        hardware.0.lock().unwrap().plugged_in = after;
+        assert!(recording.finish().is_err());
+        assert!(hardware.streams().is_empty());
+
+        hardware.plug_in(BUILT_IN);
+        assert_eq!(take(&hardware, &mut microphone, &[0.2; 50]), [0.2; 50]);
     }
 }
 

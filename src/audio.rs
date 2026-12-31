@@ -106,9 +106,12 @@ impl Source for Microphone {
     fn open(&mut self) -> Result<Box<dyn Recording>> {
         let (device, config) = default_input(&self.host)?;
         let ready = self.ready.lock().unwrap().take();
-        let input = match ready.filter(|input| input.fits(&device, config)) {
-            Some(input) if input.start().is_ok() => input,
-            _ => {
+        let started = ready
+            .filter(|input| input.fits(&device, config))
+            .filter(|input| input.start().is_ok());
+        let input = match started {
+            Some(input) => input,
+            None => {
                 let input = Input::build(device, config)?;
                 input.start()?;
                 input
@@ -212,6 +215,11 @@ impl Input {
         let capture = std::mem::take(&mut *self.capture.lock().unwrap());
         if let Some(error) = capture.error {
             return Err(error).context("microphone: recording failed");
+        }
+        // The report of a lost input can come after the end of the take that it cut short.
+        let now = self.device.default_input_config();
+        if now.context("the microphone was disconnected")?.config() != self.config {
+            bail!("the microphone changed its format; try again");
         }
         // Dropping a stream that did not pause closes it.
         if paused.is_ok() {

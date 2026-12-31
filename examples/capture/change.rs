@@ -198,10 +198,13 @@ impl Settings {
 
 impl Drop for Settings {
     fn drop(&mut self) {
-        let restored = core_audio::set_sample_rate(self.input, self.rate)
-            .and_then(|()| core_audio::set_default_input(self.input));
-        if let Err(error) = restored {
-            eprintln!("cannot restore the default input: {error:#}");
+        for restored in [
+            core_audio::set_sample_rate(self.input, self.rate),
+            core_audio::set_default_input(self.input),
+        ] {
+            if let Err(error) = restored {
+                eprintln!("cannot restore the default input: {error:#}");
+            }
         }
     }
 }
