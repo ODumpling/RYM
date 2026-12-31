@@ -133,9 +133,6 @@ function Dictations(props: { history: History; focusOutside: () => void }) {
               </div>
               <div className="actions">
                 <Copy label="Copy" text={entry.text} time={entry.time} />
-                {entry.original && (
-                  <Copy label="Copy Transcript" text={entry.original} time={entry.time} />
-                )}
                 <button
                   className="delete"
                   aria-describedby={`time-${entry.time} text-${entry.time}`}
@@ -143,6 +140,9 @@ function Dictations(props: { history: History; focusOutside: () => void }) {
                 >
                   Delete
                 </button>
+                {entry.original && (
+                  <Copy label="Copy Transcript" text={entry.original} time={entry.time} />
+                )}
               </div>
             </li>
           ))}
