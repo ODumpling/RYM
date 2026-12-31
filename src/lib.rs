@@ -2,6 +2,7 @@ pub mod audio;
 pub mod engine;
 pub mod hotkey;
 mod keyboard;
+pub mod mode;
 mod model_file;
 pub mod paste;
 pub mod run_loop;

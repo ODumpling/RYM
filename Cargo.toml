@@ -29,6 +29,7 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = ["
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSString"] }
 rubato = "5"
+serde = { version = "1", features = ["derive"] }
 whisper-rs = { version = "0.16", features = ["metal"] }
 
 [dev-dependencies]
