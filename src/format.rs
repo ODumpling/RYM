@@ -76,7 +76,7 @@ impl Request {
 
     /// Whether nobody waits for the text any more. Ask often, and stop working if so.
     pub fn is_cancelled(&self) -> bool {
-        self.given_up.load(Ordering::Relaxed) || self.time_left().is_zero()
+        self.given_up.load(Ordering::Relaxed)
     }
 }
 
