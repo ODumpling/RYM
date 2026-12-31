@@ -236,7 +236,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try waitFor("the warning") {
         app.dialog.contains { $0.contains("The mode needs it") && $0.hasSuffix("choose another model: Email.") }
     }
-    try picture("models-remove", rym, .modalPanel)
+    try picture("models-remove", rym, .normal)
     try app.click("Remove")
     try waitFor("the row to go") { app.row("letters.gguf") == nil }
     try check("the file stays", files.fileExists(atPath: letters.path))
