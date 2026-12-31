@@ -100,8 +100,12 @@ impl Panel {
     }
 
     pub fn has_mouse(&self) -> bool {
-        NSPointInRect(NSEvent::mouseLocation(), self.panel.frame())
+        NSPointInRect(mouse(), self.panel.frame())
     }
+}
+
+pub fn mouse() -> NSPoint {
+    NSEvent::mouseLocation()
 }
 
 /// Asks VoiceOver to say `text`, also while another app is in front.

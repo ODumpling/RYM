@@ -27,6 +27,8 @@ const OVERLAY: &str = "overlay";
 
 /// How long a brief notice stays, at least.
 const BRIEF: Duration = Duration::from_secs(8);
+/// How long it stays after the mouse last moved on it.
+const STAY: Duration = Duration::from_secs(3);
 
 pub struct Overlay {
     takes: Mutex<Takes>,
@@ -164,9 +166,11 @@ fn update(app: &AppHandle) {
     }
 }
 
-/// Ends the brief notice `id` after `time`, once the mouse is not on it.
+/// Ends the brief notice `id` after `time`, or later if the mouse moves on it. A mouse that only
+/// happens to rest there does not count.
 fn expire(app: &AppHandle, id: u64, time: Duration) {
     let app = app.clone();
+    let mouse = panel::mouse();
     thread::spawn(move || {
         thread::sleep(time);
         let handle = app.clone();
@@ -175,8 +179,8 @@ fn expire(app: &AppHandle, id: u64, time: Duration) {
             if overlay.shown().id != id {
                 return;
             }
-            if overlay.panel().has_mouse() {
-                return expire(&handle, id, Duration::from_secs(1));
+            if panel::mouse() != mouse && overlay.panel().has_mouse() {
+                return expire(&handle, id, STAY);
             }
             overlay.takes().expire();
             update(&handle);

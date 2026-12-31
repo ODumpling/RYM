@@ -273,13 +273,14 @@ func test(_ rym: URL, _ wav: String, _ expected: String, _ shots: String?) throw
         try other.focus()
     }
     try hold(in: other) {
-        try waitFor("the second take", timeout: 3) { overlay.text.hasPrefix("Recording 0:0") }
+        try waitFor("the second take on the display in use", timeout: 3) {
+            overlay.text == "Recording 0:00" && overlay.frame.map(other.shares) == true
+        }
         // Longer than the first take needs to fail.
         try pump(3.5) {
             try check("the newer recording stays: \(overlay.text)", overlay.text.hasPrefix("Recording"))
             return false
         }
-        try check("the overlay moved to the second page", other.shares(overlay.frame!))
         try shot("second display", other)
     }
     try waitFor("the second text") { other.view.string == expected }
