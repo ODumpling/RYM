@@ -557,6 +557,17 @@ fn a_request_ends_with_its_time() {
 }
 
 #[test]
+fn a_key_on_the_clipboard_is_not_sent_as_text() {
+    let server = Server::new(Answer::text("WRITTEN"));
+    let settings = settings("cloud", "off", "remote");
+    let desk = Desk::new(&server.url, settings, |_| {}, |_| Key::parse("COPIED"));
+    let (pasted, problem) = desk.dictate();
+    assert!(pasted.is_empty());
+    assert!(problem.unwrap().contains("sent nothing"));
+    assert!(server.asked().is_empty());
+}
+
+#[test]
 fn the_check_of_a_key_sends_only_the_key() {
     let key = Key::parse(KEY).unwrap();
     let server = Server::new(Answer::Reply(200, "{}".into()));
@@ -582,6 +593,9 @@ fn only_a_server_on_this_mac_can_stand_in_and_it_gets_another_key() {
     let test = Service::new(Some("http://127.0.0.1:8080")).unwrap();
     assert_eq!(test.url, "http://127.0.0.1:8080");
     assert_ne!(test.item, real.item);
+    let mine = Key::parse(KEY).unwrap();
+    assert!(real.takes(&mine) && !test.takes(&mine));
+    assert!(test.takes(&Key::parse("test-1").unwrap()));
     for url in [
         "",
         "https://example.com",

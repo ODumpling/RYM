@@ -79,7 +79,7 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     if ProcessInfo.processInfo.environment["RYM_OFFLINE"] == "1" {
         return print("SKIP needs a server on this Mac, and RYM_OFFLINE denies that too")
     }
-    let key = "sk-ant-KEY-MARKER"
+    let key = "test-KEY-MARKER"
     let selected = "SELECTED-MARKER a paragraph", copied = "COPIED-MARKER a note"
     let service = Service()
     let url = try service.start()
@@ -209,22 +209,30 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         pump(0.7)
         try app.click("Save")
     }
-    service.answer(401, #"{"error":{"message":"sk-ant-WRONG-MARKER"}}"#)
-    try enter("Add Key…", "sk-ant-WRONG-MARKER")
+    service.answer(401, #"{"error":{"message":"test-WRONG-MARKER"}}"#)
+    try enter("Add Key…", "test-WRONG-MARKER")
     try waitFor("the refusal") { shows("so RYM did not save it. RYM has no API key.") }
     service.answer(200, "{}")
-    try enter("Add Key…", key)
+    try enter("Add Key…", "test-FIRST-MARKER")
     try waitFor("the key to work") { shows("The API key works. Your API key is in the keychain") }
+    try enter("Replace Key…", key)
+    try waitFor("the check of the new key") { service.requests.count == 3 }
+    try waitFor("the new key to work") { shows("The API key works. Your API key is in the keychain") }
+    // A key that Anthropic refuses does not replace the one that works.
+    service.answer(403, "{}")
+    try enter("Replace Key…", "test-WRONG-MARKER")
+    try waitFor("the second refusal") { shows("so RYM did not save it. Your API key is in the keychain") }
+    service.answer(200, "{}")
     pump(0.5)  // The sheet fades.
     try picture("cloud", rym, .normal)
     try app.click("Test Key")
-    try waitFor("the test") { service.requests.count == 3 }
+    try waitFor("the test") { service.requests.count == 5 }
     try waitFor("its result") { shows("The API key works.") }
     for request in service.requests {
         try check("a check sends no text", request.body.isEmpty)
         try check("it asks for the model", request.head.hasPrefix("GET /v1/models/claude-haiku-5-5 "))
     }
-    print("PASS a wrong key is not saved, a right one is, and a check sends no text")
+    print("PASS a wrong key is not saved, a right one is and can be replaced, and a check sends no text")
 
     // MARK: Requests
 
@@ -310,7 +318,7 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     try check("nothing was sent after the key was removed", service.requests.count == last)
     try rym.quit()
     let files = try contents(of: rym.folder)
-    for marker in [key, "WRONG-MARKER", "SELECTED-MARKER", "COPIED-MARKER"] {
+    for marker in [key, "FIRST-MARKER", "WRONG-MARKER", "SELECTED-MARKER", "COPIED-MARKER"] {
         try check("\(marker) is in no file and not in the log", !files.contains(marker))
     }
     print("PASS a removed key is not used, and no file or log has a key or the extra text")

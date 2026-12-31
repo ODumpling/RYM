@@ -75,6 +75,11 @@ impl Service {
         Self::new(url.map(|url| url.to_string_lossy().into_owned()).as_deref())
     }
 
+    /// Whether the user can add this key. The stand-in must not even check a real one.
+    fn takes(&self, key: &Key) -> bool {
+        self.url == URL || key.expose().starts_with("test-")
+    }
+
     /// Reads the key each time, so that one that was removed is not used again.
     fn key(&self) -> Result<Key> {
         let key = Item(self.item).read()?;
@@ -107,6 +112,11 @@ fn provider_with(
         let (url, key) = access()?;
         let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
         let body = message(&prompt);
+        // The user can have copied it to add it to RYM.
+        ensure!(
+            !body.contains(key.expose()),
+            "Your API key is in the text for this mode, so RYM sent nothing."
+        );
         ensure!(
             may_send(request),
             "You changed what this mode may send, so RYM sent nothing."
@@ -114,7 +124,7 @@ fn provider_with(
         let reply = send(
             &format!("{url}/v1/messages"),
             &key,
-            Some(body),
+            Some(body.into_bytes()),
             request.time_left(),
             || request.is_cancelled(),
         )?;
@@ -123,7 +133,7 @@ fn provider_with(
 }
 
 /// The whole body of a request.
-fn message(prompt: &Prompt) -> Vec<u8> {
+fn message(prompt: &Prompt) -> String {
     let user = |text: &str| json!({"role": "user", "content": text});
     let assistant = |text: &str| json!({"role": "assistant", "content": text});
     let mut messages = Vec::new();
@@ -139,7 +149,7 @@ fn message(prompt: &Prompt) -> Vec<u8> {
         "system": prompt.task,
         "messages": messages,
     });
-    body.to_string().into_bytes()
+    body.to_string()
 }
 
 /// The text in a successful reply.
@@ -344,8 +354,12 @@ fn replace(app: &AppHandle, turn: u64, key: &Key) -> Result<String> {
     let cloud = app.state::<Cloud>();
     let outdated = || cloud.turn.load(Ordering::SeqCst) != turn;
     let service = Service::current()?;
+    ensure!(
+        service.takes(key),
+        "With RYM_CLOUD_URL, RYM takes only a key that starts with test-."
+    );
     let checked = check(&service.url, key, outdated);
-    if checked == Err(Problem::WrongKey) {
+    if matches!(checked, Err(Problem::WrongKey | Problem::NotAllowed)) {
         bail!("Anthropic does not accept this API key, so RYM did not save it.");
     }
     let _writing = cloud.writing.lock().unwrap();

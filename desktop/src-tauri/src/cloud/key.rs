@@ -1,4 +1,4 @@
-//! The user's API key in the login keychain, and nowhere else.
+//! The user's API key in the keychain, and nowhere else.
 
 use anyhow::{Result, bail};
 use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
@@ -27,9 +27,9 @@ impl Key {
 }
 
 /// The item in the keychain. Its service is the name that the user sees in Keychain Access.
-pub struct Item<'a>(pub &'a str);
+pub struct Item(pub &'static str);
 
-impl Item<'_> {
+impl Item {
     /// Does not read the key, so macOS has nothing to ask the user.
     pub fn exists(&self) -> bool {
         let found = ItemSearchOptions::new()
@@ -78,32 +78,6 @@ impl Item<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Deleted(String);
-
-    impl Drop for Deleted {
-        fn drop(&mut self) {
-            let _ = Item(&self.0).delete();
-        }
-    }
-
-    /// Uses an item of its own in the login keychain, and removes it.
-    #[test]
-    fn a_key_can_be_saved_replaced_and_deleted() {
-        let service = format!("io.github.odumpling.rym.unit-test-{}", std::process::id());
-        let service = Deleted(service);
-        let item = Item(&service.0);
-        let read = || item.read().unwrap().map(|key| key.0);
-        assert!(!item.exists() && read().is_none());
-        item.delete().unwrap();
-        for key in ["first", "second"] {
-            item.save(&Key::parse(key).unwrap()).unwrap();
-            assert!(item.exists());
-            assert_eq!(read().as_deref(), Some(key));
-        }
-        item.delete().unwrap();
-        assert!(!item.exists() && read().is_none());
-    }
 
     #[test]
     fn only_what_fits_into_a_header_is_a_key() {
