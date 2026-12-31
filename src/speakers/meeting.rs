@@ -45,8 +45,10 @@ impl Found {
     /// [`edit`] the same meeting meanwhile.
     pub fn save(record: &Record, mut analysis: Analysis) -> Result<()> {
         // One that cannot be read must not stop the new one.
-        let mut missed = Self::of(record).unwrap_or_default().everybody();
-        analysis.keep_speakers(&missed, &edits(record)?);
+        let found = Self::of(record).unwrap_or_default();
+        let before = found.analysis.clone().unwrap_or_default();
+        analysis.keep_speakers(&before, &found.missed, &edits(record)?);
+        let mut missed = found.everybody();
         let is_missed = |id| analysis.speakers.iter().all(|speaker| speaker.id != id);
         missed.speakers.retain(|speaker| is_missed(speaker.id));
         missed.turns.retain(|turn| is_missed(turn.speaker));

@@ -211,11 +211,20 @@ impl Analysis {
     /// Gives the speakers the numbers that they had in the analysis before, which the edits use. Both
     /// are of the same recording, but one may have more of it. New speakers get new numbers. So does
     /// one who is now in the other place: two people who talk at the same time must not swap names.
-    pub fn keep_speakers(&mut self, before: &Analysis, edits: &Edits) {
+    ///
+    /// `missed` are those whom only earlier analyses found. They come after everybody from `before`,
+    /// because their turns can be from a time when less was known.
+    pub fn keep_speakers(&mut self, before: &Analysis, missed: &Analysis, edits: &Edits) {
         let mut shared = Vec::new();
+        let last = before.speakers.iter().map(|old| (before, old));
+        let earlier = missed.speakers.iter().map(|old| (missed, old));
+        let all: Vec<_> = last.chain(earlier).collect();
         for new in &self.speakers {
-            for old in before.speakers.iter().filter(|old| old.place == new.place) {
-                let (new_turns, old_turns) = (self.turns_of(new.id), before.turns_of(old.id));
+            for (index, (from, old)) in all.iter().enumerate() {
+                if old.place != new.place {
+                    continue;
+                }
+                let (new_turns, old_turns) = (self.turns_of(new.id), from.turns_of(old.id));
                 let time = |turns: &[Turn]| turns.iter().map(|turn| turn.end - turn.start).sum();
                 let (new_time, old_time): (Duration, Duration) =
                     (time(&new_turns), time(&old_turns));
@@ -226,18 +235,19 @@ impl Analysis {
                 let both: Duration = both.sum();
                 // The rest of the recording may be in only one of them, so the shorter time counts.
                 if both > new_time.min(old_time) / 2 {
-                    shared.push((both, new.id, old.id));
+                    let is_missed = index >= before.speakers.len();
+                    shared.push((is_missed, both, new.id, old.id));
                 }
             }
         }
-        shared.sort_by_key(|(both, new, old)| (Reverse(*both), *new, *old));
+        shared.sort_by_key(|(is_missed, both, new, old)| (*is_missed, Reverse(*both), *new, *old));
         let mut ids = BTreeMap::new();
-        for (_, new, old) in shared {
+        for (_, _, new, old) in shared {
             if !ids.contains_key(&new) && !ids.values().any(|id| *id == old) {
                 ids.insert(new, old);
             }
         }
-        let mut unused = edits.unused(before);
+        let mut unused = edits.unused(before).max(edits.unused(missed));
         for speaker in &mut self.speakers {
             speaker.id = *ids.entry(speaker.id).or_insert_with(|| {
                 let id = unused;
@@ -402,7 +412,7 @@ mod tests {
         let speakers = [(ONE, There), (TWO, There), (THREE, There)];
         let turns = [(ONE, 0, 2), (TWO, 2, 10), (THREE, 10, 19), (ONE, 20, 60)];
         let mut after = analysis(&speakers, &turns);
-        after.keep_speakers(&before, &edits);
+        after.keep_speakers(&before, &Analysis::default(), &edits);
         let ids: Vec<u32> = after.turns.iter().map(|turn| turn.speaker.0).collect();
         assert_eq!(ids, [3, 1, 2, 3]);
         assert_eq!(edits.name(after.turns[2].speaker), Some("Anna"));
@@ -433,7 +443,7 @@ mod tests {
             &[(THREE, 0, 5), (ONE, 4, 9)],
         );
         let mut after = analysis(&[(ONE, There), (TWO, Here)], &[(ONE, 0, 5), (TWO, 4, 9)]);
-        after.keep_speakers(&before, &Edits::default());
+        after.keep_speakers(&before, &Analysis::default(), &Edits::default());
         assert_eq!(after, before);
     }
 
@@ -443,7 +453,7 @@ mod tests {
         let before = analysis(&[(ONE, There), (TWO, Here)], &turns);
         // The other way round, and only the time together is found again.
         let mut after = analysis(&[(ONE, Here), (TWO, There)], &turns[..2]);
-        after.keep_speakers(&before, &Edits::default());
+        after.keep_speakers(&before, &Analysis::default(), &Edits::default());
         assert_eq!(
             after.speakers.iter().map(|s| s.id).collect::<Vec<_>>(),
             [TWO, ONE]
@@ -454,8 +464,22 @@ mod tests {
     fn a_short_shared_time_is_not_the_same_speaker() {
         let before = analysis(&[(ONE, There)], &[(ONE, 0, 10)]);
         let mut after = analysis(&[(ONE, There)], &[(ONE, 9, 20)]);
-        after.keep_speakers(&before, &Edits::default());
+        after.keep_speakers(&before, &Analysis::default(), &Edits::default());
         assert_eq!(after.speakers[0].id, TWO);
+    }
+
+    #[test]
+    fn who_was_missed_takes_no_number_from_the_last_analysis() {
+        let before = analysis(&[(ONE, There)], &[(ONE, 0, 4)]);
+        let missed = analysis(&[(TWO, There)], &[(TWO, 3, 14)]);
+        // Most of the first one is where the other one was once.
+        let mut after = analysis(
+            &[(TWO, There), (ONE, There)],
+            &[(TWO, 0, 10), (ONE, 10, 14)],
+        );
+        after.keep_speakers(&before, &missed, &Edits::default());
+        let ids: Vec<_> = after.turns.iter().map(|turn| turn.speaker).collect();
+        assert_eq!(ids, [ONE, TWO]);
     }
 
     #[test]
