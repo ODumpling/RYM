@@ -8,6 +8,8 @@ pub enum Input {
     Press,
     /// The push-to-talk key came up.
     Release,
+    /// The hands-free key was used.
+    Toggle,
     /// Any other key went down.
     OtherKey,
     Start,
@@ -34,7 +36,7 @@ pub enum Session {
     Idle,
     /// Recording while the push-to-talk key is down.
     Held { since: Instant },
-    /// Recording until told to stop. Keys do not affect it.
+    /// Recording until told to stop. Other keys do not affect it.
     HandsFree,
     /// Ignores everything but a resume.
     Paused,
@@ -49,15 +51,17 @@ impl Session {
             (Session::Idle | Session::Held { .. }, Input::Press) => {
                 (Session::Held { since: at }, Action::Start)
             }
-            (Session::Idle, Input::Start) => (Session::HandsFree, Action::Start),
+            (Session::Idle, Input::Start | Input::Toggle) => (Session::HandsFree, Action::Start),
             (Session::Idle, _) | (_, Input::Start) => return None,
-            (_, Input::Stop) => (Session::Idle, Action::Finish),
+            (_, Input::Stop) | (Session::HandsFree, Input::Toggle) => {
+                (Session::Idle, Action::Finish)
+            }
             (_, Input::Cancel) => (Session::Idle, Action::Discard),
             (Session::HandsFree, _) => return None,
             (Session::Held { since }, Input::Release) if at.duration_since(*since) >= MIN_HOLD => {
                 (Session::Idle, Action::Finish)
             }
-            (Session::Held { .. }, Input::Release | Input::OtherKey) => {
+            (Session::Held { .. }, Input::Release | Input::Toggle | Input::OtherKey) => {
                 (Session::Idle, Action::Discard)
             }
         };

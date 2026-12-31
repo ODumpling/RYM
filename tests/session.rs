@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use rym::session::Action::{self, Discard, Finish};
-use rym::session::Input::{self, Cancel, OtherKey, Pause, Press, Release, Resume, Stop};
+use rym::session::Input::{self, Cancel, OtherKey, Pause, Press, Release, Resume, Stop, Toggle};
 use rym::session::{MIN_HOLD, Session};
 
 #[test]
@@ -69,6 +69,75 @@ fn events_map_to_actions() {
                 None,
                 Some(Action::Start),
                 Some(Discard),
+            ],
+        ),
+        (
+            "the hands-free key starts a take and finishes it the next time, for take after take",
+            vec![
+                (Toggle, 0),
+                (Toggle, 60_000),
+                (Toggle, 60_001),
+                (Toggle, 60_002),
+                (Press, 60_003),
+                (Release, 60_003 + long),
+                (Toggle, 61_000),
+            ],
+            vec![
+                Some(Action::Start),
+                Some(Finish),
+                Some(Action::Start),
+                Some(Finish),
+                Some(Action::Start),
+                Some(Finish),
+                Some(Action::Start),
+            ],
+        ),
+        (
+            "push-to-talk and other keys do not end a hands-free take",
+            vec![
+                (Toggle, 0),
+                (Press, 500),
+                (OtherKey, 600),
+                (Release, 1_000),
+                (Toggle, 1_100),
+            ],
+            vec![Some(Action::Start), None, None, None, Some(Finish)],
+        ),
+        (
+            "cancel ends a hands-free take, and the next use starts a new one",
+            vec![(Toggle, 0), (Cancel, 500), (Cancel, 501), (Toggle, 600)],
+            vec![
+                Some(Action::Start),
+                Some(Discard),
+                None,
+                Some(Action::Start),
+            ],
+        ),
+        (
+            "the hands-free key during a hold cancels the hold like any other key",
+            vec![(Press, 0), (Toggle, 500), (Release, 600), (Toggle, 700)],
+            vec![
+                Some(Action::Start),
+                Some(Discard),
+                None,
+                Some(Action::Start),
+            ],
+        ),
+        (
+            "pause ends a hands-free take, and the key does nothing until resume",
+            vec![
+                (Toggle, 0),
+                (Pause, 100),
+                (Toggle, 200),
+                (Resume, 300),
+                (Toggle, 400),
+            ],
+            vec![
+                Some(Action::Start),
+                Some(Action::Pause),
+                None,
+                Some(Action::Resume),
+                Some(Action::Start),
             ],
         ),
         (

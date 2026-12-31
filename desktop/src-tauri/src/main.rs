@@ -6,6 +6,7 @@
 mod dictation;
 mod download;
 mod model;
+mod shortcuts;
 mod status;
 mod store;
 mod tray;
@@ -13,10 +14,11 @@ mod tray;
 use std::fs::{self, File, TryLockError};
 
 use anyhow::{Context, Result};
-use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder};
+use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::dictation::Dictation;
 use crate::model::Model;
+use crate::shortcuts::ShortcutSettings;
 use crate::store::Store;
 
 fn main() -> Result<()> {
@@ -27,6 +29,7 @@ fn main() -> Result<()> {
     let store = Store::new(rym::data_dir()?.join("settings"));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(ShortcutSettings::load(&store))
         .manage(store)
         .manage(Dictation::default())
         .manage(Model::default())
@@ -39,6 +42,10 @@ fn main() -> Result<()> {
             model::use_default_model,
             model::download_model,
             model::cancel_download,
+            shortcuts::shortcuts,
+            shortcuts::pick_shortcut,
+            shortcuts::cancel_pick,
+            shortcuts::reset_shortcut,
         ])
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
@@ -53,6 +60,11 @@ fn main() -> Result<()> {
             code: None, api, ..
         } => api.prevent_exit(),
         RunEvent::Reopen { .. } => show_settings(app),
+        // What is typed in another app is not an answer to Settings.
+        RunEvent::WindowEvent {
+            event: WindowEvent::Focused(false) | WindowEvent::Destroyed,
+            ..
+        } => shortcuts::cancel(app),
         // Every way out ends here: Quit in either menu, or a logout.
         RunEvent::Exit => {
             app.state::<Dictation>().release();

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::model::{self, Model};
+use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
 use crate::{show_settings, tray};
@@ -57,6 +58,14 @@ impl Dictation {
             },
             Phase::Checking | Phase::Loading | Phase::Quitting => Status::Starting,
             Phase::Running(_, takes) => takes.status(),
+        }
+    }
+
+    /// Runs `ask` if the engine runs.
+    pub fn engine<T>(&self, ask: impl FnOnce(&Engine) -> T) -> Option<T> {
+        match &*self.phase() {
+            Phase::Running(engine, _) => Some(ask(engine)),
+            _ => None,
         }
     }
 
@@ -165,12 +174,15 @@ fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
     if paused {
         engine.pause();
     }
-    if let Err(error) = engine.watch_hotkey() {
-        engine.shutdown();
+    let watching = app.state::<ShortcutSettings>().with(|shortcuts| {
+        engine.watch_hotkey(shortcuts)?;
+        enter(app, Phase::Running(engine, Takes::new(paused)));
+        anyhow::Ok(())
+    });
+    if let Err(error) = watching {
         events.iter().for_each(drop);
         return Err(problem(error));
     }
-    enter(app, Phase::Running(engine, Takes::new(paused)));
     Ok(events)
 }
 

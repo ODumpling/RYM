@@ -7,7 +7,7 @@ use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use crate::audio::{Clip, Recording, Source};
 use crate::hotkey;
 use crate::paste::Delivery;
 use crate::session::{Action, Input, Session};
+use crate::shortcut::{Key, KeyEvent, Shortcuts, Taps};
 
 /// Identifies one recording. A later take has a greater ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -72,12 +73,29 @@ pub enum Stage {
     Delivery,
 }
 
+/// An answer to [`Engine::pick_key`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    Key(Key),
+    /// A key that cannot be a shortcut, or several keys at once. The pick goes on.
+    Unusable,
+    /// The user pressed Escape.
+    Cancelled,
+}
+
+/// How often to check that a push-to-talk key is still down if macOS can hide its release.
+const HOLD_CHECK: Duration = Duration::from_millis(250);
+
 enum Command {
     Session(Input, Instant),
+    Key(KeyEvent, Instant),
     WatchHotkey {
-        inputs: Sender<Command>,
+        shortcuts: Shortcuts,
+        keys: Sender<Command>,
         ready: Sender<Result<()>>,
     },
+    /// `None` ends a pick.
+    Pick(Option<Sender<Pick>>),
     Shutdown,
 }
 
@@ -106,17 +124,35 @@ impl Engine {
     ) -> (Self, Receiver<Event>) {
         let (command_tx, commands) = channel();
         let (event_tx, events) = channel();
-        thread::spawn(move || control(source, transcribe, aim, commands, event_tx));
+        let shortcuts = Shortcuts::default();
+        thread::spawn(move || control(shortcuts, source, transcribe, aim, commands, event_tx));
         (Self(command_tx), events)
     }
 
-    /// Starts and cancels takes with the push-to-talk key until shutdown. Returns once the key is
-    /// being watched.
-    pub fn watch_hotkey(&self) -> Result<()> {
+    /// Dictates with these shortcuts until the next call or shutdown. Returns once they work.
+    ///
+    /// A new call discards the current recording, because its key may no longer end it.
+    pub fn watch_hotkey(&self, shortcuts: Shortcuts) -> Result<()> {
         let (ready, watching) = channel();
-        let inputs = self.0.clone();
-        let _ = self.0.send(Command::WatchHotkey { inputs, ready });
+        let _ = self.0.send(Command::WatchHotkey {
+            shortcuts,
+            keys: self.0.clone(),
+            ready,
+        });
         watching.recv().context("the engine has shut down")?
+    }
+
+    /// Discards the current recording, then reads the next key instead of dictating with it. The
+    /// receiver ends after a `Key` or `Cancelled`, or when another call takes over. Needs
+    /// `watch_hotkey` first.
+    pub fn pick_key(&self) -> Receiver<Pick> {
+        let (picks, picked) = channel();
+        let _ = self.0.send(Command::Pick(Some(picks)));
+        picked
+    }
+
+    pub fn cancel_pick(&self) {
+        let _ = self.0.send(Command::Pick(None));
     }
 
     /// Starts a hands-free take. Does nothing during a recording.
@@ -163,6 +199,7 @@ impl Drop for Engine {
 }
 
 fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
+    mut shortcuts: Shortcuts,
     source: Box<dyn Source>,
     transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
     aim: impl Fn() -> D + Send + Sync + 'static,
@@ -185,20 +222,77 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
         events: events.clone(),
     };
     let mut hotkey = None;
-    for command in &commands {
+    let mut taps = Taps::default();
+    let mut picking = None;
+    // The last time the push-to-talk key was known to be down.
+    let mut seen_down = Instant::now();
+    // Whether the last check found it up and no command has come since.
+    let mut seen_up = false;
+    loop {
+        let held = matches!(capture.session, Session::Held { .. });
+        let command = if held && hotkey::can_miss(shortcuts.hold()) {
+            commands.recv_timeout(HOLD_CHECK)
+        } else {
+            commands.recv().map_err(RecvTimeoutError::from)
+        };
+        let was_up = std::mem::take(&mut seen_up);
         match command {
-            Command::Session(input, at) => capture.on(input, at),
-            Command::WatchHotkey { inputs, ready } => {
+            Ok(Command::Session(input, at)) => capture.on(input, at),
+            Ok(Command::Key(KeyEvent::Missed, at)) => {
+                taps = Taps::default();
+                if held && !hotkey::is_down(shortcuts.hold()) {
+                    capture.on(Input::Release, at);
+                }
+            }
+            Ok(Command::Key(event, at)) => {
+                let tapped = taps.on(event);
+                if picking.is_some() {
+                    picking = picking.take().and_then(|picks| pick(picks, event, tapped));
+                } else if let Some(input) = shortcuts.input(event, tapped) {
+                    seen_down = at;
+                    capture.on(input, at);
+                }
+            }
+            Ok(Command::WatchHotkey {
+                shortcuts: new,
+                keys,
+                ready,
+            }) => {
                 let watching = match hotkey {
                     Some(_) => Ok(()),
-                    None => hotkey::Listener::start(move |input, at| {
-                        let _ = inputs.send(Command::Session(input, at));
+                    None => hotkey::Listener::start(move |event, at| {
+                        let _ = keys.send(Command::Key(event, at));
                     })
                     .map(|listener| hotkey = Some(listener)),
                 };
+                if watching.is_ok() {
+                    capture.on(Input::Cancel, Instant::now());
+                    shortcuts = new;
+                    picking = None;
+                }
                 let _ = ready.send(watching);
             }
-            Command::Shutdown => break,
+            Ok(Command::Pick(picks)) => {
+                if picks.is_some() {
+                    capture.on(Input::Cancel, Instant::now());
+                }
+                // A key that is already down belongs to what came before.
+                taps = Taps::default();
+                picking = picks;
+            }
+            // A password field may have hidden the release.
+            Err(RecvTimeoutError::Timeout) => {
+                let now = Instant::now();
+                if hotkey::is_down(shortcuts.hold()) {
+                    seen_down = now;
+                } else if was_up {
+                    capture.on(Input::Release, seen_down);
+                } else {
+                    // The release may be on its way, so give it until the next check.
+                    seen_up = true;
+                }
+            }
+            Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
         }
     }
     stopping.store(true, Ordering::Relaxed);
@@ -206,6 +300,19 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     drop((capture, hotkey, commands));
     let _ = worker.join();
     // `events` drops last, so the host's receiver ends only now.
+}
+
+/// Returns the sender if the pick goes on.
+fn pick(picks: Sender<Pick>, event: KeyEvent, tapped: Option<Key>) -> Option<Sender<Pick>> {
+    let pick = match (event, tapped) {
+        (_, Some(key)) => Pick::Key(key),
+        (KeyEvent::Escape, _) => Pick::Cancelled,
+        (KeyEvent::Other | KeyEvent::Down { alone: false, .. }, _) => Pick::Unusable,
+        // The first half of a tap, or the end of a key that is not one.
+        (KeyEvent::Down { .. } | KeyEvent::Up { .. } | KeyEvent::Missed, _) => return Some(picks),
+    };
+    let _ = picks.send(pick);
+    (pick == Pick::Unusable).then_some(picks)
 }
 
 struct Capture<A, D> {
@@ -349,4 +456,122 @@ fn panic_error(panic: &(dyn Any + Send)) -> Error {
         .or_else(|| panic.downcast_ref::<&str>().copied())
         .unwrap_or("unknown cause");
     anyhow!("panicked: {message}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An input that takes this long to open.
+    struct Input(Duration);
+
+    impl Source for Input {
+        fn open(&mut self) -> Result<Box<dyn Recording>> {
+            thread::sleep(self.0);
+            Clip::from_interleaved(&[0.0], 1, Clip::RATE)?.open()
+        }
+    }
+
+    fn engine(hold: &str, opens_in: Duration) -> (Engine, Receiver<Event>) {
+        let shortcuts = Shortcuts::new(hold.parse().unwrap(), None).unwrap();
+        let (command_tx, commands) = channel();
+        let (event_tx, events) = channel();
+        let transcribe = |_: &Clip| Ok(String::new());
+        let aim = || |_: &str| Ok(Delivery::Confirmed);
+        let source = Box::new(Input(opens_in));
+        thread::spawn(move || control(shortcuts, source, transcribe, aim, commands, event_tx));
+        (Engine(command_tx), events)
+    }
+
+    fn next(events: &Receiver<Event>) -> Event {
+        events.recv_timeout(Duration::from_secs(5)).unwrap()
+    }
+
+    fn press(engine: &Engine, name: &str, at: Instant) {
+        let key = name.parse().unwrap();
+        let event = KeyEvent::Down {
+            key,
+            alone: true,
+            clicks: 0,
+        };
+        engine.0.send(Command::Key(event, at)).unwrap();
+    }
+
+    fn release(engine: &Engine, name: &str) {
+        let key = name.parse().unwrap();
+        let event = KeyEvent::Up { key, clicks: 0 };
+        engine.0.send(Command::Key(event, Instant::now())).unwrap();
+    }
+
+    #[test]
+    fn a_hold_ends_even_if_its_release_is_never_seen() {
+        let (engine, events) = engine("F13", Duration::ZERO);
+        press(&engine, "F13", Instant::now());
+        assert!(matches!(next(&events), Event::Recording { .. }));
+        // The key was not seen down for the minimum hold.
+        assert!(matches!(next(&events), Event::Cancelled { .. }));
+    }
+
+    #[test]
+    fn a_release_that_arrives_after_a_check_still_finishes_the_take() {
+        let (engine, events) = engine("F13", Duration::from_millis(300));
+        press(&engine, "F13", Instant::now());
+        assert!(matches!(next(&events), Event::Recording { .. }));
+        // The first check has found the key up. The second has not come yet.
+        thread::sleep(HOLD_CHECK * 3 / 2);
+        release(&engine, "F13");
+        assert!(matches!(next(&events), Event::Transcribing { .. }));
+    }
+
+    /// In a test the key always looks up.
+    #[test]
+    fn a_modifier_key_that_looks_up_ends_a_hold_only_after_a_pause_of_the_listener() {
+        let (engine, events) = engine("Right Option", Duration::ZERO);
+        press(&engine, "Right Option", Instant::now());
+        assert!(matches!(next(&events), Event::Recording { .. }));
+        assert!(events.recv_timeout(HOLD_CHECK * 4).is_err());
+        let missed = Command::Key(KeyEvent::Missed, Instant::now());
+        engine.0.send(missed).unwrap();
+        assert!(matches!(next(&events), Event::Transcribing { .. }));
+    }
+
+    #[test]
+    fn a_pick_ends_the_take_and_keeps_its_keys_from_dictating() {
+        let (engine, events) = engine("Right Option", Duration::ZERO);
+        press(&engine, "Right Option", Instant::now());
+        let picks = engine.pick_key();
+        release(&engine, "Right Option");
+        engine
+            .0
+            .send(Command::Key(KeyEvent::Other, Instant::now()))
+            .unwrap();
+        press(&engine, "Right Option", Instant::now());
+        release(&engine, "Right Option");
+        let key = "Right Option".parse().unwrap();
+        assert_eq!(
+            picks.iter().collect::<Vec<_>>(),
+            [Pick::Unusable, Pick::Key(key)]
+        );
+
+        let picks = engine.pick_key();
+        engine.cancel_pick();
+        assert_eq!(picks.iter().count(), 0);
+        press(&engine, "Right Option", Instant::now());
+        engine.cancel();
+        drop(engine);
+        let takes = events.iter().map(|event| match event {
+            Event::Recording { take, .. } => (take.0, "recording"),
+            Event::Cancelled { take } => (take.0, "cancelled"),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(
+            takes.collect::<Vec<_>>(),
+            [
+                (1, "recording"),
+                (1, "cancelled"),
+                (2, "recording"),
+                (2, "cancelled")
+            ]
+        );
+    }
 }
