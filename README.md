@@ -265,6 +265,8 @@ The tests of real rewriting are apart, because they need the [language model](ht
 cargo test --release -p rym-desktop --test language_model -- --ignored --test-threads=1
 ```
 
+The same goes for the test of [who speaks when](docs/speakers.md#try-it).
+
 ```sh
 scripts/desktop-test.sh            # everything, about 15 min
 scripts/desktop-test.sh overlay    # one part
