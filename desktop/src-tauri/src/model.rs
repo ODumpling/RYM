@@ -421,7 +421,7 @@ fn view(app: &AppHandle) -> Result<View> {
     })
 }
 
-fn name(path: &Path) -> String {
+pub fn name(path: &Path) -> String {
     path.file_name()
         .unwrap_or_default()
         .to_string_lossy()
@@ -429,7 +429,7 @@ fn name(path: &Path) -> String {
 }
 
 /// Shortens the home folder to `~`.
-fn display(path: &Path) -> String {
+pub fn display(path: &Path) -> String {
     let home = std::env::home_dir();
     match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
         Some(rest) => format!("~/{}", rest.display()),

@@ -9,7 +9,10 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     func launch(selected: String, answers: Bool) throws -> RYM {
         let rym = try RYM(.app, hears: wav)
         if answers { rym.answer = rym.folder.appending(path: "answer") }
-        let mode: [String: Any] = ["id": "1", "name": "Email", "prompt": prompt, "examples": []]
+        let mode: [String: Any] = [
+            "id": "1", "name": "Email", "prompt": prompt, "examples": [],
+            "model": answers ? "local" : "off",
+        ]
         try JSONSerialization.data(withJSONObject: ["selected": selected, "custom": [mode]])
             .write(to: rym.folder.appending(path: "settings/modes.json"))
         return rym

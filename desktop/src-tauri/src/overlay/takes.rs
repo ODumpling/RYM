@@ -84,7 +84,7 @@ pub enum View {
     },
 }
 
-const UNFORMATTED: &str = "RYM cannot apply modes yet, so this is the plain transcript.";
+const UNFORMATTED: &str = "The mode has no language model, so this is the plain transcript.";
 
 /// After a transcript that was not pasted.
 const RECOVERY: &str = "RYM pasted nothing. You can copy the plain transcript.";
@@ -397,6 +397,7 @@ mod tests {
                 prompt: String::new(),
                 examples: Vec::new(),
                 context: Default::default(),
+                model: Default::default(),
             }),
             latency: TIME,
         }

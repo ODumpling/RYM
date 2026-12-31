@@ -233,11 +233,11 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     let handle = app.clone();
     let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
     let vocabulary = app.clone();
-    let modes = app.clone();
+    let (providers, modes) = (app.clone(), app.clone());
     let formatter = Formatter {
         mode: Box::new(Picker(app.clone())),
         correct: Box::new(move |text| vocabulary.state::<Vocabulary>().apply(text)),
-        provider: Box::new(formatting::provider),
+        provider: Box::new(move |mode| formatting::provider(&providers, mode)),
         context: Arc::new(context::read),
         consent: Box::new(move |mode| modes.state::<Modes>().access(&mode.id)),
     };

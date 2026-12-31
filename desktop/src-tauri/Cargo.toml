@@ -3,6 +3,12 @@ name = "rym-desktop"
 version.workspace = true
 edition = "2024"
 description = "The RYM menu bar app"
+default-run = "rym-desktop"
+
+# Not in the app itself, because whisper.cpp and llama.cpp each link their own version of ggml.
+[[bin]]
+name = "rym-language-model"
+path = "src/bin/rym-language-model/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
@@ -12,6 +18,10 @@ anyhow = "1"
 block2 = "0.6"
 core-foundation = "0.10"
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["sampler"] }
+llama-cpp-sys-2 = { version = "=0.1.161", default-features = false }
+minijinja = { version = "3.1", features = ["json", "loop_controls", "preserve_order"] }
+minijinja-contrib = { version = "3.1", features = ["pycompat"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibilityConstants", "NSAnimation", "NSApplication", "NSButton", "NSColor", "NSControl", "NSEvent", "NSGraphics", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow", "NSWorkspace", "block2", "libc", "objc2-quartz-core"] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat"] }

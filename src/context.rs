@@ -199,7 +199,12 @@ impl Context {
 /// Puts `text` between tags that it cannot close. It stays as it is, because the user may want it
 /// back. If the name is somewhere in it, the tags get a number.
 pub fn quoted(name: &str, text: &str) -> String {
-    let lower = text.to_lowercase();
+    quoted_after("", name, text)
+}
+
+/// Also tells `text` apart from what looks like it in `before`, which is earlier in the prompt.
+pub fn quoted_after(before: &str, name: &str, text: &str) -> String {
+    let lower = format!("{before}\n{text}").to_lowercase();
     let tag = std::iter::once(name.to_owned())
         .chain((2..).map(|number| format!("{name}_{number}")))
         .find(|tag| !lower.contains(tag.as_str()))

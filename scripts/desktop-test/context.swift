@@ -47,18 +47,20 @@ func testContext(_ wav: URL, _ expected: String) throws {
     let secret = Page("password", NSSecureTextField())
     defer { [page, secret].forEach { $0.window.close() } }
 
-    func mode(_ id: String, _ selected: String, _ clipboard: String) -> [String: Any] {
+    func mode(_ id: String, _ selected: String, _ clipboard: String, _ model: String) -> [String: Any] {
         [
             "id": id, "name": id, "prompt": "", "examples": [],
             "context": ["selected_text": selected, "clipboard": clipboard],
+            "model": model,
         ]
     }
     func launch(_ active: String, answers: Bool) throws -> RYM {
         let rym = try RYM(.app, hears: wav)
         if answers { rym.answer = rym.folder.appending(path: "answer") }
+        let model = answers ? "local" : "off"
         let modes = [
-            ["id": "None", "name": "None"], mode("Selection", "local", "off"),
-            mode("Clipboard", "off", "local"), mode("Both", "local", "local"),
+            mode("None", "off", "off", model), mode("Selection", "local", "off", model),
+            mode("Clipboard", "off", "local", model), mode("Both", "local", "local", model),
         ]
         try JSONSerialization.data(withJSONObject: ["selected": active, "custom": modes])
             .write(to: rym.folder.appending(path: "settings/modes.json"))

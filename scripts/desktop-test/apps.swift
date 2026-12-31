@@ -32,7 +32,7 @@ func testApps(_ wav: URL, _ expected: String) throws {
 
     let modes: [String: Any] = [
         "selected": "plain",
-        "custom": ["Email", "Notes"].map { ["id": $0.lowercased(), "name": $0] },
+        "custom": ["Email", "Notes"].map { ["id": $0.lowercased(), "name": $0, "model": "local"] },
     ]
     try JSONSerialization.data(withJSONObject: modes)
         .write(to: rym.folder.appending(path: "settings/modes.json"))

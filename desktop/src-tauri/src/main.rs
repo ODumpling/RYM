@@ -8,6 +8,7 @@ mod dictation;
 mod download;
 mod formatting;
 mod history;
+mod language_model;
 mod model;
 mod modes;
 mod overlay;
@@ -29,6 +30,7 @@ use crate::apps::Apps;
 use crate::dictation::Dictation;
 use crate::formatting::LastTranscript;
 use crate::history::History;
+use crate::language_model::LanguageModel;
 use crate::model::Model;
 use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
@@ -55,6 +57,7 @@ fn main() -> Result<()> {
         .manage(Dictation::default())
         .manage(Model::default())
         .manage(LastTranscript::default())
+        .manage(LanguageModel::default())
         // Without a window at launch, the activation would wait for the overlay and take the keyboard.
         .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
@@ -76,6 +79,10 @@ fn main() -> Result<()> {
             apps::set_app_mode,
             apps::enable_app,
             apps::remove_app,
+            language_model::language_model,
+            language_model::choose_language_model,
+            language_model::load_language_model,
+            language_model::unload_language_model,
             overlay::overlay,
             overlay::overlay_drawn,
             overlay::overlay_sound,
@@ -129,6 +136,7 @@ fn main() -> Result<()> {
         // Every way out ends here: Quit in either menu, or a logout.
         RunEvent::Exit => {
             app.state::<Dictation>().release();
+            app.state::<LanguageModel>().release();
             app.state::<Model>().release();
             app.state::<History>().release();
         }

@@ -2,6 +2,10 @@
 //!
 //! docs/formatting.md has the decisions.
 
+mod prompt;
+
+pub use prompt::Prompt;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::thread;
@@ -11,22 +15,39 @@ use anyhow::{Result, bail};
 use rym::context::{Access, Place};
 use rym::engine::Event;
 use rym::format::{Provider, Request};
-use rym::mode::{CustomMode, Mode};
+use rym::mode::{CustomMode, Mode, ModelChoice};
 use rym::paste;
+use tauri::AppHandle;
 
-/// What applies this mode. RYM has no language model yet, so nothing does.
-pub fn provider(_: &CustomMode) -> Option<Provider> {
-    let file = PathBuf::from(std::env::var_os("RYM_FORMAT_FILE")?);
-    Some(Provider::new(Place::Local, move |request| {
-        wait_for(file, request)
-    }))
+use crate::language_model;
+
+/// What applies this mode: only what the user chose for it, so nothing ever stands in for a model on
+/// this Mac that fails.
+pub fn provider(app: &AppHandle, mode: &CustomMode) -> Option<Provider> {
+    match mode.model {
+        ModelChoice::Off => None,
+        ModelChoice::Local => Some(match format_file() {
+            Some(file) => Provider::new(Place::Local, move |request| wait_for(file, request)),
+            None => language_model::provider(app),
+        }),
+        ModelChoice::Cloud => None,
+    }
+}
+
+/// Where [`provider`] processes the text of the mode.
+fn place(mode: &CustomMode) -> Option<Place> {
+    match mode.model {
+        ModelChoice::Off => None,
+        ModelChoice::Local => Some(Place::Local),
+        ModelChoice::Cloud => None,
+    }
 }
 
 /// The mode for a take that starts now. It leaves out every source that its provider may not use, so
 /// that RYM does not read it for nothing. Without a provider, those are all of them.
 pub fn mode(mut mode: Mode) -> Mode {
     if let Mode::Custom(mode) = &mut mode {
-        let place = provider(mode).map(|provider| provider.place);
+        let place = place(mode);
         mode.context = mode.context.map(|_, access| match place {
             Some(place) if access.allows(place) => access,
             _ => Access::Off,
@@ -35,7 +56,11 @@ pub fn mode(mut mode: Mode) -> Mode {
     mode
 }
 
-/// Stands in for a language model in the tests: its answer is the file, once there is one, with the
+fn format_file() -> Option<PathBuf> {
+    std::env::var_os("RYM_FORMAT_FILE").map(PathBuf::from)
+}
+
+/// Stands in for the language model on this Mac in the tests: its answer is the file, once there is one, with the
 /// context in place of `{context}`.
 fn wait_for(file: PathBuf, request: &Request) -> Result<String> {
     while !request.is_cancelled() {
@@ -78,10 +103,9 @@ mod tests {
 
     use super::*;
 
-    /// The tests run without `RYM_FORMAT_FILE`.
     #[test]
-    fn a_mode_that_nothing_can_apply_reads_nothing() {
-        let custom = CustomMode {
+    fn a_mode_reads_only_what_its_model_may_use() {
+        let mut custom = CustomMode {
             id: "1".into(),
             name: "Edit".into(),
             prompt: "Do what I say.".into(),
@@ -90,11 +114,15 @@ mod tests {
                 selected_text: Access::Local,
                 clipboard: Access::Remote,
             },
+            model: ModelChoice::Off,
         };
-        let Mode::Custom(taken) = mode(Mode::Custom(custom.clone())) else {
-            panic!("the mode is gone");
+        let taken = |custom: &CustomMode| match mode(Mode::Custom(custom.clone())) {
+            Mode::Custom(taken) => taken,
+            Mode::Plain => panic!("the mode is gone"),
         };
-        assert_eq!(taken.context, Sources::default());
-        assert_eq!(taken.prompt, custom.prompt);
+        assert_eq!(taken(&custom).context, Sources::default());
+        assert_eq!(taken(&custom).prompt, custom.prompt);
+        custom.model = ModelChoice::Local;
+        assert_eq!(taken(&custom), custom);
     }
 }

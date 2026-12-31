@@ -309,6 +309,7 @@ mod tests {
             prompt: String::new(),
             examples: Vec::new(),
             context: Default::default(),
+            model: Default::default(),
         };
         modes::Current {
             selected: selected.into(),

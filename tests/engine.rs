@@ -339,6 +339,7 @@ impl PickMode for Picks {
             prompt: String::new(),
             examples: Vec::new(),
             context: Default::default(),
+            model: Default::default(),
         })
     }
 

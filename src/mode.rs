@@ -28,6 +28,23 @@ pub struct CustomMode {
     /// The extra text that the mode may read. Everything is off until the user turns it on.
     #[serde(default)]
     pub context: Sources<Access>,
+    #[serde(default)]
+    pub model: ModelChoice,
+}
+
+/// The language model that applies a mode. Only the user changes it. If the chosen one fails, no other
+/// takes its place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelChoice {
+    /// None, so the transcript stays as it is.
+    #[default]
+    Off,
+    /// On this Mac, without a network.
+    Local,
+    /// The service of Anthropic, with the user's own key. This is the consent to send it the transcript,
+    /// the instructions and the examples of this mode. [`Access::Remote`] is the one for each source.
+    Cloud,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
