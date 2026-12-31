@@ -159,7 +159,7 @@ What is saved, in the same virtual machine:
 | 200 `kill -9` of a process that records and transcribes, each at a random moment: 131 during the recording, 56 during the transcription, 13 before a meeting was there (`tests/archive.rs`, which does 25, with test tones and a stand-in for the speech model) | Every meeting finished. No sound and no text is lost or there twice |
 | `kill -9` of RYM.app during a meeting and during its transcription, with Whisper (`scripts/desktop-test.sh saved-meetings`) | Settings offers to finish or to discard. Both do |
 | A meeting is deleted (the same script) | No audio, no text and no search index of it is left in the files of RYM |
-| An hour of the AMI meetings, read from files (`examples/archive.rs`, Whisper Base), and `kill -9` 6 times during the transcription | All 60 min of both tracks transcribed, 1690 segments, none twice, no part missing. The text from before each kill is unchanged. At most 554 MB of memory, also with nearly the whole hour still to do |
+| An hour of the AMI meetings, read from files (`examples/archive.rs`, Whisper Base), and `kill -9` 12 times during the transcription | All 60 min of both tracks transcribed, 1841 segments, none twice, no part missing. The text from before each kill is unchanged. At most 554 MB of memory, also with nearly the whole hour still to do |
 | A small disk that fills up (`scripts/desktop-test.sh full-disk`) | A warning, then a stop. What was heard until then is saved and transcribed |
 
 Not tested:
