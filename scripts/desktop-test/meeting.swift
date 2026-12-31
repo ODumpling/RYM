@@ -157,26 +157,35 @@ private struct Recorded {
         return samples.isEmpty ? 0 : 2 * (a * a + b * b).squareRoot() / Double(samples.count)
     }
 
-    /// The amplitude in each 50 ms, sorted. A tone that skips keeps it, unlike in one long piece.
-    private func levels(_ hertz: Double, _ track: String, _ from: UInt64, _ to: UInt64) -> [Double] {
+    /// The sound in this time in parts of 50 ms.
+    private func windows(_ track: String, _ from: UInt64, _ to: UInt64) -> [(UInt64, UInt64)] {
         let step: UInt64 = 50_000_000
         return of(track, "audio").filter { $0.end > from && $0.at < to }.flatMap { buffer in
             let end = min(buffer.end, to)
             return stride(from: max(buffer.at, from), to: end, by: Int(step)).map {
-                level(hertz, track, min($0, end - step), min($0, end - step) + step)
+                (min($0, end - step), min($0, end - step) + step)
             }
-        }.sorted()
+        }
     }
 
-    /// How loud the tone is for most of this time.
+    /// How loud the tone is for most of this time. A tone that skips keeps it, unlike in one long piece.
     func median(_ hertz: Double, _ track: String, _ from: UInt64, _ to: UInt64) -> Double {
-        let levels = levels(hertz, track, from, to)
+        let levels = windows(track, from, to).map { level(hertz, track, $0, $1) }.sorted()
         return levels.isEmpty ? 0 : levels[levels.count / 2]
     }
 
-    /// The loudest that the tone gets in this time.
-    func loudest(_ hertz: Double, _ track: String, _ from: UInt64, _ to: UInt64) -> Double {
-        levels(hertz, track, from, to).last ?? 0
+    /// The loudest sample in this time.
+    func peak(_ track: String, _ from: UInt64, _ to: UInt64) -> Float {
+        sound(track, from, to).samples.reduce(0) { max($0, abs($1)) }
+    }
+
+    /// The most that the tone stands out from its neighbours in any 50 ms, and when. A click or a cut
+    /// in another tone is as loud at the frequencies beside it.
+    func trace(_ hertz: Double, _ track: String, _ from: UInt64, _ to: UInt64) -> (level: Double, at: UInt64) {
+        windows(track, from, to).map { start, end in
+            let level = { level($0, track, start, end) }
+            return (level(hertz) - max(level(hertz - 200), level(hertz + 200)), start)
+        }.max { $0.0 < $1.0 } ?? (0, from)
     }
 
     /// When the first sound after this time comes.
@@ -260,7 +269,14 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     }
     let folder = FileManager.default.temporaryDirectory.appending(path: "rym-meeting-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    var isDone = false
+    defer {
+        if isDone {
+            try? FileManager.default.removeItem(at: folder)
+        } else {
+            print("The recording is in \(folder.path)")
+        }
+    }
     let input = audio(system, kAudioHardwarePropertyDefaultInputDevice, AudioObjectID(0)) ?? 0
     let output = audio(system, kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(0)) ?? 0
     try check("the output is not \(loopback)", output != microphone)
@@ -320,7 +336,10 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     pump(1.5)
     others.stop()
     let after = now()
+    // Quiet on both sides of the pause, so that anything of it would stand out.
+    pump(1)
 
+    let pausing = now()
     try controls.click("Pause")
     try controls.expect("Meeting paused")
     try indicators.expect([], "while paused")
@@ -336,6 +355,8 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     try controls.click("Resume")
     try controls.expect("Recording a meeting")
     try indicators.expect(["mic", "aud"], "after Resume")
+    pump(0.5)
+    let again = now()
 
     try controls.click("Mute Me")
     try controls.expect("Muted")
@@ -400,6 +421,28 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     pump(1)
     music.stop()
     let played = now()
+    // An app that stalls while it plays. A tap can lose its sound then, but the user does not.
+    try setDefault(kAudioHardwarePropertyDefaultOutputDevice, microphone)
+    let song = folder.appending(path: "song.wav")
+    try write((0..<(16_000 * 14)).map { Int16(6000 * sin(Double($0) * 900 * 2 * .pi / 16_000)) }, to: song)
+    let app = Process()
+    app.executableURL = URL(filePath: "/usr/bin/afplay")
+    app.arguments = [song.path]
+    let stalling = now()
+    try app.run()
+    defer { app.terminate() }
+    pump(1.5)
+    for _ in 0..<6 {
+        kill(app.processIdentifier, SIGSTOP)
+        usleep(40_000)
+        kill(app.processIdentifier, SIGCONT)
+        pump(1.4)
+    }
+    pump(2)
+    let stalled = now()
+    app.terminate()
+    app.waitUntilExit()
+    try setDefault(kAudioHardwarePropertyDefaultOutputDevice, output)
     try check("a meeting pastes nothing", page.text.string.isEmpty)
     try check("a meeting leaves the clipboard alone", NSPasteboard.general.changeCount == copied)
 
@@ -420,10 +463,13 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     let margin: UInt64 = 400_000_000
     func hears(_ hertz: Double, _ track: String, _ from: UInt64, _ to: UInt64, _ is: Bool = true) throws {
         let (from, to) = (from + margin, to - margin / 4)
-        let level =
-            `is` ? recorded.median(hertz, track, from, to) : recorded.loudest(hertz, track, from, to)
-        let name = "\(track) \(`is` ? "has" : "does not have") \(Int(hertz)) Hz, which is at \(level)"
-        try check(name, `is` ? level > 0.1 : level < 0.01)
+        if `is` {
+            let level = recorded.median(hertz, track, from, to)
+            try check("\(track) has \(Int(hertz)) Hz, which is at \(level)", level > 0.1)
+        } else {
+            let (level, at) = recorded.trace(hertz, track, from, to)
+            try check("\(track) does not have \(Int(hertz)) Hz, which is at \(level) at \(at)", level < 0.01)
+        }
     }
     try hears(500, "microphone", together, apart)
     try hears(500, "system", together, apart)
@@ -441,13 +487,19 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     for track in ["microphone", "system"] {
         let inside = recorded.of(track, "audio").filter { $0.end > paused && $0.at < resumed }
         try check("no sound of \(track) is from the pause", inside.isEmpty)
-        let level = recorded.loudest(2000, track, 0, dictated)
-        try check("what was heard during the pause is on no track, not at \(level)", level < 0.01)
+        let near = max(
+            recorded.peak(track, after + 500_000_000, pausing), recorded.peak(track, paused, again))
+        try check("\(track) is silent next to the pause, not at \(near)", near < 0.001)
+        let (level, at) = recorded.trace(2000, track, 0, dictated)
+        try check("the tone of the pause is not on \(track), at \(level) at \(at)", level < 0.01)
     }
     print("PASS a pause of \((resumed - paused) / 1_000_000) ms left no buffer and no trace of its tone")
 
     let quiet = recorded.of("microphone", "audio").filter { $0.end > muted && $0.at < unmuted }
-    try check("the muted microphone has no sound", quiet.isEmpty && recorded.loudest(2600, "microphone", 0, dictated) < 0.01)
+    let (level, at) = recorded.trace(2600, "microphone", 0, dictated)
+    try check(
+        "the muted microphone has no sound, not \(quiet.count) buffers, \(level) at \(at)",
+        quiet.isEmpty && level < 0.01)
     try hears(2600, "system", muted, unmuted - 300_000_000)
     print("PASS a muted microphone records nothing while the system audio goes on")
 
@@ -461,18 +513,35 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     print("PASS a headset is followed when it comes and when it goes: \(whys)")
     try hears(1200, "system", playing, played)
     try hears(700, "system", moved, moved + 1_500_000_000)
-    for track in ["microphone", "system"] { try hears(700, track, slower, slower + 1_500_000_000) }
+    for track in ["microphone", "system"] {
+        try hears(700, track, slower, slower + 1_500_000_000)
+        // At three times the speed, if the new rate were read as the old one.
+        try hears(2100, track, moved, played, false)
+    }
     let gaps = recorded.events.filter { $0.track == "system" && $0.at > playing && $0.at < played }
     print("  the system track had \(gaps.filter { $0.kind == "dropped" }.count) gaps then")
     try check("the system track went on", recorded.of("system", "on").count == 2)
     print("PASS a change of the output does not end the system track")
     for track in ["microphone", "system"] {
         let during = recorded.events.filter {
-            $0.track == track && $0.at > dictated && $0.at < spoken && $0.kind != "audio"
+            $0.track == track && $0.at > dictated && $0.at < spoken && ["on", "off"].contains($0.kind)
         }
-        try check("the dictation does not disturb \(track)", during.allSatisfy { $0.kind == "heard" })
+        try check("the dictation does not interrupt \(track)", during.isEmpty)
     }
     print("PASS a dictation during the meeting gets its text, and the meeting hears it too")
+    try hears(900, "microphone", stalling, stalled)
+    let step: UInt64 = 100_000_000
+    let missed = stride(from: stalling + margin, to: stalled - step, by: Int(step)).filter {
+        recorded.median(900, "microphone", $0, $0 + step) > 0.1
+            && recorded.median(900, "system", $0, $0 + step) < 0.05
+    }
+    try hears(900, "system", stalled - 1_500_000_000, stalled)
+    let longest = missed.reduce((run: 0, longest: 0, last: UInt64(0))) {
+        let run = $1 == $0.last + step ? $0.run + 1 : 1
+        return (run, max($0.longest, run), $1)
+    }.longest
+    try check("a lost sound comes back in 1.6 s, not after \(longest * 100) ms", longest <= 16)
+    print("PASS an app that stalls 6 times is heard again; the longest loss was \(longest * 100) ms")
     let dropped = recorded.events.filter { $0.kind == "dropped" }
     let lost = dropped.reduce(0) { $0 + ($1.to! - $1.at) } / 1_000_000
     print("  \(dropped.count) dropped parts, \(lost) ms in all")
@@ -492,4 +561,5 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
         try check("\(end) releases the microphone", !hasMicrophone(again.pid) && !isInputInUse())
         print("PASS \(end) releases both sources, and macOS shows none after \(time) ms")
     }
+    isDone = true
 }

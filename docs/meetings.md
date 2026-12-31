@@ -38,6 +38,15 @@ RYM uses the tap. It asks for less, and it cannot see the screen.
 
 The price is the last row. macOS has no public way to ask whether a tap is allowed, and a denied one looks like a quiet meeting. RYM therefore asks with a private function, `TCCAccessPreflight`, that it looks up while it runs. If a later macOS does not have it, RYM still records. If the system audio is then silent from the start, RYM says that macOS may not allow it, and opens System Settings.
 
+### A tap can lose an app
+
+If an app stalls for some milliseconds while it plays, a tap can go wrong for as long as that app goes on: it hears cuts, and after more stalls only zeros. The user still hears the app, and Core Audio reports no error. A busy Mac is enough. Stopping an app for 40 ms (`SIGSTOP`) shows it within some attempts, on two different outputs. Five ways to set up the aggregate device, also with drift compensation or with the output device in it, all lost the sound at the same moment. Only a new tap hears it again.
+
+`src/meeting/stuck.rs` watches for that. If the system audio is exactly zero for 1 s while any app has its output open, or is cut five times in a second, RYM opens a second tap and changes over at its first buffer. It looks again after 2 s, 4 s and so on up to a minute, because the app may just be silent. Two things remain:
+
+- Up to about 1.3 s of the app's sound is silence on the track. RYM cannot tell that from a real silence, so there is no `Dropped`.
+- If one app is lost while another one goes on, RYM does not notice until the other one is quiet too, or the sound is cut.
+
 ## Decisions
 
 - **Pause and Mute Me close the input.** RYM does not record and then throw away. macOS turns its indicator off, and there is nothing from that time to leak.
@@ -54,11 +63,12 @@ In a virtual machine with macOS 26.6, on 2026-12-31, with BlackHole 2ch as the m
 | --- | --- |
 | A tone into both tracks | At the same time to within 24 ms |
 | A tone that only the Mac plays | On the system track only |
-| Tones during a pause of 2.4 s | No buffer from the pause and no trace of the tones, on both tracks |
+| Tones during a pause of 2.4 s | No buffer from the pause, silence on both sides of it, and no trace of the tones, on both tracks |
 | A tone into the muted microphone | On the system track only |
 | A second input appears, becomes the default and is removed | The microphone track goes on with the new one, then with the old one |
 | The default output changes and changes back | No gap in the system track |
 | The device in use for both changes to 16 kHz, as a Bluetooth headset can | The tone keeps its pitch on both tracks |
+| An app that stalls for 40 ms, six times | The microphone, on the same virtual device, hears all of it. The system track has it again within 1.6 s each time |
 | A dictation during the meeting | Its text is pasted once. No gap in the meeting |
 | Text field and clipboard, apart from that dictation | Untouched |
 | Pause, Stop, Quit, `kill -9` | macOS shows neither source as in use: about 1 s after Quit and at once after `kill -9` |
