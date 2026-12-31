@@ -268,11 +268,15 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     try edit { try allow("Clipboard", false) }
     try expectRequest(with: [], not: [selected, copied], "after taking both back")
     let sent = service.requests.count
-    for name in ["Plain", "Off", "Local"] {
+    for name in ["Plain", "Off"] {
         try app.setDefault(name)
         try dictate()
         try waitFor("the transcript in \(name)") { page.text.string == expected }
     }
+    // There is no model on this Mac, and Anthropic does not stand in for it.
+    try app.setDefault("Local")
+    try dictate()
+    try expectOffer("Choose a language model in Settings.")
     try check("Plain, Off and Local send nothing", service.requests.count == sent)
     try app.setDefault("Cloud")
     try edit { try choose("None", Key(name: "N", code: 45)) }
