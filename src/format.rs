@@ -1,0 +1,150 @@
+//! The optional step between a transcript and its delivery, which writes it in the style of a mode.
+//!
+//! See docs/formatting.md for what the user gets in each case.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, anyhow, ensure};
+
+use crate::mode::{CustomMode, Mode};
+
+/// Enough for a cold local model and some hundred words. The user can cancel earlier.
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How an engine formats its takes.
+pub struct Formatter {
+    /// The mode for a take that starts now. It runs before the input opens, so it must be quick.
+    pub mode: Box<dyn Fn() -> Mode + Send>,
+    /// Asked for each finished transcript of a custom mode.
+    pub provider: Box<ChooseProvider>,
+}
+
+/// What applies the mode. With `None`, the transcript is delivered as it is.
+pub type ChooseProvider = dyn Fn(&CustomMode) -> Option<Provider> + Send;
+
+/// Every take is plain.
+impl Default for Formatter {
+    fn default() -> Self {
+        Self {
+            mode: Box::new(|| Mode::Plain),
+            provider: Box::new(|_| None),
+        }
+    }
+}
+
+/// A local or remote language model.
+pub struct Provider {
+    /// Counts from the finished transcript. Then the engine gives up, even if `format` goes on.
+    pub timeout: Duration,
+    /// Returns the whole text. It has its own thread, so it may wait. Its error is shown to the user
+    /// and logged, so it must be a sentence without any of the text, the prompt or a key.
+    pub format: Box<Format>,
+}
+
+pub type Format = dyn FnOnce(&Request) -> Result<String> + Send;
+
+impl Provider {
+    pub fn new(format: impl FnOnce(&Request) -> Result<String> + Send + 'static) -> Self {
+        Self {
+            timeout: TIMEOUT,
+            format: Box::new(format),
+        }
+    }
+}
+
+/// One transcript to format.
+pub struct Request {
+    pub transcript: String,
+    /// The mode that was active when the take started.
+    pub mode: CustomMode,
+    deadline: Instant,
+    given_up: Arc<AtomicBool>,
+}
+
+impl Request {
+    pub fn time_left(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// Whether nobody waits for the text any more. Ask often, and stop working if so.
+    pub fn is_cancelled(&self) -> bool {
+        self.given_up.load(Ordering::Relaxed) || self.time_left().is_zero()
+    }
+}
+
+pub(crate) enum Answer {
+    Text(Result<String>),
+    Cancelled,
+}
+
+/// The attempt that runs now, if any, for whoever may cancel it.
+#[derive(Clone, Default)]
+pub(crate) struct Running(Arc<Mutex<Option<Sender<Answer>>>>);
+
+/// The first answer counts. A later one has nobody left to receive it.
+pub(crate) struct Attempt {
+    running: Running,
+    sender: Sender<Answer>,
+    answers: Receiver<Answer>,
+}
+
+impl Running {
+    /// From now on, `cancel` ends this attempt.
+    pub fn begin(&self) -> Attempt {
+        let (sender, answers) = channel();
+        *self.0.lock().unwrap() = Some(sender.clone());
+        Attempt {
+            running: self.clone(),
+            sender,
+            answers,
+        }
+    }
+
+    pub fn cancel(&self) {
+        if let Some(attempt) = &*self.0.lock().unwrap() {
+            let _ = attempt.send(Answer::Cancelled);
+        }
+    }
+}
+
+impl Attempt {
+    /// Waits for the text, a cancel or the timeout, but never for a provider that hangs.
+    pub fn run(&self, provider: Provider, transcript: &str, mode: &CustomMode) -> Answer {
+        let given_up = Arc::new(AtomicBool::new(false));
+        let request = Request {
+            transcript: transcript.into(),
+            mode: mode.clone(),
+            deadline: Instant::now() + provider.timeout,
+            given_up: given_up.clone(),
+        };
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            let text = quietly(|| (provider.format)(&request)).and_then(|text| text);
+            let _ = sender.send(Answer::Text(text.and_then(|text| {
+                // Also because a line break at the end can run a command in a terminal.
+                let text = text.trim();
+                ensure!(!text.is_empty(), "The language model returned no text.");
+                Ok(text.into())
+            })));
+        });
+        let answer = self.answers.recv_timeout(provider.timeout);
+        given_up.store(true, Ordering::Relaxed);
+        answer.unwrap_or_else(|_| Answer::Text(Err(anyhow!("The language model took too long."))))
+    }
+}
+
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        *self.running.0.lock().unwrap() = None;
+    }
+}
+
+/// Turns a panic into an error without its message, which can quote the text.
+pub(crate) fn quietly<T>(run: impl FnOnce() -> T) -> Result<T> {
+    catch_unwind(AssertUnwindSafe(run)).map_err(|_| anyhow!("The language model failed."))
+}

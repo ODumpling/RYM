@@ -7,7 +7,9 @@ import { Recording } from "./Recording";
 type Shown = { id: number; take: number; view: View };
 
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
-type View = { state: "hidden" | "recording" | "transcribing" | "pasting" } | Notice;
+type View =
+  | { state: "hidden" | "recording" | "transcribing" | "formatting" | "pasting" }
+  | Notice;
 
 type Notice = { state: "notice"; title: string; detail: string; canCopy: boolean };
 
@@ -41,6 +43,8 @@ function Content({ take, view }: { take: number; view: View }) {
       return <Recording key={take} />;
     case "transcribing":
       return <Busy text="Transcribing…" />;
+    case "formatting":
+      return <Busy text="Formatting…" hint="Esc to cancel" />;
     case "pasting":
       return <Busy text="Pasting…" />;
     case "notice":
@@ -59,11 +63,12 @@ function Content({ take, view }: { take: number; view: View }) {
   }
 }
 
-function Busy({ text }: { text: string }) {
+function Busy({ text, hint }: { text: string; hint?: string }) {
   return (
     <div className="line">
       <span className="spinner" aria-hidden="true" />
       {text}
+      {hint && <span className="hint">{hint}</span>}
     </div>
   );
 }

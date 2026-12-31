@@ -53,7 +53,7 @@ impl Takes {
                 self.recording = None;
                 self.processing.insert(take);
             }
-            Event::Transcribed { .. } => {}
+            Event::Transcribed { .. } | Event::Formatting { .. } | Event::Formatted { .. } => {}
             Event::Cancelled { take } | Event::NoSpeech { take } => self.end(take),
             Event::Delivered { take, delivery, .. } => {
                 self.end(take);

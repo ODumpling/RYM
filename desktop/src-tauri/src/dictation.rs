@@ -11,10 +11,12 @@ use std::time::Duration;
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
 use rym::audio::{Clip, Microphone, Source};
 use rym::engine::{Engine, Event};
+use rym::format::Formatter;
 use rym::paste;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::formatting::{self, LastTranscript};
 use crate::history::History;
 use crate::model::{self, Model};
 use crate::modes::Modes;
@@ -139,6 +141,7 @@ pub fn start(app: &AppHandle, show_problems: bool) {
                     log(&event);
                     overlay::on(&app, &event);
                     app.state::<History>().on(&event);
+                    app.state::<LastTranscript>().on(&event);
                     if let Phase::Running(_, takes) = &mut *app.state::<Dictation>().phase() {
                         takes.on(event);
                     }
@@ -227,8 +230,11 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     let handle = app.clone();
     let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
     let handle = app.clone();
-    let mode = move || handle.state::<Modes>().active();
-    let (engine, events) = Engine::with_modes(source, mode, transcribe, paste::aim);
+    let formatter = Formatter {
+        mode: Box::new(move || handle.state::<Modes>().active()),
+        provider: Box::new(formatting::provider),
+    };
+    let (engine, events) = Engine::with_formatter(source, formatter, transcribe, paste::aim);
     let Saved { paused } = app.state::<Store>().load("dictation");
     if paused {
         engine.pause();

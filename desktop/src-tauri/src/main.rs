@@ -5,6 +5,7 @@
 
 mod dictation;
 mod download;
+mod formatting;
 mod history;
 mod model;
 mod modes;
@@ -23,6 +24,7 @@ use objc2_app_kit::NSApplication;
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::dictation::Dictation;
+use crate::formatting::LastTranscript;
 use crate::history::History;
 use crate::model::Model;
 use crate::modes::Modes;
@@ -46,6 +48,7 @@ fn main() -> Result<()> {
         .manage(store)
         .manage(Dictation::default())
         .manage(Model::default())
+        .manage(LastTranscript::default())
         // Without a window at launch, the activation would wait for the overlay and take the keyboard.
         .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![

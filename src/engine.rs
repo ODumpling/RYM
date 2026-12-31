@@ -1,7 +1,8 @@
 //! Dictation from input to delivery, shared by every host.
 //!
 //! A control thread owns the session, the open recording and the hotkey. A worker thread owns the
-//! transcriber and delivers one take at a time, so a new take can record while earlier ones finish.
+//! transcriber and formats and delivers one take at a time, so a new take can record while earlier
+//! ones finish, and the texts arrive in the order they were spoken.
 
 use std::any::Any;
 use std::fmt;
@@ -15,8 +16,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Error, Result, anyhow};
 
 use crate::audio::{Clip, Level, Recording, Source};
+use crate::format::{Answer, Formatter, Provider, Running, quietly};
 use crate::hotkey;
-use crate::mode::Mode;
+use crate::mode::{CustomMode, Mode};
 use crate::paste::Delivery;
 use crate::session::{Action, Input, Session};
 use crate::shortcut::{Key, KeyEvent, Shortcuts, Taps};
@@ -40,7 +42,7 @@ pub enum Event {
         take: TakeId,
         audio: Duration,
     },
-    /// The text, before delivery. Keep it to offer to the user unless its delivery is `Confirmed`.
+    /// What the user said. Keep it to offer it to the user unless a text of this take is `Confirmed`.
     Transcribed {
         take: TakeId,
         text: String,
@@ -49,6 +51,18 @@ pub enum Event {
         /// Time since the recording stopped.
         latency: Duration,
     },
+    /// A provider formats the transcript. This can take many seconds, and `cancel` ends it.
+    Formatting {
+        take: TakeId,
+    },
+    /// What a provider made of the transcript. It is delivered instead.
+    Formatted {
+        take: TakeId,
+        text: String,
+        /// Time since the transcript.
+        latency: Duration,
+    },
+    /// Nothing was delivered. After `Formatting`, offer the transcript to the user.
     Cancelled {
         take: TakeId,
     },
@@ -82,6 +96,10 @@ impl fmt::Display for Event {
             Self::Transcribed { latency, .. } => {
                 write!(f, "release->transcript {} ms", latency.as_millis())
             }
+            Self::Formatting { .. } => f.write_str("formatting"),
+            Self::Formatted { latency, .. } => {
+                write!(f, "transcript->formatted {} ms", latency.as_millis())
+            }
             Self::Cancelled { .. } => f.write_str("discarded"),
             Self::NoSpeech { .. } => f.write_str("no speech"),
             Self::Delivered {
@@ -101,6 +119,8 @@ impl fmt::Display for Event {
 pub enum Stage {
     Capture,
     Transcription,
+    /// Nothing was delivered. Offer the transcript to the user.
+    Formatting,
     Delivery,
 }
 
@@ -154,14 +174,13 @@ impl Engine {
         transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
         aim: impl Fn() -> D + Send + Sync + 'static,
     ) -> (Self, Receiver<Event>) {
-        Self::with_modes(source, || Mode::Plain, transcribe, aim)
+        Self::with_formatter(source, Formatter::default(), transcribe, aim)
     }
 
-    /// Like `new`, with the mode for each take. `mode` runs before the input opens, so it must be
-    /// quick.
-    pub fn with_modes<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
+    /// Like `new`, with a mode for each take and what applies it.
+    pub fn with_formatter<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
         source: Box<dyn Source>,
-        mode: impl Fn() -> Mode + Send + 'static,
+        formatter: Formatter,
         transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
         aim: impl Fn() -> D + Send + Sync + 'static,
     ) -> (Self, Receiver<Event>) {
@@ -169,7 +188,9 @@ impl Engine {
         let (event_tx, events) = channel();
         let shortcuts = Shortcuts::default();
         thread::spawn(move || {
-            control(shortcuts, source, mode, transcribe, aim, commands, event_tx)
+            control(
+                shortcuts, source, formatter, transcribe, aim, commands, event_tx,
+            )
         });
         (Self(command_tx), events)
     }
@@ -210,7 +231,8 @@ impl Engine {
         self.session(Input::Stop);
     }
 
-    /// Discards the current recording. Takes that already stopped are still delivered.
+    /// Discards the current recording. Without one, ends the formatting of a take, so that nothing of
+    /// it is delivered. Other takes that already stopped are still delivered.
     pub fn cancel(&self) {
         self.session(Input::Cancel);
     }
@@ -246,22 +268,34 @@ impl Drop for Engine {
 fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     mut shortcuts: Shortcuts,
     source: Box<dyn Source>,
-    mode: impl Fn() -> Mode + 'static,
+    formatter: Formatter,
     transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
     aim: impl Fn() -> D + Send + Sync + 'static,
     commands: Receiver<Command>,
     events: Sender<Event>,
 ) {
     let stopping = Arc::new(AtomicBool::new(false));
+    let formatting = Running::default();
     let (jobs, job_rx) = channel();
     let worker = {
-        let (stopping, events) = (stopping.clone(), events.clone());
-        thread::spawn(move || work(transcribe, job_rx, &stopping, &events))
+        let (stopping, formatting, events) = (stopping.clone(), formatting.clone(), events.clone());
+        let provider = formatter.provider;
+        thread::spawn(move || {
+            work(
+                transcribe,
+                provider,
+                job_rx,
+                &stopping,
+                &formatting,
+                &events,
+            )
+        })
     };
     let mut capture = Capture {
         source,
-        mode: Box::new(mode),
+        mode: formatter.mode,
         aim: Arc::new(aim),
+        formatting: formatting.clone(),
         session: Session::default(),
         current: None,
         last: TakeId(0),
@@ -313,7 +347,7 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
                     .map(|listener| hotkey = Some(listener)),
                 };
                 if watching.is_ok() {
-                    capture.on(Input::Cancel, Instant::now());
+                    capture.end_recording();
                     shortcuts = new;
                     picking = None;
                 }
@@ -321,7 +355,7 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
             }
             Ok(Command::Pick(picks)) => {
                 if picks.is_some() {
-                    capture.on(Input::Cancel, Instant::now());
+                    capture.end_recording();
                 }
                 // A key that is already down belongs to what came before.
                 taps = Taps::default();
@@ -343,6 +377,7 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
         }
     }
     stopping.store(true, Ordering::Relaxed);
+    formatting.cancel();
     capture.discard();
     drop((capture, hotkey, commands));
     let _ = worker.join();
@@ -374,6 +409,7 @@ struct Capture<A, D> {
     source: Box<dyn Source>,
     mode: Box<dyn Fn() -> Mode>,
     aim: Arc<A>,
+    formatting: Running,
     session: Session,
     current: Option<Take<D>>,
     last: TakeId,
@@ -392,7 +428,15 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
                 self.emit(Event::Paused);
             }
             Some(Action::Resume) => self.emit(Event::Resumed),
+            None if input == Input::Cancel => self.formatting.cancel(),
             None => {}
+        }
+    }
+
+    /// Unlike a cancel, this does not touch a take that already stopped.
+    fn end_recording(&mut self) {
+        if self.current.is_some() {
+            self.on(Input::Cancel, Instant::now());
         }
     }
 
@@ -474,8 +518,10 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
 
 fn work<D: FnOnce(&str) -> Result<Delivery>>(
     mut transcribe: impl FnMut(&Clip) -> Result<String>,
+    provider: impl Fn(&CustomMode) -> Option<Provider>,
     jobs: Receiver<Job<D>>,
     stopping: &AtomicBool,
+    formatting: &Running,
     events: &Sender<Event>,
 ) {
     let stopping = || stopping.load(Ordering::Relaxed);
@@ -489,7 +535,7 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
         if stopping() {
             return Event::Cancelled { take };
         }
-        let text = match text {
+        let mut text = match text {
             Ok(text) if text.is_empty() => return Event::NoSpeech { take },
             Ok(text) => text,
             Err(error) => return failed(Stage::Transcription, error),
@@ -497,9 +543,38 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
         let _ = events.send(Event::Transcribed {
             take,
             text: text.clone(),
-            mode: job.mode,
+            mode: job.mode.clone(),
             latency: job.stopped.elapsed(),
         });
+        let provider = match &job.mode {
+            Mode::Plain => Ok(None),
+            Mode::Custom(mode) => {
+                quietly(|| provider(mode)).map(|found| found.map(|provider| (provider, mode)))
+            }
+        };
+        match provider {
+            Ok(None) => {}
+            Ok(Some((provider, mode))) => {
+                let attempt = formatting.begin();
+                // Only now, so that a shutdown is either seen here or ends the attempt.
+                if stopping() {
+                    return Event::Cancelled { take };
+                }
+                let _ = events.send(Event::Formatting { take });
+                let started = Instant::now();
+                match attempt.run(provider, &text, mode) {
+                    Answer::Text(Ok(formatted)) => text = formatted,
+                    Answer::Text(Err(error)) => return failed(Stage::Formatting, error),
+                    Answer::Cancelled => return Event::Cancelled { take },
+                }
+                let _ = events.send(Event::Formatted {
+                    take,
+                    text: text.clone(),
+                    latency: started.elapsed(),
+                });
+            }
+            Err(error) => return failed(Stage::Formatting, error),
+        }
         let deliver = job.aiming.join();
         if stopping() {
             return Event::Cancelled { take };
@@ -553,9 +628,11 @@ mod tests {
         let transcribe = |_: &Clip| Ok(String::new());
         let aim = || |_: &str| Ok(Delivery::Confirmed);
         let source = Box::new(Input(opens_in));
-        let mode = || Mode::Plain;
+        let formatter = Formatter::default();
         thread::spawn(move || {
-            control(shortcuts, source, mode, transcribe, aim, commands, event_tx)
+            control(
+                shortcuts, source, formatter, transcribe, aim, commands, event_tx,
+            )
         });
         (Engine(command_tx), events)
     }

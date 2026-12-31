@@ -102,6 +102,7 @@ fn describe(event: Event) -> String {
         Event::Recording { take, .. } => format!("{} recording", take.0),
         Event::Transcribing { take, .. } => format!("{} transcribing", take.0),
         Event::Transcribed { take, text, .. } => format!("{} transcribed {text}", take.0),
+        Event::Formatting { .. } | Event::Formatted { .. } => panic!("{event:?}"),
         Event::Cancelled { take } => format!("{} cancelled", take.0),
         Event::NoSpeech { take } => format!("{} no speech", take.0),
         Event::Delivered { take, .. } => format!("{} delivered", take.0),

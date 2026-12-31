@@ -34,6 +34,10 @@ body {
   padding: 0 14px;
 }
 
+.hint {
+  color: var(--secondary);
+}
+
 .time {
   min-width: 4ch;
   text-align: end;
