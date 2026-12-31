@@ -6,13 +6,27 @@ Offline dictation for macOS. Hold Right Option, speak, release. The text is past
 
 Created in [T3 Code](https://t3.codes).
 
+RYM comes as a menu bar app and as a command-line tool. Both use the same engine.
+
 ## Build
 
-Needs Rust, `cmake` and the Xcode Command Line Tools.
+Both need Rust, `cmake` and the Xcode Command Line Tools. The app also needs Node 22.12 or later.
+
+The command-line tool:
 
 ```sh
-cargo build --release
+cargo build --release  # target/release/rym
 ```
+
+The app:
+
+```sh
+cd desktop
+npm ci
+npm run tauri -- build  # target/release/bundle/macos/RYM.app, at the root of the repository
+```
+
+The app is signed ad hoc, so macOS asks for the permissions again after each build. To keep them, set `APPLE_SIGNING_IDENTITY` to a code signing identity in your keychain before you build.
 
 ## Get a model
 
@@ -30,7 +44,16 @@ Any whisper.cpp model works with `--model PATH`. On an M3 Pro, for a 4.8 s clip:
 | small.en | 190 ms | 188–191 ms | 0/9 |
 | base.en | 68 ms | 68–69 ms | 0/9 |
 
-## Run
+## Run the app
+
+Move `RYM.app` to Applications and open it. It lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or failed at the last dictation. The menu has Pause, Settings and Quit.
+
+- If Settings says "Setup required", do what it lists and choose Check Again. macOS applies some permissions only after you quit and reopen RYM.
+- Closing Settings does not stop dictation. Open the app again to bring Settings back.
+- Pause discards a recording in progress. RYM does not record until you choose Resume, even if you quit and reopen it.
+- Opening a second copy does nothing while RYM runs.
+
+## Run in a terminal
 
 ```sh
 target/release/rym run                  # hold Right Option to dictate
@@ -44,16 +67,29 @@ The text goes to the field that had focus when the hold began. If the focus has 
 
 ## Permissions
 
-macOS grants these to the app that launches `rym`, such as your terminal. Set them in System Settings > Privacy & Security, then restart that app.
+macOS grants these to `RYM.app`, or to the app that launches `rym`, such as your terminal. Set them in System Settings > Privacy & Security, then restart that app.
 
 - Microphone, to record
 - Input Monitoring, to see the hotkey
 - Accessibility, to paste, and to check the focused field
 
+## Develop the app
+
+```sh
+cd desktop
+npm run tauri -- dev  # quit RYM first; permissions come from your terminal
+npm run build         # checks the types and builds the frontend
+```
+
+`desktop/src-tauri` is the Rust side and `desktop/src` is the Settings window, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone.
+
 ## Tests
 
 ```sh
 cargo test --release      # needs the default model
+cargo test --release -p rym-desktop
 scripts/textedit-test.sh  # types into TextEdit; quit TextEdit first, hands off for 30 s
 scripts/bench.sh          # needs every model you want compared
 scripts/capture.sh        # plays sounds, records and changes the input for 2 min
