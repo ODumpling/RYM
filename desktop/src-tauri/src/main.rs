@@ -34,6 +34,8 @@ fn main() -> Result<()> {
         .manage(store)
         .manage(Dictation::default())
         .manage(Model::default())
+        // Without a window at launch, the activation would wait for the overlay and take the keyboard.
+        .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
             dictation::status,
             dictation::start_dictation,
