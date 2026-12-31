@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds RYM.app for other Macs, checks it, and packs it as target/package/RYM-<version>-arm64.zip.
-# Takes about 1.5 minutes the first time. Needs an Apple silicon Mac and what README.md lists.
+# Takes about 4 minutes the first time. Needs an Apple silicon Mac and what README.md lists.
 #
 #   scripts/package.sh
 #
@@ -34,33 +34,35 @@ export CARGO_TARGET_DIR=$out
 (cd desktop && npm ci --silent && npm run --silent tauri -- build -- --locked)
 
 app=$out/release/bundle/macos/RYM.app
-program=$app/Contents/MacOS/rym-desktop
 info() { plutil -extract "$1" raw "$app/Contents/Info.plist"; }
 version=$(info CFBundleShortVersionString)
 minimum=$(info LSMinimumSystemVersion)
 
-[ "$(lipo -archs "$program")" = arm64 ] || fail "not built for arm64 alone"
-[ "$(vtool -show-build "$program" | awk '$1 == "minos" { print $2 }')" = "$minimum" ] ||
-    fail "the program and Info.plist disagree about the minimum macOS version"
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# Not in the conditions below, where a tool that fails would look like one that finds nothing.
-otool -L "$program" | tail -n +2 >"$work/libraries"
-xcrun objdump -d --mattr=+all "$program" >"$work/code"
-strings -a "$program" >"$work/strings"
 # Prints the most common matches.
 finds() { grep "$@" | sort | uniq -c | sort -rn | awk 'NR <= 5; END { exit !NR }'; }
-if finds -vE '^\s+(/System/Library|/usr/lib)/' "$work/libraries"; then
-    fail "needs a library that is not part of macOS"
-fi
 newer='smmla|ummla|usmmla|usdot|sudot|bfdot|bfmmla|bfmlalb|bfmlalt|smstart'
-if finds -owE "$newer" "$work/code"; then
-    fail "uses instructions that an M1 does not have"
-fi
-if finds -F -e "$HOME" -e "$root" "$work/strings"; then
-    fail "contains folders of this Mac"
-fi
+for program in "$app"/Contents/MacOS/*; do
+    name=$(basename "$program")
+    [ "$(lipo -archs "$program")" = arm64 ] || fail "$name is not built for arm64 alone"
+    [ "$(vtool -show-build "$program" | awk '$1 == "minos" { print $2 }')" = "$minimum" ] ||
+        fail "$name and Info.plist disagree about the minimum macOS version"
+    # Not in the conditions below, where a tool that fails would look like one that finds nothing.
+    otool -L "$program" | tail -n +2 >"$work/libraries"
+    xcrun objdump -d --mattr=+all "$program" >"$work/code"
+    strings -a "$program" >"$work/strings"
+    if finds -vE '^\s+(/System/Library|/usr/lib)/' "$work/libraries"; then
+        fail "$name needs a library that is not part of macOS"
+    fi
+    if finds -owE "$newer" "$work/code"; then
+        fail "$name uses instructions that an M1 does not have"
+    fi
+    if finds -F -e "$HOME" -e "$root" "$work/strings"; then
+        fail "$name contains folders of this Mac"
+    fi
+done
+[ -x "$app/Contents/MacOS/rym-language-model" ] || fail "the helper for language models is missing"
 
 zip=$out/RYM-$version-arm64.zip
 rm -f "$zip"

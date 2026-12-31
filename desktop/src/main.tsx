@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { AppsSection } from "./sections/AppsSection";
 import { DictationSection } from "./sections/DictationSection";
 import { HistorySection } from "./sections/HistorySection";
+import { LanguageModelSection } from "./sections/LanguageModelSection";
 import { ModelSection } from "./sections/ModelSection";
 import { ModesSection } from "./sections/ModesSection";
 import { PermissionsSection } from "./sections/PermissionsSection";
@@ -16,6 +17,7 @@ const sections = [
   PermissionsSection,
   ModelSection,
   ShortcutsSection,
+  LanguageModelSection,
   ModesSection,
   AppsSection,
   VocabularySection,

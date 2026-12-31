@@ -75,6 +75,22 @@ curl -L --fail --create-dirs \
 | small.en | 190 ms | 188–191 ms | 0/9 |
 | base.en | 68 ms | 68–69 ms | 0/9 |
 
+### Get a language model
+
+A language model on your Mac can clean up or rewrite a dictation. RYM comes without one and does not download one. In Settings, under "Language model", choose a chat model in the GGUF format that you already have. RYM uses it from where it is.
+
+RYM was tested with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google, under the Apache 2.0 license. Get `gemma-4-E2B_q4_0-it.gguf` (3.35 GB), not the file with `mmproj` in its name:
+
+```sh
+curl -L --fail -O https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf
+```
+
+- RYM loads the model when you choose it, or choose Load, and tests it first. It says so if the file is damaged, is not a chat model, or needs more memory than this Mac has for models.
+- The model stays in memory until you choose Unload or quit RYM. While it waits, it does not slow down speech recognition.
+- It runs in a process of its own, `rym-language-model`, which macOS denies the network, the microphone and changes to your files.
+
+[How fast it is, and how it compares to other models](docs/language-model.md).
+
 ## Run the app
 
 RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause, Settings and Quit.
@@ -179,11 +195,12 @@ If RYM still says "Not allowed" after you allowed it, macOS may remember an earl
 
 ```sh
 cd desktop
+cargo build -p rym-desktop --bin rym-language-model  # only for language models
 npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
 RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of a language model in your own modes, where `{context}` stands for the extra text that the mode read.
 
@@ -195,8 +212,14 @@ scripts/test.sh
 
 This checks everything that can run unattended. It needs the default model and Node, but no permission and no keyboard or window. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
 
+The tests of real rewriting are apart, because they need the [language model](#get-a-language-model), in `~/.cache/rym-test-models` or at the path in `RYM_LANGUAGE_MODEL`:
+
 ```sh
-scripts/desktop-test.sh            # everything, about 9 min
+cargo test --release -p rym-desktop --test language_model -- --ignored --test-threads=1
+```
+
+```sh
+scripts/desktop-test.sh            # everything, about 10 min
 scripts/desktop-test.sh overlay    # one part
 ```
 
@@ -218,6 +241,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `context` | What each mode reads of the selected text and the clipboard, counted, also with nothing selected, a password, a file or a long text |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart, and change what is pasted. What RYM heard can still be copied |
+| `language-model` | Loading and unloading the language model in Settings, and its process ends with RYM. Needs the model as above |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |
 
