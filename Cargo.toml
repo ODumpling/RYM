@@ -19,5 +19,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 rubato = "5"
 whisper-rs = { version = "0.16", features = ["metal"] }
 
+[dev-dependencies]
+cpal = { version = "0.18", features = ["custom"] }
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware", "objc2"] }
+
 [profile.dev]
 opt-level = 1

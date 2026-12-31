@@ -54,12 +54,13 @@ macOS grants these to the app that launches `rym`, such as your terminal. Set th
 cargo test --release      # needs the default model
 scripts/textedit-test.sh  # types into TextEdit; quit TextEdit first, hands off for 10 s
 scripts/bench.sh          # needs every model you want compared
+scripts/capture.sh        # plays sounds, records and changes the input for 2 min
 ```
 
 ## Known limits
 
 - English only.
-- The microphone opens on each press, so speech in the first moments of a hold can be lost.
+- The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.
 - Paste sends the physical V key with Command, which is a different shortcut on layouts such as Dvorak.
 - While a password field has focus, macOS may hide the hotkey from `rym`.

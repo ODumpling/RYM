@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::ErrorKind;
@@ -75,11 +75,52 @@ pub trait Recording {
 }
 
 /// The default input device. Call [`ensure_microphone_access`] first.
-pub struct Microphone;
+///
+/// Building a stream takes about as long as starting the hardware, so a built stream waits between
+/// takes. macOS runs the microphone, and shows its indicator, only while a take is open.
+pub struct Microphone {
+    host: cpal::Host,
+    ready: Ready,
+}
+
+type Ready = Arc<Mutex<Option<Input>>>;
+
+impl Microphone {
+    pub fn new(host: cpal::Host) -> Self {
+        // Without a device now, the first take looks again and reports what is wrong.
+        let input = default_input(&host).and_then(|(device, config)| Input::build(device, config));
+        Self {
+            host,
+            ready: Arc::new(Mutex::new(input.ok())),
+        }
+    }
+}
+
+impl Default for Microphone {
+    fn default() -> Self {
+        Self::new(cpal::default_host())
+    }
+}
 
 impl Source for Microphone {
     fn open(&mut self) -> Result<Box<dyn Recording>> {
-        Ok(Box::new(Recorder::start()?))
+        let (device, config) = default_input(&self.host)?;
+        let ready = self.ready.lock().unwrap().take();
+        let started = ready
+            .filter(|input| input.fits(&device, config))
+            .filter(|input| input.start().is_ok());
+        let input = match started {
+            Some(input) => input,
+            None => {
+                let input = Input::build(device, config)?;
+                input.start()?;
+                input
+            }
+        };
+        Ok(Box::new(Take {
+            input: Some(input),
+            ready: self.ready.clone(),
+        }))
     }
 }
 
@@ -96,33 +137,54 @@ impl Recording for Clip {
     }
 }
 
-#[derive(Default)]
-struct Capture {
-    samples: Vec<f32>,
-    error: Option<cpal::Error>,
+fn default_input(host: &cpal::Host) -> Result<(cpal::Device, cpal::StreamConfig)> {
+    let device = host
+        .default_input_device()
+        .ok_or_else(|| anyhow!("no audio input device; connect or enable a microphone"))?;
+    let config = device
+        .default_input_config()
+        .context("cannot read the input device's format")?
+        .config();
+    Ok((device, config))
 }
 
-struct Recorder {
-    stream: cpal::Stream,
+/// Each start of the built-in microphone first delivers this much sound from when it last ran, which
+/// is the end of an earlier take or another app's recording.
+const STALE_FRAMES: usize = 512;
+
+/// Buffers come every 11 ms or so. After this long without one, the input has stopped.
+const STALLED: Duration = Duration::from_millis(250);
+
+/// A stream that is silent until started. After an error it is of no more use.
+struct Input {
+    device: cpal::Device,
     config: cpal::StreamConfig,
+    stream: cpal::Stream,
     capture: Arc<Mutex<Capture>>,
 }
 
-impl Recorder {
-    fn start() -> Result<Self> {
-        let device = cpal::default_host()
-            .default_input_device()
-            .ok_or_else(|| anyhow!("no audio input device; connect or enable a microphone"))?;
-        let config = device
-            .default_input_config()
-            .context("cannot read the input device's format")?
-            .config();
+#[derive(Default)]
+struct Capture {
+    /// The samples of the open take. Audio that arrives without one is dropped.
+    take: Option<Vec<f32>>,
+    last_heard: Option<Instant>,
+    error: Option<cpal::Error>,
+}
+
+impl Input {
+    fn build(device: cpal::Device, config: cpal::StreamConfig) -> Result<Self> {
         let capture = Arc::new(Mutex::new(Capture::default()));
         let (on_data, on_error) = (capture.clone(), capture.clone());
         let stream = device
             .build_input_stream(
                 config,
-                move |data: &[f32], _| on_data.lock().unwrap().samples.extend_from_slice(data),
+                move |data: &[f32], _| {
+                    let mut capture = on_data.lock().unwrap();
+                    if let Some(samples) = &mut capture.take {
+                        samples.extend_from_slice(data);
+                        capture.last_heard = Some(Instant::now());
+                    }
+                },
                 move |error| match error.kind() {
                     ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied => {
                         eprintln!("audio: {error}")
@@ -132,27 +194,78 @@ impl Recorder {
                 None,
             )
             .context("cannot open the microphone")?;
-        stream.play().context("cannot start the microphone")?;
         Ok(Self {
-            stream,
+            device,
             config,
+            stream,
             capture,
         })
     }
-}
 
-impl Recording for Recorder {
-    fn finish(self: Box<Self>) -> Result<Clip> {
-        drop(self.stream);
+    fn fits(&self, device: &cpal::Device, config: cpal::StreamConfig) -> bool {
+        self.device == *device
+            && self.config == config
+            && self.capture.lock().unwrap().error.is_none()
+    }
+
+    fn start(&self) -> Result<()> {
+        self.capture.lock().unwrap().take = Some(Vec::new());
+        self.stream.play().context("cannot start the microphone")
+    }
+
+    /// Releases the microphone, keeps the stream for the next take if it still works, and returns
+    /// what this take recorded.
+    fn stop(self, ready: &Ready) -> Result<Vec<f32>> {
+        let stopped = Instant::now();
+        // Core Audio waits here for the last callback, which needs the lock on `capture`.
+        let paused = self.stream.pause();
         let capture = std::mem::take(&mut *self.capture.lock().unwrap());
         if let Some(error) = capture.error {
             return Err(error).context("microphone: recording failed");
         }
-        Clip::from_interleaved(
-            &capture.samples,
-            self.config.channels,
-            self.config.sample_rate,
-        )
+        // A lost input goes quiet at once, but the error can come seconds later.
+        if let Some(last) = capture.last_heard
+            && stopped.saturating_duration_since(last) > STALLED
+        {
+            bail!("the microphone stopped during the take; try again");
+        }
+        let now = self.device.default_input_config();
+        if now.context("the microphone was disconnected")?.config() != self.config {
+            bail!("the microphone changed its format; try again");
+        }
+        // Dropping a stream that did not pause closes it.
+        if paused.is_ok() {
+            *ready.lock().unwrap() = Some(self);
+        }
+        Ok(capture.take.unwrap_or_default())
+    }
+}
+
+struct Take {
+    /// Present until the take ends.
+    input: Option<Input>,
+    ready: Ready,
+}
+
+impl Recording for Take {
+    fn finish(mut self: Box<Self>) -> Result<Clip> {
+        let input = self.input.take().context("the take has ended")?;
+        let config = input.config;
+        let samples = input.stop(&self.ready)?;
+        let stale = STALE_FRAMES * usize::from(config.channels);
+        if samples.len() <= stale {
+            *self.ready.lock().unwrap() = None;
+            bail!("the microphone sent no audio; try again");
+        }
+        Clip::from_interleaved(&samples[stale..], config.channels, config.sample_rate)
+    }
+}
+
+impl Drop for Take {
+    fn drop(&mut self) {
+        if let Some(input) = self.input.take() {
+            let _ = input.stop(&self.ready);
+        }
     }
 }
 
