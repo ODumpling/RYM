@@ -457,7 +457,7 @@ fn the_engine_releases_the_input_on_cancel_and_on_shutdown() {
     let (engine, events) = Engine::new(
         Box::new(hardware.microphone()),
         |_| Ok(String::new()),
-        |_| unreachable!("nothing was said"),
+        || |_: &str| unreachable!("nothing was said"),
     );
     let next = || events.recv_timeout(Duration::from_secs(5)).unwrap();
 

@@ -1,16 +1,18 @@
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use core_foundation::runloop::{
     CFRunLoop, CFRunLoopTimer, CFRunLoopTimerRef, kCFRunLoopDefaultMode,
 };
 use rym::audio::{self, Clip, Microphone, Source};
 use rym::engine::{Engine, Event};
+use rym::paste::{Delivery, Skipped};
 use rym::transcribe::{self, Transcriber};
 use rym::{paste, run_loop};
 
@@ -57,12 +59,14 @@ fn main() -> Result<()> {
             println!("{text}");
             Ok(())
         }
-        Command::Paste { text } => match paste::paste(&text)? {
-            Some(pasted) if pasted.read_at.is_none() => {
-                bail!("no app took the text; focus a text field first")
+        Command::Paste { text } => {
+            // Finish within the paste timeout, so that the clipboard is always put back.
+            ctrlc::set_handler(|| {})?;
+            match paste::aim()(&text)? {
+                Delivery::Confirmed => Ok(()),
+                other => bail!("{}", explain(other)),
             }
-            _ => Ok(()),
-        },
+        }
     }
 }
 
@@ -88,14 +92,14 @@ fn run(model: Option<PathBuf>, audio_file: Option<PathBuf>) -> Result<()> {
     };
     paste::ensure_access()?;
     let mut transcriber = load(model)?;
-    let (engine, events) = Engine::new(
-        source,
-        move |clip| transcriber.transcribe(clip),
-        paste::paste_on_main_thread,
-    );
+    let (engine, events) =
+        Engine::new(source, move |clip| transcriber.transcribe(clip), paste::aim);
     engine.watch_hotkey()?;
+    let engine = Arc::new(engine);
+    let quitting = engine.clone();
+    ctrlc::set_handler(move || quitting.shutdown())?;
     eprintln!("ready: hold Right Option to dictate");
-    thread::spawn(move || {
+    let reporter = thread::spawn(move || {
         let reported = catch_unwind(AssertUnwindSafe(|| events.iter().for_each(report)));
         if reported.is_err() {
             // The output is closed. Stop dictating, and wait until everything is released.
@@ -103,9 +107,14 @@ fn run(model: Option<PathBuf>, audio_file: Option<PathBuf>) -> Result<()> {
             events.iter().for_each(drop);
         }
         run_loop::perform(&CFRunLoop::get_main(), || CFRunLoop::get_current().stop());
+        reported.is_ok()
     });
     run_main_loop();
-    bail!("dictation stopped")
+    ensure!(
+        reporter.join().is_ok_and(|reported| reported),
+        "the output is closed"
+    );
+    Ok(())
 }
 
 /// A run loop returns at once when it has nothing to wait for, so give it a timer that never fires.
@@ -129,17 +138,23 @@ fn report(event: Event) {
         Event::Cancelled { .. } => eprintln!("discarded"),
         Event::NoSpeech { .. } => eprintln!("no speech"),
         Event::Delivered {
-            pasted, latency, ..
-        } => {
-            match pasted.read_at {
-                Some(_) => eprintln!("release->pasted {} ms", latency.as_millis()),
-                None => eprintln!("no app took the text; it is printed above"),
-            }
-            if !pasted.restored {
-                eprintln!("the clipboard changed meanwhile; kept the new contents");
-            }
+            delivery: Delivery::Confirmed,
+            latency,
+            ..
+        } => eprintln!("release->pasted {} ms", latency.as_millis()),
+        Event::Delivered { delivery, .. } => {
+            eprintln!("{}; the text is printed above", explain(delivery))
         }
         Event::Failed { error, .. } => eprintln!("error: {error:#}"),
+    }
+}
+
+fn explain(delivery: Delivery) -> &'static str {
+    match delivery {
+        Delivery::Confirmed => "pasted",
+        Delivery::Unconfirmed => "sent the paste, but cannot confirm that it arrived",
+        Delivery::Skipped(Skipped::FocusChanged) => "not pasted: the focus changed",
+        Delivery::Skipped(Skipped::SecureField) => "not pasted: this is a password field",
     }
 }
 

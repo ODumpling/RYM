@@ -4,18 +4,18 @@
 //! transcriber and delivers one take at a time, so a new take can record while earlier ones finish.
 
 use std::any::Any;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Error, Result, anyhow};
 
 use crate::audio::{Clip, Recording, Source};
 use crate::hotkey;
-use crate::paste::Pasted;
+use crate::paste::Delivery;
 use crate::session::{Action, Input, Session};
 
 /// Identifies one recording. A later take has a greater ID.
@@ -36,7 +36,7 @@ pub enum Event {
         take: TakeId,
         audio: Duration,
     },
-    /// The text, before delivery. It stays valid if delivery fails.
+    /// The text, before delivery. Keep it to offer to the user unless its delivery is `Confirmed`.
     Transcribed {
         take: TakeId,
         text: String,
@@ -51,8 +51,8 @@ pub enum Event {
     },
     Delivered {
         take: TakeId,
-        pasted: Pasted,
-        /// Time from the stop of the recording until an app read the text, or until none had.
+        delivery: Delivery,
+        /// Time from the stop of the recording to this outcome.
         latency: Duration,
     },
     Failed {
@@ -78,9 +78,10 @@ enum Command {
     Shutdown,
 }
 
-struct Job {
+struct Job<D> {
     take: TakeId,
     clip: Clip,
+    aiming: JoinHandle<D>,
     stopped: Instant,
 }
 
@@ -89,18 +90,20 @@ struct Job {
 pub struct Engine(Sender<Command>);
 
 impl Engine {
-    /// `transcribe` returns an empty string for a clip without speech. `transcribe` and `deliver`
-    /// run on the worker thread.
+    /// `transcribe` returns an empty string for a clip without speech. `aim` picks the
+    /// destination when a take starts. It has its own thread, so it does not delay the input. The
+    /// function it returns delivers the text there. `transcribe` and the delivery run on the worker
+    /// thread.
     ///
     /// The receiver ends once the engine has released the input, the hotkey and its threads.
-    pub fn new(
+    pub fn new<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
         source: Box<dyn Source>,
         transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
-        deliver: impl FnMut(&str) -> Result<Pasted> + Send + 'static,
+        aim: impl Fn() -> D + Send + Sync + 'static,
     ) -> (Self, Receiver<Event>) {
         let (command_tx, commands) = channel();
         let (event_tx, events) = channel();
-        thread::spawn(move || control(source, transcribe, deliver, commands, event_tx));
+        thread::spawn(move || control(source, transcribe, aim, commands, event_tx));
         (Self(command_tx), events)
     }
 
@@ -129,7 +132,8 @@ impl Engine {
     }
 
     /// Cancels the current recording and every take whose delivery has not begun, then releases
-    /// everything. Wait for the event receiver to end before you exit.
+    /// everything. Wait for the event receiver to end before you exit, or a delivery in progress
+    /// can lose the user's clipboard.
     pub fn shutdown(&self) {
         let _ = self.0.send(Command::Shutdown);
     }
@@ -145,10 +149,10 @@ impl Drop for Engine {
     }
 }
 
-fn control(
+fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     source: Box<dyn Source>,
     transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
-    deliver: impl FnMut(&str) -> Result<Pasted> + Send + 'static,
+    aim: impl Fn() -> D + Send + Sync + 'static,
     commands: Receiver<Command>,
     events: Sender<Event>,
 ) {
@@ -156,10 +160,11 @@ fn control(
     let (jobs, job_rx) = channel();
     let worker = {
         let (stopping, events) = (stopping.clone(), events.clone());
-        thread::spawn(move || work(transcribe, deliver, job_rx, &stopping, &events))
+        thread::spawn(move || work(transcribe, job_rx, &stopping, &events))
     };
     let mut capture = Capture {
         source,
+        aim: Arc::new(aim),
         session: Session::default(),
         current: None,
         last: TakeId(0),
@@ -190,16 +195,17 @@ fn control(
     // `events` drops last, so the host's receiver ends only now.
 }
 
-struct Capture {
+struct Capture<A, D> {
     source: Box<dyn Source>,
+    aim: Arc<A>,
     session: Session,
-    current: Option<(TakeId, Box<dyn Recording>)>,
+    current: Option<(TakeId, Box<dyn Recording>, JoinHandle<D>)>,
     last: TakeId,
-    jobs: Sender<Job>,
+    jobs: Sender<Job<D>>,
     events: Sender<Event>,
 }
 
-impl Capture {
+impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
     fn on(&mut self, input: Input, at: Instant) {
         match self.session.on(input, at) {
             Some(Action::Start) => self.start(at),
@@ -213,9 +219,12 @@ impl Capture {
         self.discard();
         self.last.0 += 1;
         let take = self.last;
+        // Aim before the open, which can take long enough for the user to switch apps.
+        let aim = self.aim.clone();
+        let aiming = thread::spawn(move || aim());
         match caught(|| self.source.open()) {
             Ok(recording) => {
-                self.current = Some((take, recording));
+                self.current = Some((take, recording, aiming));
                 let opened_in = at.elapsed();
                 self.emit(Event::Recording { take, opened_in });
             }
@@ -227,7 +236,7 @@ impl Capture {
     }
 
     fn finish(&mut self, stopped: Instant) {
-        let Some((take, recording)) = self.current.take() else {
+        let Some((take, recording, aiming)) = self.current.take() else {
             return;
         };
         match caught(|| recording.finish()) {
@@ -237,6 +246,7 @@ impl Capture {
                 let _ = self.jobs.send(Job {
                     take,
                     clip,
+                    aiming,
                     stopped,
                 });
             }
@@ -245,7 +255,7 @@ impl Capture {
     }
 
     fn discard(&mut self) {
-        if let Some((take, recording)) = self.current.take() {
+        if let Some((take, recording, _)) = self.current.take() {
             drop(recording);
             self.emit(Event::Cancelled { take });
         }
@@ -264,15 +274,14 @@ impl Capture {
     }
 }
 
-fn work(
+fn work<D: FnOnce(&str) -> Result<Delivery>>(
     mut transcribe: impl FnMut(&Clip) -> Result<String>,
-    mut deliver: impl FnMut(&str) -> Result<Pasted>,
-    jobs: Receiver<Job>,
+    jobs: Receiver<Job<D>>,
     stopping: &AtomicBool,
     events: &Sender<Event>,
 ) {
     let stopping = || stopping.load(Ordering::Relaxed);
-    let mut process = |job: &Job| {
+    let mut process = |job: Job<D>| {
         let take = job.take;
         let failed = |stage, error| Event::Failed { take, stage, error };
         if stopping() {
@@ -292,25 +301,26 @@ fn work(
             text: text.clone(),
             latency: job.stopped.elapsed(),
         });
-        match caught(|| deliver(&text)) {
-            Ok(pasted) => Event::Delivered {
+        let deliver = job.aiming.join();
+        if stopping() {
+            return Event::Cancelled { take };
+        }
+        match caught(|| deliver.unwrap_or_else(|panic| resume_unwind(panic))(&text)) {
+            Ok(delivery) => Event::Delivered {
                 take,
-                latency: pasted
-                    .read_at
-                    .unwrap_or_else(Instant::now)
-                    .duration_since(job.stopped),
-                pasted,
+                delivery,
+                latency: job.stopped.elapsed(),
             },
             Err(error) => failed(Stage::Delivery, error),
         }
     };
     for job in jobs {
-        let _ = events.send(process(&job));
+        let _ = events.send(process(job));
     }
 }
 
 /// Turns a panic into an error, so that one bad take does not end dictation.
-fn caught<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
+pub(crate) fn caught<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
     catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|panic| Err(panic_error(&*panic)))
 }
 

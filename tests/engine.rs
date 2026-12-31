@@ -1,12 +1,12 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use rym::audio::{Clip, Recording, Source};
 use rym::engine::{Engine, Event, TakeId};
-use rym::paste::Pasted;
+use rym::paste::Delivery;
 
 /// A `Source` whose takes hold their own number as the only sample.
 #[derive(Default)]
@@ -60,20 +60,22 @@ fn number(clip: &Clip) -> usize {
     clip.samples()[0] as usize
 }
 
+type Deliver = Box<dyn FnOnce(&str) -> Result<Delivery> + Send>;
+
 /// Reports each text an app would have received.
 fn delivery() -> (
-    impl FnMut(&str) -> Result<Pasted> + Send + 'static,
+    impl Fn() -> Deliver + Send + Sync + 'static,
     Receiver<String>,
 ) {
     let (tx, rx) = channel();
-    let deliver = move |text: &str| {
-        tx.send(text.to_owned())?;
-        Ok(Pasted {
-            read_at: Some(Instant::now()),
-            restored: true,
-        })
+    let aim = move || {
+        let tx = tx.clone();
+        Box::new(move |text: &str| {
+            tx.send(text.to_owned())?;
+            Ok(Delivery::Confirmed)
+        }) as Deliver
     };
-    (deliver, rx)
+    (aim, rx)
 }
 
 /// A transcriber that waits for the test: it reports each take it begins, then waits for a go.
@@ -127,8 +129,8 @@ fn expect_end(events: &Receiver<Event>) {
 #[test]
 fn a_take_records_while_the_previous_one_is_transcribed() {
     let (transcribe, gate) = gated();
-    let (deliver, delivered) = delivery();
-    let (engine, events) = Engine::new(Box::new(FakeInput::default()), transcribe, deliver);
+    let (aim, delivered) = delivery();
+    let (engine, events) = Engine::new(Box::new(FakeInput::default()), transcribe, aim);
 
     engine.start();
     engine.stop();
@@ -155,8 +157,8 @@ fn cancel_discards_only_the_current_recording() {
     let input = FakeInput::default();
     let open_now = input.open_now.clone();
     let (transcribe, gate) = gated();
-    let (deliver, delivered) = delivery();
-    let (engine, events) = Engine::new(Box::new(input), transcribe, deliver);
+    let (aim, delivered) = delivery();
+    let (engine, events) = Engine::new(Box::new(input), transcribe, aim);
 
     engine.start();
     engine.stop();
@@ -194,15 +196,14 @@ fn a_failed_take_does_not_end_dictation() {
         5 => Ok(String::new()),
         n => Ok(format!("text {n}")),
     };
-    let deliver = |text: &str| match text {
-        "text 6" => bail!("no access"),
-        "text 7" => panic!("bad clipboard"),
-        _ => Ok(Pasted {
-            read_at: None,
-            restored: false,
-        }),
+    let aim = || {
+        |text: &str| match text {
+            "text 6" => bail!("no access"),
+            "text 7" => panic!("bad clipboard"),
+            _ => Ok(Delivery::Unconfirmed),
+        }
     };
-    let (engine, events) = Engine::new(Box::new(input), transcribe, deliver);
+    let (engine, events) = Engine::new(Box::new(input), transcribe, aim);
 
     for outcome in [
         &["1 Capture failed: unplugged"][..],
@@ -244,6 +245,69 @@ fn a_failed_take_does_not_end_dictation() {
     }
 }
 
+/// An aim that waits for the test to name the destination. Also reports what was delivered.
+fn slow_aim() -> (
+    impl Fn() -> Deliver + Send + Sync + 'static,
+    Sender<&'static str>,
+    Receiver<String>,
+) {
+    let (go, go_rx) = channel::<&str>();
+    let (tx, delivered) = channel();
+    let waiting = Mutex::new((go_rx, tx));
+    let aim = move || {
+        let (go, tx) = &*waiting.lock().unwrap();
+        let (destination, tx) = (go.recv().unwrap(), tx.clone());
+        Box::new(move |text: &str| {
+            tx.send(format!("{text} to {destination}"))?;
+            Ok(Delivery::Confirmed)
+        }) as Deliver
+    };
+    (aim, go, delivered)
+}
+
+#[test]
+fn a_slow_aim_delays_only_the_delivery() {
+    let (aim, go, delivered) = slow_aim();
+    let transcribe = |_: &Clip| Ok("text".to_owned());
+    let (engine, events) = Engine::new(Box::new(FakeInput::default()), transcribe, aim);
+    engine.start();
+    expect(&events, &["1 recording"]);
+    engine.stop();
+    expect(&events, &["1 transcribing", "1 transcribed text"]);
+    go.send("the first app").unwrap();
+    expect(&events, &["1 delivered"]);
+    assert_eq!(
+        delivered.recv_timeout(LIMIT).unwrap(),
+        "text to the first app"
+    );
+}
+
+#[test]
+fn shutdown_during_a_slow_aim_delivers_nothing() {
+    let input = FakeInput::default();
+    let open_now = input.open_now.clone();
+    let (aim, go, delivered) = slow_aim();
+    let transcribe = |_: &Clip| Ok("text".to_owned());
+    let (engine, events) = Engine::new(Box::new(input), transcribe, aim);
+    engine.start();
+    engine.stop();
+    expect(
+        &events,
+        &["1 recording", "1 transcribing", "1 transcribed text"],
+    );
+    engine.shutdown();
+    // The engine releases the input once it is stopping.
+    let deadline = Instant::now() + LIMIT;
+    while Arc::strong_count(&open_now) > 1 {
+        assert!(Instant::now() < deadline, "the input is still in use");
+        std::thread::yield_now();
+    }
+    go.send("the first app").unwrap();
+    expect(&events, &["1 cancelled"]);
+    expect_end(&events);
+    assert_eq!(delivered.iter().count(), 0);
+}
+
 #[test]
 fn a_failed_open_leaves_the_engine_ready_to_start() {
     let input = FakeInput {
@@ -262,8 +326,8 @@ fn shutdown_cancels_unfinished_takes_and_releases_everything() {
     let input = FakeInput::default();
     let open_now = input.open_now.clone();
     let (transcribe, gate) = gated();
-    let (deliver, delivered) = delivery();
-    let (engine, events) = Engine::new(Box::new(input), transcribe, deliver);
+    let (aim, delivered) = delivery();
+    let (engine, events) = Engine::new(Box::new(input), transcribe, aim);
 
     for _ in 0..2 {
         engine.start();
