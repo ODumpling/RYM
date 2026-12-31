@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useLive } from "../live";
+import { hasModel, useModels } from "../models";
 import type { Cloud } from "./CloudSection";
-import type { LanguageModel } from "./LanguageModelSection";
+import { RequiredModel } from "./ModelsSection";
 
 /** These mirror src/mode.rs. */
 type Example = { spoken: string; written: string };
@@ -37,7 +38,7 @@ const blank: Draft = {
 
 export function ModesSection() {
   const modes = useLive<Modes>("modes");
-  const chosen = useLive<LanguageModel>("language_model")?.model;
+  const hasLocalModel = hasModel(useModels() ?? [], "formatting");
   const hasKey = useLive<Cloud>("cloud")?.hasKey;
   const [draft, setDraft] = useState<Draft>();
   const create = useRef<HTMLButtonElement>(null);
@@ -59,7 +60,7 @@ export function ModesSection() {
     <Editor
       key={draft.id}
       draft={draft}
-      hasLocalModel={!!chosen}
+      hasLocalModel={hasLocalModel}
       hasKey={!!hasKey}
       close={() => setDraft(undefined)}
     />
@@ -107,7 +108,7 @@ export function ModesSection() {
             <button
               ref={create}
               aria-disabled={!!draft}
-              onClick={() => !draft && setDraft({ ...blank, model: chosen ? "local" : "off" })}
+              onClick={() => !draft && setDraft({ ...blank, model: hasLocalModel ? "local" : "off" })}
             >
               New Mode
             </button>
@@ -226,10 +227,10 @@ function Editor(props: {
       <div id="about-model">
         {model === "off" && <p>This mode pastes the plain transcript.</p>}
         {model === "local" && (
-          <p>
-            Your words stay on this Mac.
-            {!hasLocalModel && " Choose a file under “Language model” before you use this mode."}
-          </p>
+          <>
+            <p>Your words stay on this Mac.</p>
+            {!hasLocalModel && <RequiredModel purpose="formatting" />}
+          </>
         )}
         {model === "cloud" && (
           <p>

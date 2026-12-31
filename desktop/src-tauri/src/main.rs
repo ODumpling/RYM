@@ -10,6 +10,7 @@ mod download;
 mod formatting;
 mod history;
 mod language_model;
+mod library;
 mod model;
 mod modes;
 mod overlay;
@@ -33,6 +34,7 @@ use crate::dictation::Dictation;
 use crate::formatting::LastTranscript;
 use crate::history::History;
 use crate::language_model::LanguageModel;
+use crate::library::Library;
 use crate::model::Model;
 use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
@@ -57,6 +59,7 @@ fn main() -> Result<()> {
         .manage(Vocabulary::load(&store))
         .manage(store)
         .manage(Dictation::default())
+        .manage(Library::new(rym::data_dir()?.join("models")))
         .manage(Model::default())
         .manage(LastTranscript::default())
         .manage(LanguageModel::default())
@@ -67,11 +70,14 @@ fn main() -> Result<()> {
             dictation::status,
             dictation::start_dictation,
             dictation::set_paused,
-            model::model,
-            model::choose_model,
-            model::use_default_model,
-            model::download_model,
-            model::cancel_download,
+            library::models,
+            library::choose_model,
+            library::use_model,
+            library::load_model,
+            library::unload_model,
+            library::download_model,
+            library::cancel_download,
+            library::remove_model,
             modes::modes,
             modes::select_mode,
             modes::save_mode,
@@ -82,10 +88,6 @@ fn main() -> Result<()> {
             apps::set_app_mode,
             apps::enable_app,
             apps::remove_app,
-            language_model::language_model,
-            language_model::choose_language_model,
-            language_model::load_language_model,
-            language_model::unload_language_model,
             cloud::cloud,
             cloud::enter_cloud_key,
             cloud::check_cloud_key,
@@ -134,7 +136,11 @@ fn main() -> Result<()> {
         RunEvent::WindowEvent {
             event: WindowEvent::Focused(true),
             ..
-        } => permissions::recheck(app),
+        } => {
+            permissions::recheck(app);
+            // The user can have moved a model meanwhile.
+            library::check_files(app);
+        }
         // What is typed in another app is not an answer to Settings.
         RunEvent::WindowEvent {
             event: WindowEvent::Focused(false) | WindowEvent::Destroyed,
@@ -143,6 +149,7 @@ fn main() -> Result<()> {
         // Every way out ends here: Quit in either menu, or a logout.
         RunEvent::Exit => {
             app.state::<Dictation>().release();
+            app.state::<Library>().release();
             app.state::<LanguageModel>().release();
             app.state::<Model>().release();
             app.state::<History>().release();

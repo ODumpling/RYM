@@ -1,49 +1,41 @@
-//! Chooses, downloads and loads the speech model.
+//! Loads the speech model, and transcribes with it. The library has the files.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Error, Result, anyhow, ensure};
 use rym::audio::Clip;
 use rym::transcribe::{self, Transcriber};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager};
 
 use crate::dictation;
-use crate::download::{self, Cancel, Download, Remote};
+use crate::library::{self, Failure, InUse, Memory, Purpose, name, publish};
 use crate::store::Store;
 
-/// Emitted to every window with the new [`View`].
-const MODEL_EVENT: &str = "model";
+/// The name of the settings file.
+const SETTINGS: &str = "model";
 
-/// What Settings shows as the source of the download.
-const SOURCE: &str = "huggingface.co/ggerganov/whisper.cpp";
-
-/// The publisher's size and SHA-256 for `transcribe::default_model`, at the last commit that
-/// changed the repository, so the file behind the URL stays the same.
-/// <https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main>
-const DEFAULT: Remote = Remote {
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
-    size: 574_041_195,
-    sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-};
+/// Why the model in use cannot be removed.
+pub const NEEDED: &str =
+    "Dictation needs this model. Use another speech model before you remove this one.";
 
 #[derive(Default)]
 pub struct Model {
     state: Mutex<Current>,
-    /// Signals the end of `Activity::Loading`.
-    loaded: Condvar,
+    /// Signals the end of `Activity::Loading` and `Activity::Unloading`.
+    settled: Condvar,
     transcriber: Mutex<Option<Transcriber>>,
 }
 
 #[derive(Default)]
 struct Current {
     activity: Activity,
-    /// The model in `Model::transcriber`.
+    /// The model for the next take. Once there is one, there is always one.
     path: Option<PathBuf>,
+    /// Whether that model is in `Model::transcriber`. Changes only at the end of an activity.
+    loaded: bool,
     failure: Option<Failure>,
 }
 
@@ -51,19 +43,12 @@ struct Current {
 enum Activity {
     #[default]
     Idle,
-    Downloading {
-        received: u64,
-        cancel: Cancel,
-    },
     /// Must end before the app may exit.
     Loading(PathBuf),
+    /// Waits for the take that is being transcribed.
+    Unloading,
     /// The app is exiting, so nothing may start.
     Quitting,
-}
-
-struct Failure {
-    path: PathBuf,
-    message: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -72,207 +57,72 @@ struct Saved {
     path: Option<PathBuf>,
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct View {
-    in_use: Option<FileView>,
-    activity: ActivityView,
-    failure: Option<FailureView>,
-    default: DefaultView,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FailureView {
-    message: String,
-    /// It belongs next to the default model.
-    of_default: bool,
-}
-
-#[derive(Clone, Serialize)]
-struct FileView {
-    name: String,
-    path: String,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum ActivityView {
-    Idle,
-    Downloading { received: u64 },
-    Loading { name: String },
-}
-
-#[derive(Clone, Serialize)]
-struct DefaultView {
-    name: String,
-    folder: String,
-    source: &'static str,
-    size: u64,
-    state: DefaultState,
-}
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum DefaultState {
-    Missing,
-    Installed,
-    Chosen,
-}
-
 impl Model {
     fn current(&self) -> MutexGuard<'_, Current> {
         self.state.lock().unwrap()
     }
 
-    /// Transcribes with the model that is loaded at that time.
-    pub fn transcribe(&self, clip: &Clip) -> Result<String> {
-        // A panic in an earlier take does not make the model unusable.
-        let mut transcriber = self
-            .transcriber
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        transcriber
-            .as_mut()
-            .context("no speech model is loaded")?
-            .transcribe(clip)
-    }
-
-    /// Waits for a model that is loading, then releases the model before the app exits.
+    /// Waits until no model is loading, then releases the model before the app exits.
     pub fn release(&self) {
-        let mut current = self.wait_for_loading();
-        if let Activity::Downloading { cancel, .. } = &current.activity {
-            cancel.cancel();
-        }
-        current.activity = Activity::Quitting;
-        drop(current);
+        self.settle().activity = Activity::Quitting;
         self.replace(None);
     }
 
-    fn wait_for_loading(&self) -> MutexGuard<'_, Current> {
-        self.loaded
+    /// Waits until no thread loads or unloads a model.
+    fn settle(&self) -> MutexGuard<'_, Current> {
+        self.settled
             .wait_while(self.current(), |current| {
-                matches!(current.activity, Activity::Loading(_))
+                matches!(current.activity, Activity::Loading(_) | Activity::Unloading)
             })
             .unwrap()
     }
 
+    /// Waits for the take that is being transcribed.
     fn replace(&self, new: Option<Transcriber>) {
-        let mut transcriber = self
-            .transcriber
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut transcriber = self.transcriber();
         let old = std::mem::replace(&mut *transcriber, new);
         drop(transcriber);
         drop(old);
     }
-}
 
-#[tauri::command]
-pub fn model(app: AppHandle) -> Result<View, String> {
-    view(&app).map_err(|error| format!("{error:#}"))
-}
-
-/// Asks for a file and changes to that model.
-#[tauri::command]
-pub fn choose_model(window: WebviewWindow) {
-    let app = window.app_handle().clone();
-    app.dialog()
-        .file()
-        .set_parent(&window)
-        .add_filter("whisper.cpp model", &["bin"])
-        .pick_file(move |file| {
-            if let Some(path) = file.and_then(|file| file.into_path().ok()) {
-                change(&app, path);
-            }
-        });
-}
-
-#[tauri::command]
-pub fn use_default_model(app: AppHandle) -> Result<(), String> {
-    let path = transcribe::default_model().map_err(|error| format!("{error:#}"))?;
-    change(&app, path);
-    Ok(())
-}
-
-/// Downloads the default model and changes to it.
-#[tauri::command]
-pub fn download_model(app: AppHandle) {
-    thread::spawn(move || {
-        let path = match transcribe::default_model() {
-            Ok(path) => path,
-            Err(error) => return eprintln!("{error:#}"),
-        };
-        let model = app.state::<Model>();
-        let download = {
-            let mut current = model.current();
-            if !matches!(current.activity, Activity::Idle) {
-                return;
-            }
-            current.failure = None;
-            Download::start(DEFAULT).map(|(download, cancel)| {
-                let received = 0;
-                current.activity = Activity::Downloading { received, cancel };
-                download
-            })
-        };
-        publish(&app);
-        let mut published = Instant::now();
-        let saved = download.and_then(|download| {
-            download.save(&path, |bytes| {
-                if let Activity::Downloading { received, .. } = &mut model.current().activity {
-                    *received = bytes;
-                }
-                if published.elapsed() > Duration::from_millis(100) {
-                    published = Instant::now();
-                    publish(&app);
-                }
-            })
-        });
-        let mut current = model.current();
-        if let Activity::Quitting = current.activity {
-            return;
-        }
-        current.activity = match saved {
-            Ok(true) => Activity::Loading(path.clone()),
-            _ => Activity::Idle,
-        };
-        if let Err(error) = &saved {
-            current.failure = Some(Failure {
-                message: format!("The download failed: {error:#}."),
-                path: path.clone(),
-            });
-        }
-        drop(current);
-        publish(&app);
-        if let Ok(true) = saved {
-            adopt(&app, path);
-        }
-    });
-}
-
-#[tauri::command]
-pub fn cancel_download(model: State<Model>) {
-    if let Activity::Downloading { cancel, .. } = &model.current().activity {
-        cancel.cancel();
+    fn transcriber(&self) -> MutexGuard<'_, Option<Transcriber>> {
+        // A panic in an earlier take does not make the model unusable.
+        let transcriber = self.transcriber.lock();
+        transcriber.unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Makes sure that a model is loaded: the chosen one, or else the default. Returns false if there
-/// is none. It waits, so do not call it on the main thread.
+/// Transcribes with the model that is in use at that time, and loads it first if necessary.
+pub fn transcribe(app: &AppHandle, clip: &Clip) -> Result<String> {
+    let model = app.state::<Model>();
+    loop {
+        if let Some(transcriber) = &mut *model.transcriber() {
+            return transcriber.transcribe(clip);
+        }
+        if !open(app)? {
+            let current = model.current();
+            let failure = current.failure.as_ref();
+            let message = failure.map(|failure| failure.message.clone());
+            return Err(message.map_or_else(|| anyhow!("no speech model is loaded"), Error::msg));
+        }
+    }
+}
+
+/// Makes sure that a model is loaded: the one in use, the chosen one, or else the default. Returns
+/// false if there is none. It waits, so do not call it on the main thread.
 pub fn open(app: &AppHandle) -> Result<bool> {
     let model = app.state::<Model>();
     let default = transcribe::default_model()?;
     let chosen = {
-        let mut current = model.wait_for_loading();
-        if current.path.is_some() {
+        let mut current = model.settle();
+        if current.loaded {
             return Ok(true);
         }
-        if !matches!(current.activity, Activity::Idle) {
+        if let Activity::Quitting = current.activity {
             return Ok(false);
         }
-        let chosen = chosen(app)?;
-        download::clean_up(&default);
+        let used = current.path.clone().or_else(|| saved(app));
+        let chosen = used.unwrap_or_else(|| default.clone());
         if chosen == default && !default.is_file() {
             return Ok(false);
         }
@@ -298,20 +148,55 @@ pub fn open(app: &AppHandle) -> Result<bool> {
     Ok(finish(app, opened.map(|new| (new, path)), failure))
 }
 
-/// Changes to the model at `path`, in a worker.
-fn change(app: &AppHandle, path: PathBuf) {
-    {
-        let model = app.state::<Model>();
-        let mut current = model.current();
-        if !matches!(current.activity, Activity::Idle) {
-            return;
-        }
-        current.failure = None;
-        current.activity = Activity::Loading(path.clone());
-    }
-    publish(app);
+/// Loads the model in use again, in a worker.
+pub fn load_now(app: &AppHandle) {
     let app = app.clone();
-    thread::spawn(move || adopt(&app, path));
+    thread::spawn(move || {
+        if let Err(error) = open(&app) {
+            eprintln!("{error:#}");
+        }
+    });
+}
+
+/// Changes to the model at `path`, in a worker.
+pub fn change(app: &AppHandle, path: PathBuf) {
+    let app = app.clone();
+    thread::spawn(move || {
+        {
+            let model = app.state::<Model>();
+            let mut current = model.settle();
+            if let Activity::Quitting = current.activity {
+                return;
+            }
+            current.failure = None;
+            current.activity = Activity::Loading(path.clone());
+        }
+        publish(&app);
+        adopt(&app, path);
+    });
+}
+
+/// Frees the memory in a worker, after the take that is being transcribed. The next take loads the
+/// model again.
+pub fn unload(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let model = app.state::<Model>();
+        {
+            let mut current = model.settle();
+            if !current.loaded || matches!(current.activity, Activity::Quitting) {
+                return;
+            }
+            current.activity = Activity::Unloading;
+        }
+        model.replace(None);
+        let mut current = model.current();
+        current.activity = Activity::Idle;
+        current.loaded = false;
+        drop(current);
+        model.settled.notify_all();
+        publish(&app);
+    });
 }
 
 /// Loads the model at `path` and uses it from then on. The previous model stays in use and stays
@@ -341,11 +226,12 @@ fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<
     });
     let mut current = model.current();
     current.activity = Activity::Idle;
+    current.loaded |= path.is_some();
     current.path = path.or(current.path.take());
     current.failure = failure;
-    let loaded = current.path.is_some();
+    let loaded = current.loaded;
     drop(current);
-    model.loaded.notify_all();
+    model.settled.notify_all();
     publish(app);
     loaded
 }
@@ -358,103 +244,57 @@ fn load(path: &Path) -> Result<Transcriber, String> {
     })();
     loaded.map_err(|error| {
         eprintln!("{error:#}");
-        // The first cause, because the message on top repeats the path.
-        let mut causes = error.chain();
-        let cause = causes.nth(1).unwrap_or(error.root_cause());
-        format!("RYM cannot use {}: {cause}.", name(path))
+        explain(path, &error)
     })
 }
 
-fn chosen(app: &AppHandle) -> Result<PathBuf> {
-    let Saved { path } = app.state::<Store>().load("model");
-    path.map_or_else(transcribe::default_model, Ok)
+/// Returns what to tell the user if the file cannot be a speech model.
+pub fn check(path: &Path) -> Result<(), String> {
+    transcribe::check(path).map_err(|error| explain(path, &error))
+}
+
+fn explain(path: &Path, error: &Error) -> String {
+    // The first cause, because the message on top repeats the path.
+    let mut causes = error.chain();
+    let cause = causes.nth(1).unwrap_or(error.root_cause());
+    format!("RYM cannot use {}: {cause}.", name(path))
+}
+
+pub fn in_use(app: &AppHandle) -> InUse {
+    let model = app.state::<Model>();
+    let current = model.current();
+    let loaded = || current.path.clone().filter(|_| current.loaded);
+    InUse {
+        model: current.path.clone(),
+        memory: match &current.activity {
+            Activity::Loading(path) => Memory::Loading(path.clone()),
+            _ => loaded().map_or(Memory::Empty, Memory::Loaded),
+        },
+        failure: current.failure.clone(),
+    }
+}
+
+/// The choice of the user, or `None` for the default model.
+pub fn saved(app: &AppHandle) -> Option<PathBuf> {
+    app.state::<Store>().load::<Saved>(SETTINGS).path
 }
 
 fn choose(app: &AppHandle, path: &Path) -> Result<()> {
+    library::remember(app, Purpose::Speech, path)?;
     let path = (path != transcribe::default_model()?).then(|| path.to_owned());
-    app.state::<Store>().save("model", &Saved { path })
+    app.state::<Store>().save(SETTINGS, &Saved { path })
 }
 
-fn view(app: &AppHandle) -> Result<View> {
-    let default = transcribe::default_model()?;
-    let chosen = chosen(app)?;
+/// Has `delete` take the file away and forgets the model, unless dictation uses it.
+pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce() -> Result<()>) -> Result<()> {
     let model = app.state::<Model>();
-    let current = model.current();
-    let in_use = current.path.as_ref();
-    let failure = current.failure.as_ref();
-    let failed = || failure.is_some_and(|failure| failure.path == default);
-    let complete = || {
-        default
-            .metadata()
-            .is_ok_and(|file| file.len() == DEFAULT.size)
-    };
-    let state = if in_use == Some(&default) && chosen == default {
-        DefaultState::Chosen
-    } else if in_use == Some(&default) || complete() && !failed() {
-        DefaultState::Installed
-    } else {
-        DefaultState::Missing
-    };
-    Ok(View {
-        in_use: in_use.map(|path| FileView {
-            name: name(path),
-            path: display(path),
-        }),
-        activity: match &current.activity {
-            Activity::Idle | Activity::Quitting => ActivityView::Idle,
-            Activity::Downloading { received, .. } => ActivityView::Downloading {
-                received: *received,
-            },
-            Activity::Loading(path) => ActivityView::Loading { name: name(path) },
-        },
-        failure: failure.map(|failure| FailureView {
-            message: failure.message.clone(),
-            of_default: failure.path == default,
-        }),
-        default: DefaultView {
-            name: name(&default),
-            folder: display(default.parent().unwrap_or(&default)),
-            source: SOURCE,
-            size: DEFAULT.size,
-            state,
-        },
-    })
-}
-
-pub fn name(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// Shortens the home folder to `~`.
-pub fn display(path: &Path) -> String {
-    let home = std::env::home_dir();
-    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
+    // Nothing can start to load it while this has the lock.
+    let mut current = model.settle();
+    ensure!(current.path.as_deref() != Some(path), NEEDED);
+    if saved(app).as_deref() == Some(path) {
+        app.state::<Store>().save(SETTINGS, &Saved::default())?;
     }
-}
-
-/// Shows the state at the time the main thread gets to it, so the last change always wins.
-fn publish(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || match view(&handle) {
-        Ok(view) => {
-            let _ = handle.emit(MODEL_EVENT, view);
-        }
-        Err(error) => eprintln!("{error:#}"),
-    });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_download_is_the_default_model() {
-        let path = transcribe::default_model().unwrap();
-        assert!(DEFAULT.url.ends_with(&format!("/{}", name(&path))));
-    }
+    delete()?;
+    current.failure.take_if(|failure| failure.path == path);
+    Ok(())
 }

@@ -1,0 +1,173 @@
+//! The model files on the disk: which ones RYM can download, and which ones it may delete.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+
+use super::Purpose;
+use crate::download::{self, Remote};
+
+/// A model that RYM can download.
+pub struct Entry {
+    pub purpose: Purpose,
+    pub title: &'static str,
+    /// Inside the folder for models. Everything but the default speech model, which the command-line
+    /// tool shares, goes to `downloads`, where only RYM puts files.
+    pub file: &'static str,
+    /// What Settings shows as the source of the download.
+    pub page: &'static str,
+    pub remote: Remote,
+}
+
+/// Sizes and SHA-256 are the publisher's, at the commit in the URL, so the file behind it stays the
+/// same. See `https://huggingface.co/api/models/<page>/tree/main`.
+pub const CATALOG: &[Entry] = &[
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Whisper large-v3-turbo",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        page: "huggingface.co/ggerganov/whisper.cpp",
+        remote: Remote {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+            size: 574_041_195,
+            sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        },
+    },
+    Entry {
+        purpose: Purpose::Formatting,
+        title: "Gemma 4 E2B",
+        file: "downloads/gemma-4-E2B_q4_0-it.gguf",
+        page: "huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf",
+        remote: Remote {
+            url: "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
+            size: 3_349_516_256,
+            sha256: "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
+        },
+    },
+];
+
+/// The folder for models, and what RYM can download into it.
+#[derive(Clone)]
+pub struct Files {
+    folder: PathBuf,
+    catalog: &'static [Entry],
+}
+
+impl Files {
+    pub fn new(folder: PathBuf, catalog: &'static [Entry]) -> Self {
+        Self { folder, catalog }
+    }
+
+    pub fn path(&self, entry: &Entry) -> PathBuf {
+        self.folder.join(entry.file)
+    }
+
+    pub fn entries(&self, purpose: Purpose) -> impl Iterator<Item = &'static Entry> {
+        let entries = self.catalog.iter();
+        entries.filter(move |entry| entry.purpose == purpose)
+    }
+
+    /// The model that RYM downloads to this path.
+    pub fn entry(&self, path: &Path) -> Option<&'static Entry> {
+        self.catalog.iter().find(|entry| self.path(entry) == path)
+    }
+
+    /// Whether the file is what RYM downloads. A link, or a file of another size, is the user's: RYM
+    /// puts a download there only once it is complete.
+    pub fn is_download(&self, entry: &Entry) -> bool {
+        self.path(entry)
+            .symlink_metadata()
+            .is_ok_and(|file| file.is_file() && file.len() == entry.remote.size)
+    }
+
+    /// Deletes a download. Nothing else in RYM deletes a model, and this takes no path, so that a
+    /// file of the user cannot get here.
+    pub fn delete(&self, entry: &Entry) -> Result<()> {
+        ensure!(
+            self.is_download(entry),
+            "it is not the file that RYM downloaded"
+        );
+        fs::remove_file(self.path(entry)).context("cannot delete the file")
+    }
+
+    /// Removes what downloads left behind if RYM ended during them. Not while one runs.
+    pub fn clean_up(&self) {
+        for entry in self.catalog {
+            download::clean_up(&self.path(entry));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use rym::transcribe;
+
+    use super::*;
+
+    const SPEECH: Entry = Entry {
+        purpose: Purpose::Speech,
+        title: "Fake",
+        file: "fake.bin",
+        page: "example.com",
+        remote: Remote {
+            url: "http://127.0.0.1/fake.bin",
+            size: 4,
+            sha256: "",
+        },
+    };
+    const FAKES: &[Entry] = &[SPEECH];
+
+    /// An empty folder for models, inside one for the user's own files.
+    fn folder(name: &str) -> (PathBuf, Files) {
+        let own = std::env::temp_dir().join(format!("rym-files-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&own);
+        fs::create_dir_all(own.join("models")).unwrap();
+        (own.clone(), Files::new(own.join("models"), FAKES))
+    }
+
+    #[test]
+    fn deletes_only_what_it_downloaded() {
+        let (own, files) = folder("delete");
+        let path = files.path(&SPEECH);
+        let neighbour = own.join("models/mine.bin");
+        fs::write(&neighbour, "mine").unwrap();
+        fs::write(&path, "full").unwrap();
+        files.delete(&SPEECH).unwrap();
+        assert!(!path.exists());
+        assert!(files.delete(&SPEECH).is_err(), "it is gone");
+
+        // A file of the user under the same name.
+        fs::write(&path, "another model").unwrap();
+        assert!(files.delete(&SPEECH).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "another model");
+        fs::remove_file(&path).unwrap();
+
+        // A link to a file of the user, which has the size of the download.
+        let target = own.join("target.bin");
+        fs::write(&target, "mine").unwrap();
+        symlink(&target, &path).unwrap();
+        assert!(files.delete(&SPEECH).is_err());
+        assert!(path.is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(&neighbour).unwrap(), "mine");
+        assert!(files.entry(&neighbour).is_none());
+        fs::remove_dir_all(own).unwrap();
+    }
+
+    #[test]
+    fn the_catalog_matches_the_urls_and_has_the_default_model() {
+        let default = transcribe::default_model().unwrap();
+        let files = Files::new(default.parent().unwrap().into(), CATALOG);
+        let entry = files.entry(&default).unwrap();
+        assert!(entry.purpose == Purpose::Speech);
+        for entry in CATALOG {
+            let name = entry.file.rsplit('/').next().unwrap();
+            assert!(entry.remote.url.ends_with(&format!("/{name}")));
+            let page = format!("https://{}/resolve/", entry.page);
+            assert!(entry.remote.url.starts_with(&page));
+        }
+    }
+}

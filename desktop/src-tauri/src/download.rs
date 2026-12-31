@@ -1,15 +1,20 @@
 //! Downloads a file and keeps it only if its digest is right.
 
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use objc2_foundation::{
+    NSNumber, NSURL, NSURLResourceKey, NSURLVolumeAvailableCapacityForImportantUsageKey,
+    NSURLVolumeAvailableCapacityKey,
+};
 use sha2::{Digest, Sha256};
 
+#[derive(Clone, Copy)]
 pub struct Remote {
     pub url: &'static str,
     pub size: u64,
@@ -45,7 +50,7 @@ impl Download {
             .args(["--fail", "--location"])
             .args(["--connect-timeout", "20"])
             .args(["--speed-limit", "1000", "--speed-time", "30"])
-            .arg(remote.url)
+            .arg(address(remote.url))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -81,6 +86,15 @@ impl Download {
         const WRONG_FILE: &str = "the server sent a different file than expected";
         if let Some(folder) = partial.parent() {
             fs::create_dir_all(folder)?;
+            if let Some(free) = free_space(folder)
+                && free < self.remote.size
+            {
+                bail!(
+                    "it needs {} of disk space, and {} are free",
+                    size(self.remote.size),
+                    size(free)
+                );
+            }
         }
         let mut file = File::create(partial)?;
         let mut digest = Sha256::new();
@@ -94,7 +108,10 @@ impl Download {
             received += chunk.len() as u64;
             ensure!(received <= self.remote.size, WRONG_FILE);
             digest.update(chunk);
-            file.write_all(chunk)?;
+            file.write_all(chunk).map_err(|error| match error.kind() {
+                ErrorKind::StorageFull => anyhow!("the disk is full"),
+                _ => error.into(),
+            })?;
             progress(received);
         }
         self.curl.finished()?;
@@ -134,9 +151,45 @@ impl Drop for Download {
     }
 }
 
+/// The tests set `RYM_DOWNLOAD_URL` to a server on this Mac. What it sends has to pass the same checks.
+fn address(url: &str) -> String {
+    match std::env::var("RYM_DOWNLOAD_URL") {
+        Ok(server) => url.replacen("https://huggingface.co", &server, 1),
+        Err(_) => url.into(),
+    }
+}
+
 /// Removes what a download left behind if RYM ended during it.
 pub fn clean_up(path: &Path) {
     let _ = fs::remove_file(partial(path));
+}
+
+/// The space on the disk of `folder`, with what macOS frees by itself when it is needed. `None` if macOS
+/// does not say.
+fn free_space(folder: &Path) -> Option<u64> {
+    let url = NSURL::from_directory_path(folder)?;
+    let space = |key: &NSURLResourceKey| {
+        let mut value = None;
+        // SAFETY: the value of both keys is a number, which the cast checks.
+        unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
+        Some(value?.downcast::<NSNumber>().ok()?.unsignedLongLongValue())
+    };
+    // The second one is 0 on some disks.
+    let keys = unsafe {
+        [
+            NSURLVolumeAvailableCapacityKey,
+            NSURLVolumeAvailableCapacityForImportantUsageKey,
+        ]
+    };
+    keys.into_iter().filter_map(space).max()
+}
+
+/// As Finder shows it.
+pub fn size(bytes: u64) -> String {
+    match bytes {
+        1_000_000_000.. => format!("{:.2} GB", bytes as f64 / 1e9),
+        _ => format!("{} MB", bytes.div_ceil(1_000_000)),
+    }
 }
 
 fn partial(path: &Path) -> PathBuf {
@@ -233,6 +286,75 @@ mod tests {
         assert_eq!(download(serve("200 OK", 25, BODY, false)), Ok(true));
         assert_eq!(only_file(&path), BODY);
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// A disk of 8 MB. Dropping it ejects it.
+    struct Disk(PathBuf);
+
+    impl Disk {
+        fn new() -> Self {
+            let folder = std::env::temp_dir().join(format!("rym-disk-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&folder);
+            fs::create_dir_all(folder.join("mounted")).unwrap();
+            let run = |arguments: &[&str]| {
+                let hdiutil = Command::new("/usr/bin/hdiutil")
+                    .args(arguments)
+                    .current_dir(&folder)
+                    .output()
+                    .unwrap();
+                assert!(hdiutil.status.success(), "{hdiutil:?}");
+            };
+            run(&["create", "-size", "8m", "-fs", "HFS+", "small.dmg"]);
+            run(&["attach", "small.dmg", "-nobrowse", "-mountpoint", "mounted"]);
+            Self(folder)
+        }
+    }
+
+    impl Drop for Disk {
+        fn drop(&mut self) {
+            let _ = Command::new("/usr/bin/hdiutil")
+                .args(["detach", "-force"])
+                .arg(self.0.join("mounted"))
+                .output();
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_full_disk_keeps_the_old_file() {
+        let disk = Disk::new();
+        let folder = disk.0.join("mounted/models");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("model.bin");
+        fs::write(&path, "old").unwrap();
+        let body: &[u8] = vec![7; 6 << 20].leak();
+
+        // Too large from the start, so nothing is written.
+        let mut remote = serve("200 OK", body.len(), body, false);
+        remote.size = 3_349_516_256;
+        let (download, _) = Download::start(remote).unwrap();
+        let mut progress = 0;
+        let error = download.save(&path, |bytes| progress = bytes).unwrap_err();
+        let error = error.to_string();
+        assert!(
+            error.starts_with("it needs 3.35 GB of disk space, and "),
+            "{error}"
+        );
+        assert_eq!(progress, 0);
+        assert_eq!(only_file(&path), b"old");
+
+        // Something else takes the space during the download.
+        let mut remote = serve("200 OK", body.len(), body, false);
+        remote.size = body.len() as u64;
+        let (download, _) = Download::start(remote).unwrap();
+        let other = disk.0.join("mounted/other");
+        let error = download.save(&path, |_| {
+            if !other.exists() {
+                fs::write(&other, vec![1; 4 << 20]).unwrap();
+            }
+        });
+        assert_eq!(error.unwrap_err().to_string(), "the disk is full");
+        assert_eq!(only_file(&path), b"old");
     }
 
     #[test]

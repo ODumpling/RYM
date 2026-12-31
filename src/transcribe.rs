@@ -17,6 +17,18 @@ pub fn default_model() -> Result<PathBuf> {
     Ok(crate::data_dir()?.join("models").join(DEFAULT_MODEL))
 }
 
+/// Fails if the file cannot be a whisper.cpp model. Takes milliseconds, unlike `Transcriber::load`.
+pub fn check(model: &Path) -> Result<()> {
+    File::open(model)
+        .map_err(Into::into)
+        .and_then(model_file::check)
+        .with_context(|| failed(model))
+}
+
+fn failed(model: &Path) -> String {
+    format!("cannot load model {}", model.display())
+}
+
 pub struct Transcriber(WhisperState);
 
 impl Transcriber {
@@ -29,17 +41,13 @@ impl Transcriber {
                 path = model.display(),
             );
         }
-        let failed = || format!("cannot load model {}", model.display());
-        File::open(model)
-            .map_err(Into::into)
-            .and_then(model_file::check)
-            .with_context(failed)?;
+        check(model)?;
         whisper_rs::install_logging_hooks();
         let mut params = WhisperContextParameters::default();
         params.flash_attn(true);
         let state = WhisperContext::new_with_params(model, params)
             .and_then(|context| context.create_state())
-            .with_context(failed)?;
+            .with_context(|| failed(model))?;
         let mut transcriber = Self(state);
         transcriber.infer(&[])?;
         Ok(transcriber)

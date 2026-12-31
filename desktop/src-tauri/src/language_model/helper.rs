@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use super::protocol::{Message, Problem, Reply, Request, Role};
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long the helper may take to react to a cancellation before RYM ends it.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -58,6 +59,23 @@ impl Helper {
         path: &Path,
         cancelled: impl Fn() -> bool,
     ) -> Result<Self, Failure> {
+        let mut helper = Self::start(program)?;
+        match helper.ask(&Request::Load(path.to_owned()), LOAD_TIMEOUT, cancelled)? {
+            Reply::Loaded => Ok(helper),
+            _ => Err(Failure::Stopped),
+        }
+    }
+
+    /// Has `program` look for the usual mistakes in the file at `path`, without loading it.
+    pub fn check(program: &Path, path: &Path) -> Result<(), Failure> {
+        let request = Request::Check(path.to_owned());
+        match Self::start(program)?.ask(&request, CHECK_TIMEOUT, || false)? {
+            Reply::Checked => Ok(()),
+            _ => Err(Failure::Stopped),
+        }
+    }
+
+    fn start(program: &Path) -> Result<Self, Failure> {
         let mut process = Command::new(program)
             // Without the settings for ggml that a terminal may have.
             .env_clear()
@@ -79,15 +97,11 @@ impl Helper {
                 }
             }
         });
-        let mut helper = Self {
+        Ok(Self {
             process,
             input,
             replies,
-        };
-        match helper.ask(&Request::Load(path.to_owned()), LOAD_TIMEOUT, cancelled)? {
-            Reply::Loaded => Ok(helper),
-            _ => Err(Failure::Stopped),
-        }
+        })
     }
 
     /// Returns what the model answers to `messages`, all of it or an error.

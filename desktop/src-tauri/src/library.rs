@@ -1,0 +1,680 @@
+//! The library of models in Settings: what is on this Mac, what is in memory, and what RYM can download.
+//!
+//! A model has a [`Purpose`]. The code that runs the models of a purpose has them in memory and
+//! remembers which one the user chose. This module knows the files: a model is either in the
+//! catalog, so RYM downloads it and may delete it, or a file of the user, which RYM only refers to.
+//!
+//! To add a purpose, add it to [`Purpose`], answer the `match`es below, and give it an [`Entry`] in the
+//! catalog. In Settings it needs a heading in `ModelsSection.tsx`. A feature that needs a model shows
+//! `RequiredModel` from there.
+
+mod files;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+use anyhow::{Context, Result, ensure};
+use rym::mode::ModelChoice;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+use crate::dictation::Dictation;
+use crate::download::{self, Cancel, Download};
+use crate::modes::Modes;
+use crate::status::Status;
+use crate::store::Store;
+use crate::{language_model, model};
+use files::{CATALOG, Entry, Files};
+
+/// The name of the settings file, and of the event with all [`Group`]s for every window.
+const NAME: &str = "models";
+
+/// What a model is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Purpose {
+    /// Turns speech into text.
+    Speech,
+    /// Rewrites the text of a mode.
+    Formatting,
+}
+
+/// How a purpose uses its models now.
+pub struct InUse {
+    /// Who needs a model gets this one, whether or not it is in memory yet.
+    pub model: Option<PathBuf>,
+    pub memory: Memory,
+    pub failure: Option<Failure>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Memory {
+    Empty,
+    Loading(PathBuf),
+    Loaded(PathBuf),
+}
+
+/// Why the last attempt to load or use a model failed.
+#[derive(Clone)]
+pub struct Failure {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl Purpose {
+    const ALL: [Self; 2] = [Self::Speech, Self::Formatting];
+
+    fn in_use(self, app: &AppHandle) -> InUse {
+        match self {
+            Self::Speech => model::in_use(app),
+            Self::Formatting => language_model::in_use(app),
+        }
+    }
+
+    /// The path in the settings, which can differ from the model in use if that file is gone.
+    fn saved(self, app: &AppHandle) -> Option<PathBuf> {
+        match self {
+            Self::Speech => model::saved(app),
+            Self::Formatting => language_model::saved(app),
+        }
+    }
+
+    /// Loads the model and uses it from then on. Until that has worked, the previous one stays the
+    /// choice. A dictation that already needs the previous one gets it. Does not wait.
+    fn switch(self, app: &AppHandle, path: PathBuf) {
+        match self {
+            Self::Speech => model::change(app, path),
+            Self::Formatting => language_model::change(app, path),
+        }
+    }
+
+    fn load(self, app: &AppHandle) {
+        match self {
+            Self::Speech => model::load_now(app),
+            Self::Formatting => language_model::load_now(app),
+        }
+    }
+
+    /// Frees the memory, after the dictation that uses it. The next one loads the model again.
+    fn unload(self, app: &AppHandle) {
+        match self {
+            Self::Speech => model::unload(app),
+            Self::Formatting => language_model::unload(app),
+        }
+    }
+
+    /// Forgets the model and has `delete` take its file away, while nothing can start to use it. Waits.
+    fn remove(
+        self,
+        app: &AppHandle,
+        path: &Path,
+        delete: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            Self::Speech => model::remove(app, path, delete),
+            Self::Formatting => language_model::remove(app, path, delete),
+        }
+    }
+
+    /// Says why the file cannot be used, as far as its header shows.
+    fn check(self, path: &Path) -> Result<(), String> {
+        match self {
+            Self::Speech => model::check(path),
+            Self::Formatting => language_model::check(path),
+        }
+    }
+
+    /// The modes that stop working without a model of this purpose.
+    fn modes(self, app: &AppHandle) -> Vec<String> {
+        match self {
+            // The last one cannot be removed.
+            Self::Speech => Vec::new(),
+            Self::Formatting => {
+                let modes = app.state::<Modes>();
+                let modes = modes.current();
+                let local = modes.custom.iter();
+                let local = local.filter(|mode| mode.model == ModelChoice::Local);
+                local.map(|mode| mode.name.clone()).collect()
+            }
+        }
+    }
+
+    /// The name and the extension of the files for the Open dialog.
+    fn kind(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Speech => ("whisper.cpp model", "bin"),
+            Self::Formatting => ("GGUF model", "gguf"),
+        }
+    }
+}
+
+pub struct Library {
+    files: Files,
+    downloads: Mutex<Downloads>,
+    checked: Mutex<HashMap<PathBuf, Checked>>,
+    /// Taken for each change of [`Saved`].
+    saving: Mutex<()>,
+}
+
+/// By the path that the download goes to.
+#[derive(Default)]
+struct Downloads {
+    running: HashMap<PathBuf, Running>,
+    failures: HashMap<PathBuf, String>,
+    /// The app is exiting, so nothing may start.
+    quitting: bool,
+}
+
+struct Running {
+    received: u64,
+    cancel: Cancel,
+}
+
+/// The result of [`Purpose::check`] for the file as it was then.
+struct Checked {
+    stamp: Stamp,
+    problem: Option<String>,
+}
+
+type Stamp = (u64, SystemTime);
+
+/// The files of the user that worked once. RYM only refers to them.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    files: Vec<OwnFile>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct OwnFile {
+    purpose: Purpose,
+    path: PathBuf,
+}
+
+/// The models of one purpose.
+#[derive(Clone, Serialize)]
+pub struct Group {
+    purpose: Purpose,
+    models: Vec<ModelView>,
+    /// Loading, so nothing else can load.
+    busy: bool,
+    /// About a file that is not one of the models, because it does not work.
+    failure: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelView {
+    /// Identifies it within its purpose.
+    path: PathBuf,
+    title: String,
+    /// Where it is, or will be.
+    place: String,
+    /// In bytes, of the file or of the download.
+    size: Option<u64>,
+    source: Source,
+    installed: bool,
+    /// It is there, and nothing in it says that it cannot work.
+    usable: bool,
+    usage: Usage,
+    download: Option<Offer>,
+    /// The bytes so far of a download that runs.
+    received: Option<u64>,
+    removal: Option<Removal>,
+    /// Whether RYM knows if the file works.
+    checked: bool,
+    problem: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Source {
+    /// RYM downloads it.
+    Download,
+    /// The user's own file.
+    File,
+}
+
+/// Where a download comes from.
+#[derive(Clone, Copy, Serialize)]
+struct Offer {
+    page: &'static str,
+    size: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Usage {
+    Unused,
+    /// RYM loads it when it is needed.
+    Chosen,
+    Loading,
+    Loaded,
+}
+
+/// What Remove does.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Removal {
+    Delete,
+    Forget,
+}
+
+impl Library {
+    pub fn new(folder: PathBuf) -> Self {
+        let files = Files::new(folder, CATALOG);
+        files.clean_up();
+        Self {
+            files,
+            downloads: Mutex::default(),
+            checked: Mutex::default(),
+            saving: Mutex::default(),
+        }
+    }
+
+    fn downloads(&self) -> MutexGuard<'_, Downloads> {
+        self.downloads.lock().unwrap()
+    }
+
+    /// Ends the downloads before the app exits.
+    pub fn release(&self) {
+        let mut downloads = self.downloads();
+        downloads.quitting = true;
+        for running in downloads.running.values() {
+            running.cancel.cancel();
+        }
+    }
+
+    /// The problem with this file, or `None` if it has not been checked since it changed.
+    fn problem(&self, path: &Path) -> Option<Option<String>> {
+        let checked = self.checked.lock().unwrap();
+        let checked = checked.get(path)?;
+        (Some(checked.stamp) == stamp(path)).then(|| checked.problem.clone())
+    }
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let file = path.metadata().ok().filter(|file| file.is_file())?;
+    Some((file.len(), file.modified().ok()?))
+}
+
+/// The files of the user for this purpose. One that was chosen before RYM had a library is only in the
+/// settings of its purpose.
+fn own_files(app: &AppHandle, purpose: Purpose) -> Vec<PathBuf> {
+    let Saved { files } = app.state::<Store>().load(NAME);
+    let files = files.into_iter().filter(|file| file.purpose == purpose);
+    let mut paths: Vec<_> = files.map(|file| file.path).collect();
+    if let Some(saved) = purpose.saved(app)
+        && !paths.contains(&saved)
+    {
+        paths.push(saved);
+    }
+    let library = app.state::<Library>();
+    paths.retain(|path| library.files.entry(path).is_none());
+    paths
+}
+
+/// Keeps the model that was chosen until now in the list, and adds the new one. Call it before the new
+/// choice is saved.
+pub fn remember(app: &AppHandle, purpose: Purpose, new: &Path) -> Result<()> {
+    change_own_files(app, purpose, |files| {
+        if !files.iter().any(|file| file == new) {
+            files.push(new.into());
+        }
+    })
+}
+
+fn change_own_files(
+    app: &AppHandle,
+    purpose: Purpose,
+    change: impl FnOnce(&mut Vec<PathBuf>),
+) -> Result<()> {
+    let library = app.state::<Library>();
+    let store = app.state::<Store>();
+    let _saving = library.saving.lock().unwrap();
+    let mut paths = own_files(app, purpose);
+    change(&mut paths);
+    paths.retain(|path| library.files.entry(path).is_none());
+    let mut saved: Saved = store.load(NAME);
+    let before = saved.files.clone();
+    saved.files.retain(|file| file.purpose != purpose);
+    let new = paths.into_iter().map(|path| OwnFile { purpose, path });
+    saved.files.extend(new);
+    saved.files.sort_by_key(|file| file.purpose);
+    if saved.files != before {
+        store.save(NAME, &saved)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn models(app: AppHandle) -> Vec<Group> {
+    check_files(&app);
+    view(&app)
+}
+
+/// Asks for a file, and uses that model if it works.
+#[tauri::command]
+pub fn choose_model(window: WebviewWindow, purpose: Purpose) {
+    let app = window.app_handle().clone();
+    let (name, extension) = purpose.kind();
+    app.dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter(name, &[extension])
+        .pick_file(move |file| {
+            if let Some(path) = file.and_then(|file| file.into_path().ok()) {
+                purpose.switch(&app, path);
+            }
+        });
+}
+
+#[tauri::command]
+pub fn use_model(app: AppHandle, purpose: Purpose, path: PathBuf) {
+    if find(&app, purpose, &path).is_some() {
+        purpose.switch(&app, path);
+    }
+}
+
+#[tauri::command]
+pub fn load_model(app: AppHandle, purpose: Purpose) {
+    purpose.load(&app);
+}
+
+#[tauri::command]
+pub fn unload_model(app: AppHandle, purpose: Purpose) {
+    purpose.unload(&app);
+}
+
+/// Downloads a model of the catalog. Uses it only if its purpose has no other, or if it replaces the
+/// file of the one in use.
+#[tauri::command]
+pub fn download_model(app: AppHandle, path: PathBuf) {
+    thread::spawn(move || {
+        let library = app.state::<Library>();
+        let Some(entry) = library.files.entry(&path) else {
+            return;
+        };
+        let download = {
+            let mut downloads = library.downloads();
+            if downloads.quitting || downloads.running.contains_key(&path) {
+                return;
+            }
+            downloads.failures.remove(&path);
+            Download::start(entry.remote).map(|(download, cancel)| {
+                let received = 0;
+                let running = Running { received, cancel };
+                downloads.running.insert(path.clone(), running);
+                download
+            })
+        };
+        publish(&app);
+        let mut published = Instant::now();
+        let saved = download.and_then(|download| {
+            download.save(&path, |bytes| {
+                if let Some(running) = library.downloads().running.get_mut(&path) {
+                    running.received = bytes;
+                }
+                if published.elapsed() > Duration::from_millis(100) {
+                    published = Instant::now();
+                    publish(&app);
+                }
+            })
+        });
+        let mut downloads = library.downloads();
+        downloads.running.remove(&path);
+        if let Err(error) = &saved {
+            let message = format!("The download failed: {error:#}.");
+            downloads.failures.insert(path.clone(), message);
+        }
+        let quitting = downloads.quitting;
+        drop(downloads);
+        publish(&app);
+        if quitting || !matches!(saved, Ok(true)) {
+            return;
+        }
+        let in_use = entry.purpose.in_use(&app).model;
+        if in_use.is_none_or(|used| used == path || !used.exists()) {
+            entry.purpose.switch(&app, path);
+        }
+        check_files(&app);
+    });
+}
+
+#[tauri::command]
+pub fn cancel_download(app: AppHandle, path: PathBuf) {
+    if let Some(running) = app.state::<Library>().downloads().running.get(&path) {
+        running.cancel.cancel();
+    }
+}
+
+/// Removes a model, if the user confirms it. Fails if something needs it now.
+#[tauri::command]
+pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    let Some(model) = find(&app, purpose, &path) else {
+        return Ok(());
+    };
+    let Some(removal) = model.removal else {
+        return Ok(());
+    };
+    let used = model.usage != Usage::Unused;
+    ensure_removable(&app, purpose, used).map_err(|error| error.to_string())?;
+    let mut message = match removal {
+        Removal::Delete => format!(
+            "RYM deletes the file, which frees {}. You can download it again.",
+            download::size(model.size.unwrap_or_default())
+        ),
+        Removal::Forget => format!("RYM only forgets it. The file stays at {}.", model.place),
+    };
+    let modes = purpose.modes(&app);
+    if used && !modes.is_empty() {
+        let (noun, verb) = match modes.len() {
+            1 => ("The mode", "needs"),
+            _ => ("These modes", "need"),
+        };
+        message.push_str(&format!(
+            "\n\n{noun} {verb} it, and will paste nothing until you choose another model: {}.",
+            modes.join(", ")
+        ));
+    }
+    app.dialog()
+        .message(message)
+        .title(format!("Remove {}?", model.title))
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Remove".into(),
+            "Cancel".into(),
+        ))
+        .parent(&window)
+        .show(move |confirmed| {
+            if confirmed {
+                thread::spawn(move || {
+                    if let Err(error) = remove(&app, purpose, &path) {
+                        app.dialog()
+                            .message(format!("{error:#}"))
+                            .title("RYM could not remove the model")
+                            .kind(MessageDialogKind::Error)
+                            .show(|_| {});
+                    }
+                    publish(&app);
+                });
+            }
+        });
+    Ok(())
+}
+
+fn remove(app: &AppHandle, purpose: Purpose, path: &Path) -> Result<()> {
+    // Things can have changed while the question was open.
+    let model = find(app, purpose, path).context("It is already gone.")?;
+    ensure_removable(app, purpose, model.usage != Usage::Unused)?;
+    let library = app.state::<Library>();
+    match library.files.entry(path) {
+        Some(entry) => {
+            let delete = || library.files.delete(entry);
+            purpose.remove(app, path, delete)?;
+        }
+        None => {
+            purpose.remove(app, path, || Ok(()))?;
+            change_own_files(app, purpose, |files| files.retain(|file| file != path))?;
+        }
+    }
+    library.downloads().failures.remove(path);
+    Ok(())
+}
+
+/// A dictation that already started keeps its model, and dictation always has one for speech.
+fn ensure_removable(app: &AppHandle, purpose: Purpose, used: bool) -> Result<()> {
+    if !used {
+        return Ok(());
+    }
+    ensure!(purpose != Purpose::Speech, model::NEEDED);
+    ensure!(
+        !matches!(
+            app.state::<Dictation>().status(),
+            Status::Recording | Status::Processing
+        ),
+        "A dictation can need this model. Remove it when the dictation has ended."
+    );
+    Ok(())
+}
+
+fn find(app: &AppHandle, purpose: Purpose, path: &Path) -> Option<ModelView> {
+    let models = group(app, purpose).models;
+    models.into_iter().find(|model| model.path == path)
+}
+
+fn view(app: &AppHandle) -> Vec<Group> {
+    Purpose::ALL.map(|purpose| group(app, purpose)).into()
+}
+
+fn group(app: &AppHandle, purpose: Purpose) -> Group {
+    let library = app.state::<Library>();
+    let in_use = purpose.in_use(app);
+    let entries = library.files.entries(purpose);
+    let downloads = entries.map(|entry| (library.files.path(entry), Some(entry)));
+    let own = own_files(app, purpose).into_iter().map(|path| (path, None));
+    let models: Vec<_> = downloads
+        .chain(own)
+        .map(|(path, entry)| describe(&library, &in_use, path, entry))
+        .collect();
+    let failure = in_use.failure;
+    let failure = failure.filter(|failure| models.iter().all(|model| model.path != failure.path));
+    Group {
+        purpose,
+        models,
+        busy: matches!(in_use.memory, Memory::Loading(_)),
+        failure: failure.map(|failure| failure.message),
+    }
+}
+
+fn describe(
+    library: &Library,
+    in_use: &InUse,
+    path: PathBuf,
+    entry: Option<&'static Entry>,
+) -> ModelView {
+    let usage = match &in_use.memory {
+        Memory::Loading(loading) if *loading == path => Usage::Loading,
+        Memory::Loaded(loaded) if *loaded == path => Usage::Loaded,
+        _ if in_use.model.as_ref() == Some(&path) => Usage::Chosen,
+        _ => Usage::Unused,
+    };
+    let file = stamp(&path);
+    let installed = file.is_some();
+    let checked = library.problem(&path);
+    let downloads = library.downloads();
+    let received = downloads.running.get(&path).map(|running| running.received);
+    let failure = in_use.failure.as_ref();
+    let failure = failure.filter(|failure| failure.path == path);
+    let defect = checked.clone().flatten();
+    let usable = installed && defect.is_none();
+    let complete = |entry: &Entry| file.is_some_and(|(size, _)| size == entry.remote.size);
+    let wanted = entry.filter(|entry| !complete(entry) || defect.is_some());
+    let missing = || "RYM cannot find this file.".to_owned();
+    let problem = downloads.failures.get(&path).cloned();
+    let problem = problem
+        .or_else(|| failure.map(|failure| failure.message.clone()))
+        .or(defect)
+        .or_else(|| (entry.is_none() && !installed).then(missing));
+    let ours = entry.is_some_and(|entry| library.files.is_download(entry));
+    ModelView {
+        title: entry.map_or_else(|| name(&path), |entry| entry.title.into()),
+        place: display(&path),
+        size: file
+            .map(|(size, _)| size)
+            .or(entry.map(|entry| entry.remote.size)),
+        source: match entry {
+            Some(_) if ours || !installed => Source::Download,
+            _ => Source::File,
+        },
+        installed,
+        usable,
+        usage,
+        download: wanted.map(|entry| Offer {
+            page: entry.page,
+            size: entry.remote.size,
+        }),
+        received,
+        removal: match entry {
+            Some(_) => ours.then_some(Removal::Delete),
+            None => Some(Removal::Forget),
+        },
+        checked: checked.is_some(),
+        problem,
+        path,
+    }
+}
+
+/// Looks at every file that is new or has changed, in a worker.
+pub fn check_files(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let library = app.state::<Library>();
+        for Group {
+            purpose, models, ..
+        } in view(&app)
+        {
+            for model in models {
+                if model.checked {
+                    continue;
+                }
+                let Some(stamp) = stamp(&model.path) else {
+                    continue;
+                };
+                let problem = purpose.check(&model.path).err();
+                let checked = Checked { stamp, problem };
+                library.checked.lock().unwrap().insert(model.path, checked);
+            }
+        }
+        publish(&app);
+    });
+}
+
+/// Shows the state at the time the main thread gets to it, so the last change always wins.
+pub fn publish(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = handle.emit(NAME, view(&handle));
+    });
+}
+
+pub fn name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Shortens the home folder to `~`.
+fn display(path: &Path) -> String {
+    let home = std::env::home_dir();
+    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}

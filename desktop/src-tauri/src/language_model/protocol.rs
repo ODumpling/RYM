@@ -1,8 +1,8 @@
 //! What RYM and its helper `rym-language-model` say to each other: one JSON value per line, over
 //! the helper's standard input and output. Both programs compile this file.
 //!
-//! The helper takes one [`Request::Load`], then any number of [`Request::Generate`], one at a time.
-//! It answers each with one [`Reply`]. It ends when its input ends.
+//! The helper takes one [`Request::Load`], then any number of [`Request::Generate`], one at a time. Or
+//! it only takes a [`Request::Check`]. It answers each with one [`Reply`]. It ends when its input ends.
 
 use std::path::PathBuf;
 
@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
+    /// Finds the usual mistakes in a file, without loading it.
+    Check(PathBuf),
     Load(PathBuf),
     Generate {
         messages: Vec<Message>,
@@ -35,6 +37,8 @@ pub enum Role {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Reply {
+    /// Nothing says that the file does not work.
+    Checked,
     Loaded,
     Text(String),
     Problem(Problem),

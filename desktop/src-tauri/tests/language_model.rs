@@ -46,9 +46,16 @@ fn load(path: &Path) -> Result<Helper, Failure> {
     Helper::load(Path::new(PROGRAM), path, || false)
 }
 
+/// Why it does not load. The check without loading must say the same, but does not know every kind.
 fn problem(path: &Path) -> Problem {
+    let checked = Helper::check(Path::new(PROGRAM), path);
     match load(path).err() {
-        Some(Failure::Problem(problem)) => problem,
+        Some(Failure::Problem(problem)) => {
+            if !matches!(problem, Problem::Unsupported(_)) {
+                assert_eq!(checked, Err(Failure::Problem(problem.clone())));
+            }
+            problem
+        }
         other => panic!("{other:?}"),
     }
 }
