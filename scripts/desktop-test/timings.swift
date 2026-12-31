@@ -101,6 +101,7 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
                 try waitFor("the first take of the \(side.rym.host)", timeout: 2) {
                     side.rym.count("recording,") == 1
                 }
+                try checkKeyboard(page)
                 tap(shift)
                 try waitFor("another key to cancel it") { side.rym.count("discarded") == 1 }
             }
