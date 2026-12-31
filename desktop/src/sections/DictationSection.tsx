@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { useShortcuts } from "../shortcuts";
 import { type Status, useStatus } from "../status";
 
 export function DictationSection() {
@@ -50,8 +51,20 @@ function Detail({ status }: { status: Status }) {
     case "starting":
       return <p>Checking permissions and loading the speech model.</p>;
     default:
-      return <p>Hold Right Option, speak, then release.</p>;
+      return <HowTo />;
   }
+}
+
+function HowTo() {
+  const shortcuts = useShortcuts();
+  if (!shortcuts) return null;
+  const { hold, toggle } = shortcuts;
+  return (
+    <p>
+      Hold {hold}, speak, then release.
+      {toggle && ` Or press ${toggle}, speak, then press it again.`}
+    </p>
+  );
 }
 
 function Action({ status }: { status: Status }) {

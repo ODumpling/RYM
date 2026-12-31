@@ -6,6 +6,7 @@ mod model_file;
 pub mod paste;
 pub mod run_loop;
 pub mod session;
+pub mod shortcut;
 mod target;
 pub mod transcribe;
 

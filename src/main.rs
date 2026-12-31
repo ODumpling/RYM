@@ -13,6 +13,7 @@ use core_foundation::runloop::{
 use rym::audio::{self, Clip, Microphone, Source};
 use rym::engine::{Engine, Event};
 use rym::paste::{Delivery, Skipped};
+use rym::shortcut::Shortcuts;
 use rym::transcribe::{self, Transcriber};
 use rym::{paste, run_loop};
 
@@ -94,11 +95,12 @@ fn run(model: Option<PathBuf>, audio_file: Option<PathBuf>) -> Result<()> {
     let mut transcriber = load(model)?;
     let (engine, events) =
         Engine::new(source, move |clip| transcriber.transcribe(clip), paste::aim);
-    engine.watch_hotkey()?;
+    let shortcuts = Shortcuts::default();
+    engine.watch_hotkey(shortcuts)?;
     let engine = Arc::new(engine);
     let quitting = engine.clone();
     ctrlc::set_handler(move || quitting.shutdown())?;
-    eprintln!("ready: hold Right Option to dictate");
+    eprintln!("ready: hold {} to dictate", shortcuts.hold());
     let reporter = thread::spawn(move || {
         let reported = catch_unwind(AssertUnwindSafe(|| events.iter().for_each(report)));
         if reported.is_err() {
