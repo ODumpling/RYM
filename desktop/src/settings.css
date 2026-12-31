@@ -209,6 +209,11 @@ form .note {
   width: 100%;
 }
 
+.editor select {
+  display: block;
+  margin-top: 4px;
+}
+
 select {
   max-width: 160px;
   height: 24px;

@@ -85,7 +85,7 @@ RYM was tested with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-q
 curl -L --fail -O https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf
 ```
 
-- RYM loads the model when you choose it, or choose Load, and tests it first. It says so if the file is damaged, is not a chat model, or needs more memory than this Mac has for models.
+- RYM loads the model when you choose it, choose Load, or dictate in a mode that uses it. The first dictation takes some seconds longer then. RYM says so if the file is damaged, is not a chat model, or needs more memory than this Mac has for models.
 - The model stays in memory until you choose Unload or quit RYM. While it waits, it does not slow down speech recognition.
 - It runs in a process of its own, `rym-language-model`, which macOS denies the network, the microphone and changes to your files.
 
@@ -111,10 +111,10 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 
 A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words without a language model. In Settings you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
-**RYM cannot apply your modes yet.** It keeps them and you can choose one, but every mode still pastes the plain transcript, and the overlay says so. [What will happen with a language model](docs/formatting.md) is already in place.
+Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead. [What happens in each case](docs/formatting.md).
 
 - RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or in Settings. RYM remembers it.
-- A mode can have [extra text to work with](docs/formatting.md#extra-text): the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them until it can apply modes, and then only on this Mac.
+- A mode can have [extra text to work with](docs/formatting.md#extra-text): the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.
 - A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives.
 - If you delete the default mode, RYM goes back to Plain.
 - They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain only and keeps a copy as `modes.json.unreadable`.
@@ -202,7 +202,7 @@ npm run build         # checks the types and builds the frontend
 
 `desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of a language model in your own modes, where `{context}` stands for the extra text that the mode read.
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read.
 
 ## Tests
 
@@ -241,7 +241,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `context` | What each mode reads of the selected text and the clipboard, counted, also with nothing selected, a password, a file or a long text |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart, and change what is pasted. What RYM heard can still be copied |
-| `language-model` | Loading and unloading the language model in Settings, and its process ends with RYM. Needs the model as above |
+| `language-model` | Loading and unloading the language model in Settings, a selected paragraph that it makes shorter, and a dictation while the model is missing, killed or cancelled. Its process ends with RYM. Skipped without the model as above |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |
 

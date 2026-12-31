@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::protocol::{Message, Problem, Reply, Request};
+use super::protocol::{Message, Problem, Reply, Request, Role};
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -31,6 +31,24 @@ pub enum Failure {
     TimedOut,
     /// The process ended or did not answer. It is of no further use.
     Stopped,
+}
+
+/// The most tokens for an edit of this many bytes. A token has at least one, and most have about four,
+/// but not in a list of numbers. Only for a model that repeats itself and never stops.
+pub fn budget(bytes: usize) -> u32 {
+    256 + bytes as u32
+}
+
+/// One conversation: the system prompt, earlier turns of the user with their answers, and the last turn.
+pub fn messages(task: &str, examples: Vec<(String, String)>, request: String) -> Vec<Message> {
+    let message = |role, content| Message { role, content };
+    let mut messages = vec![message(Role::System, task.into())];
+    for (user, answer) in examples {
+        messages.push(message(Role::User, user));
+        messages.push(message(Role::Assistant, answer));
+    }
+    messages.push(message(Role::User, request));
+    messages
 }
 
 impl Helper {

@@ -3,7 +3,6 @@
 //! The model is in the helper process `rym-language-model`, see `src/bin`.
 
 mod helper;
-mod prompt;
 mod protocol;
 
 use std::path::{Path, PathBuf};
@@ -12,11 +11,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow, ensure};
+use rym::context::Place;
+use rym::format::{Provider, Request};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::formatting::Prompt;
 use crate::model::{display, name};
 use crate::store::Store;
 use helper::{Failure, Helper};
@@ -27,6 +29,10 @@ const LANGUAGE_MODEL_EVENT: &str = "language_model";
 
 /// The name of the settings file.
 const SETTINGS: &str = "language-model";
+
+/// Enough to load a model and rewrite a whole page on a Mac half as fast as an M3 Pro. The user can
+/// cancel earlier.
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct LanguageModel {
@@ -40,6 +46,8 @@ struct Current {
     activity: Activity,
     /// Why the last attempt to load or use a model failed, for Settings.
     failure: Option<String>,
+    /// The app is exiting, so nothing may start.
+    quitting: bool,
 }
 
 #[derive(Default)]
@@ -54,8 +62,6 @@ enum Activity {
         /// Asks that thread to give up and to unload the model.
         unload: Arc<AtomicBool>,
     },
-    /// The app is exiting, so nothing may start.
-    Quitting,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -91,6 +97,7 @@ impl LanguageModel {
         self.state.lock().unwrap()
     }
 
+    /// Waits until no thread has the helper.
     fn settle(&self) -> MutexGuard<'_, Current> {
         self.settled
             .wait_while(self.current(), |current| {
@@ -106,14 +113,15 @@ impl LanguageModel {
         match &current.activity {
             Activity::Busy { unload, .. } => unload.store(true, Ordering::Relaxed),
             Activity::Loaded(..) => current.activity = Activity::Unloaded,
-            Activity::Unloaded | Activity::Quitting => {}
+            Activity::Unloaded => {}
         }
     }
 
     /// Ends the helper before the app exits.
     pub fn release(&self) {
+        self.current().quitting = true;
         self.unload();
-        self.settle().activity = Activity::Quitting;
+        drop(self.settle());
     }
 }
 
@@ -139,9 +147,7 @@ pub fn choose_language_model(window: WebviewWindow) {
 
 #[tauri::command]
 pub fn load_language_model(app: AppHandle) {
-    if let Some(path) = chosen(&app) {
-        thread::spawn(move || with_helper(&app, &path, |_, _| Ok(())));
-    }
+    thread::spawn(move || with_helper(&app, None, &|| false, |_| Ok(())));
 }
 
 #[tauri::command]
@@ -150,27 +156,29 @@ pub fn unload_language_model(app: AppHandle) {
     publish(&app);
 }
 
-/// Has the chosen model edit `transcript`, and loads the model first if necessary. See
-/// [`prompt::messages`] for the first arguments. Returns the whole text, or an error that is fit for
-/// the user. It waits, so do not call it on the main thread.
-#[expect(dead_code, reason = "the formatting step of #13 will call it")]
-pub fn edit(
-    app: &AppHandle,
-    instructions: &str,
-    examples: &[(String, String)],
-    transcript: &str,
-    timeout: Duration,
-    cancelled: impl Fn() -> bool,
-) -> Result<String> {
-    let path = chosen(app).context("Choose a language model in Settings.")?;
-    let messages = prompt::messages(instructions, examples, transcript);
-    // Far more than an edited text needs. A model that repeats itself never stops.
-    let max_tokens = 256 + transcript.len() as u32 / 2;
-    with_helper(app, &path, |helper, unload| {
-        let cancelled = || cancelled() || unload();
-        helper.generate(messages, max_tokens, timeout, cancelled)
+/// Applies a mode with the chosen model, which it loads first if necessary.
+pub fn provider(app: &AppHandle) -> Provider {
+    let app = app.clone();
+    Provider {
+        timeout: TIMEOUT,
+        ..Provider::new(Place::Local, move |request| format(&app, request))
+    }
+}
+
+fn format(app: &AppHandle, request: &Request) -> Result<String> {
+    let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
+    let texts = request.transcript.len() + request.context.quoted().len();
+    let cancelled = || request.is_cancelled();
+    with_helper(app, None, &cancelled, |attempt| {
+        let messages = helper::messages(prompt.task, prompt.examples, prompt.request);
+        let Attempt { helper, give_up } = attempt;
+        helper.generate(
+            messages,
+            helper::budget(texts),
+            request.time_left(),
+            give_up,
+        )
     })
-    .map_err(|failure| anyhow::Error::msg(explain(&failure, &path)))
 }
 
 /// Loads the model at `path` and uses it from then on. The previous model stays the choice until
@@ -178,34 +186,47 @@ pub fn edit(
 fn change(app: &AppHandle, path: &Path) {
     let model = app.state::<LanguageModel>();
     model.unload();
-    if with_helper(app, path, |_, _| Ok(())).is_err() {
-        return;
-    }
-    let path = Some(path.to_owned());
-    if let Err(error) = app.state::<Store>().save(SETTINGS, &Saved { path }) {
-        model.unload();
+    let saved = with_helper(app, Some(path), &|| false, |_| {
+        // Before anyone else has a turn, who would load the previous model again.
+        let path = Some(path.to_owned());
+        let saved = app.state::<Store>().save(SETTINGS, &Saved { path });
+        if saved.is_err() {
+            model.unload();
+        }
+        Ok(saved)
+    });
+    if let Ok(Err(error)) = saved {
         model.current().failure = Some(format!("RYM cannot remember this model: {error:#}."));
     }
     publish(app);
 }
 
-/// Gives `work` the model at `path`, and loads it first if necessary. The second argument of `work`
-/// tells whether to give up.
+/// The turn of one thread with the loaded model.
+struct Attempt<'a> {
+    helper: &'a mut Helper,
+    give_up: &'a dyn Fn() -> bool,
+}
+
+/// Gives `work` the model at `path`, or else the chosen one, and loads it first if necessary. It waits
+/// for whoever has the model now, so do not call it on the main thread. `cancelled` tells that nobody
+/// waits for the result any more, which also ends the loading. The error is fit for the user.
 fn with_helper<T>(
     app: &AppHandle,
-    path: &Path,
-    work: impl FnOnce(&mut Helper, &dyn Fn() -> bool) -> Result<T, Failure>,
-) -> Result<T, Failure> {
+    path: Option<&Path>,
+    cancelled: &dyn Fn() -> bool,
+    work: impl FnOnce(Attempt) -> Result<T, Failure>,
+) -> Result<T> {
     let model = app.state::<LanguageModel>();
     let unload = Arc::new(AtomicBool::new(false));
-    let give_up = || unload.load(Ordering::Relaxed);
-    let loaded = {
+    let unloading = || unload.load(Ordering::Relaxed);
+    let give_up = || unloading() || cancelled();
+    let (path, loaded) = {
         let mut current = model.settle();
+        ensure!(!cancelled() && !current.quitting, STOPPED);
+        // The choice can have changed during the wait.
+        let path = path.map(Path::to_owned).or_else(|| chosen(app));
+        let path = path.context("Choose a language model in Settings.")?;
         let loaded = match std::mem::take(&mut current.activity) {
-            Activity::Quitting => {
-                current.activity = Activity::Quitting;
-                return Err(Failure::Problem(Problem::Cancelled));
-            }
             // macOS can end the helper to get its memory back.
             Activity::Loaded(helper, loaded) if loaded == path => helper.if_running(),
             _ => None,
@@ -215,41 +236,47 @@ fn with_helper<T>(
             loading: loaded.is_none(),
             unload: unload.clone(),
         };
-        loaded
+        (path, loaded)
     };
     publish(app);
-    let (helper, result) = match loaded.map_or_else(|| load(path, give_up), Ok) {
+    let (helper, result) = match loaded.map_or_else(|| load(&path, give_up), Ok) {
         Ok(mut helper) => {
             if let Activity::Busy { loading, .. } = &mut model.current().activity {
                 *loading = false;
             }
             publish(app);
-            let result = work(&mut helper, &give_up);
+            let result = work(Attempt {
+                helper: &mut helper,
+                give_up: &give_up,
+            });
             (Some(helper), result)
         }
         Err(failure) => (None, Err(failure)),
     };
 
     let out_of_memory = matches!(result, Err(Failure::Problem(Problem::OutOfMemory)));
-    let helper = helper.filter(|_| !give_up() && !out_of_memory);
     let mut current = model.current();
+    // With the lock, so that no request to unload it gets lost.
+    let helper = helper.filter(|_| !unloading() && !out_of_memory);
     current.activity = match helper.and_then(Helper::if_running) {
-        Some(helper) => Activity::Loaded(helper, path.to_owned()),
+        Some(helper) => Activity::Loaded(helper, path.clone()),
         None => Activity::Unloaded,
     };
     if let (Err(failure), Activity::Unloaded, false) = (&result, &current.activity, give_up()) {
-        current.failure = Some(explain(failure, path));
+        current.failure = Some(explain(failure, &path));
     }
     drop(current);
     model.settled.notify_all();
     publish(app);
-    result
+    result.map_err(|failure| anyhow!(explain(&failure, &path)))
 }
 
 fn load(path: &Path, give_up: impl Fn() -> bool) -> Result<Helper, Failure> {
     let app = std::env::current_exe().map_err(|_| Failure::Stopped)?;
     Helper::load(&app.with_file_name("rym-language-model"), path, give_up)
 }
+
+const STOPPED: &str = "The language model was stopped.";
 
 /// What to tell the user.
 fn explain(failure: &Failure, path: &Path) -> String {
@@ -260,7 +287,7 @@ fn explain(failure: &Failure, path: &Path) -> String {
         Failure::Problem(problem) => problem,
     };
     let reason = match problem {
-        Problem::Cancelled => return "The language model was stopped.".into(),
+        Problem::Cancelled => return STOPPED.into(),
         Problem::TooLong => return "The text is too long for the language model.".into(),
         Problem::Endless => return "The language model did not come to an end.".into(),
         Problem::Failed => return "The language model failed.".into(),
@@ -298,7 +325,7 @@ fn view(app: &AppHandle) -> View {
             size: path.metadata().ok().map(|file| file.len()),
         }),
         state: match current.activity {
-            Activity::Unloaded | Activity::Quitting => StateView::Unloaded,
+            Activity::Unloaded => StateView::Unloaded,
             Activity::Busy { loading: true, .. } => StateView::Loading,
             Activity::Busy { .. } | Activity::Loaded(..) => StateView::Loaded,
         },

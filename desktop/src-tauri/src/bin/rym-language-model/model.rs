@@ -16,13 +16,14 @@ use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::sampling::LlamaSampler;
 use llama_cpp_2::token::LlamaToken;
+use llama_cpp_2::token_type::LlamaTokenAttr;
 use llama_cpp_2::{LlamaBackendDeviceType, list_llama_ggml_backend_devices};
 
 use crate::protocol::{Message, Problem, Role};
 use crate::template::{Part, Template};
 
 /// Tokens for the prompt and the answer together. More would take more memory from the start.
-const CONTEXT: u32 = 4096;
+const CONTEXT: u32 = 8192;
 
 /// Tokens at a time. A cancellation waits for one batch.
 const BATCH: usize = 512;
@@ -103,7 +104,23 @@ impl Model {
                     vocab.tokenize_into(text.as_bytes(), &mut prompt, false, true)
                 }
                 Part::Content(text) => {
-                    vocab.tokenize_into(text.as_bytes(), &mut prompt, false, false)
+                    let mut tokens = Vec::new();
+                    vocab.tokenize_into(text.as_bytes(), &mut tokens, false, false);
+                    for token in tokens {
+                        // The tokenizer still finds some that structure a chat, such as `<|channel>`.
+                        // In two parts, it is the same text without that meaning.
+                        if vocab.attr(token).contains(LlamaTokenAttr::UserDefined) {
+                            let text = vocab.token_to_piece(token, true, None);
+                            let text = String::from_utf8_lossy(&text);
+                            let second =
+                                text.char_indices().nth(1).map_or(text.len(), |(at, _)| at);
+                            for part in [&text[..second], &text[second..]] {
+                                vocab.tokenize_into(part.as_bytes(), &mut prompt, false, false);
+                            }
+                        } else {
+                            prompt.push(token);
+                        }
+                    }
                 }
             }
         }
@@ -139,7 +156,11 @@ impl Model {
             answer.extend(vocab.token_to_piece(token, false, None));
             self.read(&[token], &mut position)?;
         }
-        Err(Problem::Endless)
+        Err(if room < max_tokens as usize {
+            Problem::TooLong
+        } else {
+            Problem::Endless
+        })
     }
 
     fn read(&mut self, tokens: &[LlamaToken], position: &mut i32) -> Result<(), Problem> {

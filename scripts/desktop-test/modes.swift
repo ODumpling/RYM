@@ -66,6 +66,8 @@ func testModes(_ wav: URL, _ expected: String) throws {
     }
     try AXUIElementPerformAction(source("Clipboard"), "AXScrollToVisible" as CFString)
     try picture("modes-context", rym, .normal)
+    try check("a new mode has no language model without one", app.inSettings(kAXPopUpButtonRole, "Language model")
+        .map { string($0, kAXValueAttribute) } == "None")
     try app.click("Save")
     try waitFor("the switch to be saved") {
         let file = try? Data(contentsOf: rym.folder.appending(path: "settings/modes.json"))

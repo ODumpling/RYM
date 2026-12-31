@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLive } from "../live";
 
 /** Mirrors `View` in src-tauri/src/language_model.rs. */
-type LanguageModel = {
+export type LanguageModel = {
   model: { name: string; path: string; size: number | null } | null;
   state: "unloaded" | "loading" | "loaded";
   failure: string | null;

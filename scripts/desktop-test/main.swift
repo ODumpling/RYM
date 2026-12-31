@@ -21,7 +21,7 @@ let tests: KeyValuePairs = [
     "context": { try testContext(wav, expected) },
     "history": { try testHistory(wav, expected) },
     "vocabulary": { try testVocabulary(wav, expected) },
-    "language-model": { try testLanguageModel(wav) },
+    "language-model": { try testLanguageModel() },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
     "timings": { try measure(wav, expected, rounds: rounds) },

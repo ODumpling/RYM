@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useLive } from "../live";
+import type { LanguageModel } from "./LanguageModelSection";
 
 /** These mirror src/mode.rs. */
 type Example = { spoken: string; written: string };
@@ -35,6 +36,7 @@ const blank: Draft = {
 
 export function ModesSection() {
   const modes = useLive<Modes>("modes");
+  const chosen = useLive<LanguageModel>("language_model")?.model;
   const [draft, setDraft] = useState<Draft>();
   const create = useRef<HTMLButtonElement>(null);
 
@@ -51,13 +53,20 @@ export function ModesSection() {
   }, [draft, count]);
 
   if (!modes) return null;
-  const form = draft && <Editor key={draft.id} draft={draft} close={() => setDraft(undefined)} />;
+  const form = draft && (
+    <Editor
+      key={draft.id}
+      draft={draft}
+      hasLocalModel={!!chosen}
+      close={() => setDraft(undefined)}
+    />
+  );
   return (
     <section aria-labelledby="modes">
       <h2 id="modes">Modes</h2>
       <p>
-        For now, every mode pastes the plain transcript. RYM keeps your instructions and examples,
-        but cannot apply them yet.
+        A mode has a language model rewrite your words before RYM pastes them, such as into an email
+        or a list.
       </p>
       <div className="group">
         <div className="row">
@@ -74,7 +83,7 @@ export function ModesSection() {
                 id={mode.id}
                 name={mode.name}
                 selected={modes.selected}
-                context={mode.context}
+                mode={mode}
               >
                 {mode.prompt.trim() || "No instructions"}
               </Choice>
@@ -92,7 +101,11 @@ export function ModesSection() {
           form
         ) : (
           <div className="row">
-            <button ref={create} aria-disabled={!!draft} onClick={() => !draft && setDraft(blank)}>
+            <button
+              ref={create}
+              aria-disabled={!!draft}
+              onClick={() => !draft && setDraft({ ...blank, model: chosen ? "local" : "off" })}
+            >
               New Mode
             </button>
           </div>
@@ -110,20 +123,22 @@ function Choice(props: {
   id: string;
   name: string;
   selected: string;
-  context?: Context;
+  mode?: Mode;
   children: string;
 }) {
-  const { id, name, selected, context, children } = props;
+  const { id, name, selected, mode, children } = props;
   const sources = [
-    context && context.selected_text !== "off" && "selected text",
-    context && context.clipboard !== "off" && "clipboard",
+    mode && mode.context.selected_text !== "off" && "selected text",
+    mode && mode.context.clipboard !== "off" && "clipboard",
   ].filter(Boolean);
+  let details = sources.length > 0 && `May read: ${sources.join(", ")}`;
+  if (mode?.model === "off") details = "No language model, so it pastes the plain transcript";
   return (
     <label className="choice">
       <input
         type="radio"
         name="mode"
-        aria-describedby={`about-${id} reads-${id}`}
+        aria-describedby={`about-${id} details-${id}`}
         checked={id === selected}
         onChange={() => invoke("select_mode", { id })}
       />
@@ -132,9 +147,9 @@ function Choice(props: {
         <span id={`about-${id}`} aria-hidden="true">
           {children}
         </span>
-        {sources.length > 0 && (
-          <small id={`reads-${id}`} aria-hidden="true">
-            May read: {sources.join(", ")}
+        {details && (
+          <small id={`details-${id}`} aria-hidden="true">
+            {details}
           </small>
         )}
       </span>
@@ -142,17 +157,19 @@ function Choice(props: {
   );
 }
 
-function Editor({ draft, close }: { draft: Draft; close: () => void }) {
+function Editor(props: { draft: Draft; hasLocalModel: boolean; close: () => void }) {
+  const { draft, hasLocalModel, close } = props;
   const [name, setName] = useState(draft.name);
   const [prompt, setPrompt] = useState(draft.prompt);
   const [examples, setExamples] = useState(draft.examples);
   const [context, setContext] = useState(draft.context);
+  const [model, setModel] = useState(draft.model);
   const [problem, setProblem] = useState<string>();
   const add = useRef<HTMLButtonElement>(null);
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    invoke("save_mode", { draft: { ...draft, name, prompt, examples, context } }).then(
+    invoke("save_mode", { draft: { ...draft, name, prompt, examples, context, model } }).then(
       close,
       setProblem,
     );
@@ -170,6 +187,26 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
         Name
         <input type="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
       </label>
+      <label>
+        Language model
+        <select
+          aria-describedby="about-model"
+          value={model}
+          onChange={(e) => setModel(e.target.value as ModelChoice)}
+        >
+          <option value="off">None</option>
+          <option value="local">On this Mac</option>
+        </select>
+      </label>
+      <div id="about-model">
+        {model === "off" && <p>This mode pastes the plain transcript.</p>}
+        {model === "local" && (
+          <p>
+            Your words stay on this Mac.
+            {!hasLocalModel && " Choose a file under “Language model” before you use this mode."}
+          </p>
+        )}
+      </div>
       <label>
         Instructions
         <textarea
@@ -235,9 +272,10 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
           The text that you copied last.
         </Source>
         <p id="about-context">
-          For now RYM reads neither, because it cannot apply modes yet. Later it will read them only
-          when you dictate in this mode, process them on this Mac and not save them. RYM never reads
-          password fields.
+          {model === "off"
+            ? "RYM reads neither while this mode has no language model."
+            : "RYM reads them only when you dictate in this mode, processes them on this Mac and " +
+              "does not save them. It never reads password fields."}
         </p>
       </fieldset>
       <p role="status">{problem}</p>
