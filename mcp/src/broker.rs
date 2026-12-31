@@ -11,7 +11,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::protocol::{
-    Answer, Kind, Listed, MAX_ANSWER, MAX_REQUEST, Quote, Request, Shared, line,
+    ANSWER_LIMIT, Answer, Kind, Listed, MAX_ANSWER, MAX_REQUEST, PROGRAM_LIMIT, Quote, Request,
+    Shared, line,
 };
 use crate::socket::{self, Identity};
 
@@ -22,10 +23,10 @@ const MAX_CLIENTS: usize = 8;
 const MAX_REQUESTS: usize = 40;
 /// For a client to say what it wants.
 const REQUEST_LIMIT: Duration = Duration::from_secs(1);
-/// For a client to take the answer and pass it on.
-const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 /// How long a client can hold up a revocation.
 const REVOKE_LIMIT: Duration = Duration::from_millis(500);
+const _: () =
+    assert!(PROGRAM_LIMIT.as_millis() + REVOKE_LIMIT.as_millis() < ANSWER_LIMIT.as_millis());
 
 /// What the user saw and approved.
 #[derive(Clone)]

@@ -7,20 +7,18 @@ use std::env;
 use std::io::{self, BufRead, ErrorKind, Read, stdin};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::output::Output;
-use crate::protocol::{Answer, MAX_ANSWER, Request, line};
+use crate::protocol::{Answer, MAX_ANSWER, PROGRAM_LIMIT, Request, line};
 use crate::socket;
 
 const VERSION: &str = "2026-07-28";
 const HANDSHAKE_VERSION: &str = "2025-11-25";
 const MAX_MESSAGE: usize = 64 * 1024;
-/// The app answers from memory.
-const APP_LIMIT: Duration = Duration::from_secs(3);
 
 const PARSE_ERROR: i32 = -32700;
 const INVALID_REQUEST: i32 = -32600;
@@ -186,7 +184,7 @@ impl Server {
             // Before asking, so that no share waits in here for a client that does not read.
             self.out.wait();
             let asked = request.as_ref().map_err(|error| *error).and_then(ask);
-            let (answer, connection) = match asked {
+            let (answer, rym) = match asked {
                 Ok(asked) => asked,
                 Err(error) => return self.refuse(id, error),
             };
@@ -199,10 +197,10 @@ impl Server {
                 Answer::Share(share) => quoted(&share),
             };
             let answer = line(&self.response(id, content(&quoted, false)));
-            // RYM closes its side when a share ends. From here until the connection is dropped, it
-            // waits for this answer before it tells the user that the share has ended.
-            if !socket::is_open(&connection) {
-                return self.refuse(id, NOT_SHARED);
+            // From here until `rym` is dropped, RYM waits for this answer before it tells the user
+            // that the share has ended.
+            if let Err(error) = rym.still_waits() {
+                return self.refuse(id, error);
             }
             if self.out.write_now(&answer)? {
                 return Ok(());
@@ -314,13 +312,32 @@ fn tool_request(params: &Value) -> Result<Result<Request, &'static str>, Failure
     Ok(request.ok_or(ARGUMENTS))
 }
 
-/// Returns the open connection too, because closing it tells RYM that the answer was passed on.
-fn ask(request: &Request) -> Result<(Answer, UnixStream), &'static str> {
+/// RYM, which waits until this is dropped, or until its own time is up.
+struct Rym {
+    connection: UnixStream,
+    until: Instant,
+}
+
+impl Rym {
+    /// Else the answer must not start.
+    fn still_waits(&self) -> Result<(), &'static str> {
+        // RYM closes its side when a share ends.
+        if !socket::is_open(&self.connection) {
+            Err(NOT_SHARED)
+        } else if Instant::now() >= self.until {
+            Err(NO_ANSWER)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn ask(request: &Request) -> Result<(Answer, Rym), &'static str> {
     // RYM would hang up on such a long one.
     if matches!(request, Request::Read(id) if id.len() > 64) {
         return Err(NOT_SHARED);
     }
-    let until = Instant::now() + APP_LIMIT;
+    let until = Instant::now() + PROGRAM_LIMIT;
     let path = socket::path(&data_dir().ok_or(OFF)?);
     let connection = socket::connect(&path).map_err(|error| match error.kind() {
         ErrorKind::WouldBlock => NO_ANSWER,
@@ -333,7 +350,7 @@ fn ask(request: &Request) -> Result<(Answer, UnixStream), &'static str> {
         .and_then(|()| socket::receive(&connection, MAX_ANSWER, until))
         .map_err(|_| NO_ANSWER)?;
     let answer = serde_json::from_slice(&answer).map_err(|_| NO_ANSWER)?;
-    Ok((answer, connection))
+    Ok((answer, Rym { connection, until }))
 }
 
 /// The same as `rym::data_dir`, which needs macOS.
@@ -342,4 +359,25 @@ fn data_dir() -> Option<PathBuf> {
         return Some(dir.into());
     }
     Some(env::home_dir()?.join("Library/Application Support/rym"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn an_answer_starts_only_while_rym_waits_for_it() {
+        let (connection, other) = UnixStream::pair().unwrap();
+        let until = Instant::now() + Duration::from_secs(60);
+        let mut rym = Rym { connection, until };
+        assert_eq!(rym.still_waits(), Ok(()));
+        // RYM may have given up on it, or be about to.
+        rym.until = Instant::now();
+        assert_eq!(rym.still_waits(), Err(NO_ANSWER));
+        rym.until = until;
+        drop(other);
+        assert_eq!(rym.still_waits(), Err(NOT_SHARED));
+    }
 }
