@@ -63,6 +63,21 @@ RYM finds the speakers of a [saved meeting](meetings.md) when its transcript is 
 
 `speakers::labels` gives a transcript with its people and labels, and `speakers::edit` corrects it. In the app, `desktop/src/speakers.ts` has both, and `SpeakerEditor.tsx` the parts to show them.
 
+### How many labels are right
+
+Whole meetings as the app saves them, with the segments of Whisper Base. A segment has one speaker if nobody else talks for more than half as long in it.
+
+| | One speaker: right | Wrong | No label | Several speakers: marked as a guess |
+| --- | --- | --- | --- | --- |
+| IS1009b of AMI, far microphone, 34 min | 421 of 427 | 4 | 2 | 52 of 53 |
+| A call, synthetic | 15 of 15 | 0 | 0 | 0 of 1 |
+| Interruptions, synthetic | 13 of 13 | 0 | 0 | 5 of 5 |
+| Five voices, synthetic | 17 of 21 | 4 | 0 | – |
+
+- In IS1009b, all four people were found, and all 361 sure labels of one speaker were right. Where nobody talks, Whisper made 50 segments: 47 got no speaker, and 3 a guess.
+- In the call, all 10 segments that were only an echo were marked as one.
+- Of the five synthetic voices, two became one person. One of the four wrong labels counts as sure.
+
 ## Limits
 
 - **Eight speakers.** The network has no place for a ninth, who gets the label of another one. It can also be less with many people: ten synthetic voices with a sentence each became five, and eight people from parts of the two meetings, one after the other, became five as well. NVIDIA's own programs found six and seven of them.
