@@ -18,13 +18,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::archive::SegmentId;
 use evidence::Evidence;
 use notes::{Kind, Note};
 pub use prompt::{Prompt, TEMPLATE};
-
-/// A segment of the transcript. It must never mean another one later.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct SegmentId(pub u64);
 
 /// What was said without a break, on the clock of the meeting.
 #[derive(Clone, PartialEq, Eq)]
