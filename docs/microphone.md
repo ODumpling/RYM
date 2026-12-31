@@ -58,7 +58,7 @@ Core Audio starts each recording of the built-in microphone with 512 frames (11 
 | The input disappears or changes its sample rate during a take | The take fails with an error, unless the change comes too late to affect its sound. The next take works. |
 | There is no input, or it sends no audio | The take fails with an error. The next take looks again. |
 
-macOS can take seconds to report a removed input. In 6 removals of an input made in software, the report came after 85 ms to more than 4 s. `rym` therefore also checks at the end of a take that audio still arrived and that the input still has its format. The error can appear only after macOS lets go of the input.
+macOS can take seconds to report a removed input. In 6 removals of an input made in software, the report came after 85 ms to more than 4 s. `rym` therefore also checks at the end of a take that audio still arrived and that the input still has its format. The error can appear only after macOS lets go of the input. One gap remains: if an input goes quiet less than 250 ms before the release and macOS still reports its format, the clip can miss that last part without an error.
 
 `tests/microphone.rs` checks these on a fake audio host. `scripts/capture.sh change` checks all but the last row on real Core Audio devices. It uses a second input that is made in software, which is not the same as a headset.
 
