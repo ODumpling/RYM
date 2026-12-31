@@ -7,6 +7,7 @@ import { HistorySection } from "./sections/HistorySection";
 import { ModelsSection } from "./sections/ModelsSection";
 import { ModesSection } from "./sections/ModesSection";
 import { PermissionsSection } from "./sections/PermissionsSection";
+import { PreviewSection } from "./sections/PreviewSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
 import { VocabularySection } from "./sections/VocabularySection";
 import "./settings.css";
@@ -18,6 +19,7 @@ const sections = [
   ModelsSection,
   CloudSection,
   ShortcutsSection,
+  PreviewSection,
   ModesSection,
   AppsSection,
   VocabularySection,

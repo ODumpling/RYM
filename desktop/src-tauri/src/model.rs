@@ -1,8 +1,10 @@
 //! Loads the speech model, and transcribes with it. The library has the files.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use anyhow::{Error, Result, anyhow, ensure};
 use rym::audio::Clip;
@@ -12,6 +14,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::dictation;
 use crate::library::{self, Asker, Failure, InUse, Memory, Purpose, name, publish};
+use crate::preview;
 use crate::store::Store;
 
 /// The name of the settings file.
@@ -23,6 +26,8 @@ pub struct Model {
     /// Signals the end of `Activity::Loading` and `Activity::Unloading`.
     settled: Condvar,
     transcriber: Mutex<Option<Transcriber>>,
+    /// How many wait for `transcriber`, without previews.
+    waiting: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -82,9 +87,36 @@ impl Model {
     }
 
     fn transcriber(&self) -> MutexGuard<'_, Option<Transcriber>> {
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        let transcriber = self.lock();
+        self.waiting.fetch_sub(1, Ordering::Relaxed);
+        transcriber
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Transcriber>> {
         // A panic in an earlier take does not make the model unusable.
         let transcriber = self.transcriber.lock();
         transcriber.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs `ask` with the model, or returns `None` if none is loaded. `ask` must return soon after its
+    /// second argument returns true, because then a take, an unload or a new model waits.
+    pub fn preview<T>(
+        &self,
+        ask: impl FnOnce(&mut Transcriber, &dyn Fn() -> bool) -> T,
+    ) -> Option<T> {
+        let wanted = || self.waiting.load(Ordering::Relaxed) > 0;
+        while wanted() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        Some(ask(self.lock().as_mut()?, &wanted))
+    }
+
+    /// Changes the model that is loaded, if there is one. Waits for the take that is being transcribed.
+    pub fn adjust(&self, change: impl FnOnce(&mut Transcriber)) {
+        if let Some(transcriber) = &mut *self.transcriber() {
+            change(transcriber);
+        }
     }
 }
 
@@ -219,7 +251,8 @@ fn adopt(app: &AppHandle, path: PathBuf) {
 /// Ends `Activity::Loading`. Returns whether a model is loaded.
 fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<Failure>) -> bool {
     let model = app.state::<Model>();
-    let path = new.map(|(transcriber, path)| {
+    let path = new.map(|(mut transcriber, path)| {
+        preview::prepare(app, &mut transcriber);
         model.replace(Some(transcriber));
         path
     });

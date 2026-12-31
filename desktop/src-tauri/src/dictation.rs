@@ -26,7 +26,7 @@ use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
 use crate::vocabulary::Vocabulary;
-use crate::{overlay, permissions, show_settings, tray};
+use crate::{overlay, permissions, preview, show_settings, tray};
 
 /// Emitted to every window with the new [`Status`].
 const STATUS_EVENT: &str = "status";
@@ -148,6 +148,7 @@ pub fn start(app: &AppHandle, show_problems: bool) {
                 for event in events {
                     log(&event);
                     overlay::on(&app, &event);
+                    preview::on(&app, &event);
                     app.state::<History>().on(&event);
                     app.state::<LastTranscript>().on(&event);
                     if let Phase::Running(_, takes) = &mut *app.state::<Dictation>().phase() {
@@ -175,7 +176,7 @@ pub fn start(app: &AppHandle, show_problems: bool) {
 
 /// For the tests and for `tauri dev`. Finder discards it. Unlike `eprintln`, it goes on without a
 /// terminal.
-fn log(line: impl Display) {
+pub fn log(line: impl Display) {
     let _ = writeln!(io::stderr(), "{line}");
 }
 

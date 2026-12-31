@@ -108,6 +108,7 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
 - While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
+- "Show words while you speak" in Settings adds what RYM hears so far to the overlay. It is off at first, because it uses more power and memory. Gray words can still change. RYM never pastes or saves them: the text you get comes from the complete recording, as without the preview. If your speech model takes more than a second for a short sound, Settings says that it is too slow, and the overlay shows no words. [How it works and what it costs](docs/live.md).
 - Copy Last Transcript copies your last dictation as RYM heard it, before your [vocabulary](#vocabulary) or a mode changed it. RYM keeps it in memory until the next one, or until you quit.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
 - A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu. Two quick presses of a Command key open Type to Siri, if it is on.
@@ -256,6 +257,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | --- | --- |
 | `textedit-cli`, `textedit-app` | Takes into a disposable TextEdit document: back to back, cancelled, too short, silent, after a change of focus, into a password field, after a failed paste, and with something copied meanwhile |
 | `overlay` | The overlay of the app never takes the keyboard |
+| `preview` | Words in the overlay while you speak: only if switched on, with the focus and the cursor untouched, gone after Escape, and in no file or log. The text is the same as without them. With a model that is too slow, Settings says so |
 | `shortcuts` | Every shortcut key, picked in Settings |
 | `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
 | `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
@@ -272,7 +274,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 
 It uses a temporary data folder. When it ends or fails, it closes what it opened and gives back your clipboard, keyboard layout and focus.
 
-Two more scripts measure one thing each. `scripts/bench.sh` compares every installed model, unattended. `scripts/capture.sh` plays sounds, records and changes the input for 2 min.
+Three more scripts measure one thing each. `scripts/bench.sh` compares every installed model, and `scripts/live.sh` compares [text while you speak](docs/live.md) with the text of the complete clip, both unattended. `scripts/capture.sh` plays sounds, records and changes the input for 2 min.
 
 ## Known limits
 

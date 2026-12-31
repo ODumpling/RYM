@@ -9,9 +9,12 @@ type Shown = { id: number; take: number; view: View; mode: string | null };
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
 type View =
   | { state: "hidden" | "pasting" }
-  | { state: "recording" | "transcribing"; context: string[] }
+  | { state: "recording"; context: string[]; preview: Preview }
+  | { state: "transcribing"; context: string[] }
   | { state: "formatting"; remote: boolean; context: string[] }
   | Notice;
+
+type Preview = { stable: string; provisional: string };
 
 type Notice = { state: "notice"; title: string; detail: string; canCopy: boolean };
 
@@ -45,6 +48,7 @@ function Content({ take, view, mode }: Shown) {
       return (
         <>
           <Recording key={take} mode={mode} />
+          <Words {...view.preview} />
           <Context lines={view.context} />
         </>
       );
@@ -78,6 +82,18 @@ function Content({ take, view, mode }: Shown) {
         </div>
       );
   }
+}
+
+/** Only the last lines have room. The first words move out at the top. */
+function Words({ stable, provisional }: Preview) {
+  if (!stable && !provisional) return null;
+  return (
+    <div className="words">
+      <p>
+        {stable} <span>{provisional}</span>
+      </p>
+    </div>
+  );
 }
 
 /** What the mode read besides the voice, or why it could not. */
