@@ -279,7 +279,10 @@ The tests of real rewriting are apart, because they need the [language model](ht
 
 ```sh
 cargo test --release -p rym-desktop --test language_model -- --ignored --test-threads=1
+cargo test --release -p rym-desktop --test summary -- --ignored --test-threads=1 --nocapture
 ```
+
+The second one writes [summaries of two invented meetings](docs/summaries.md) and says what it found and what is wrong.
 
 The same goes for the test of [who speaks when](docs/speakers.md#try-it).
 

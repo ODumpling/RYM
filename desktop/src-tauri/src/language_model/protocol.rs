@@ -1,7 +1,8 @@
 //! What RYM and its helper `rym-language-model` say to each other: one JSON value per line, over
 //! the helper's standard input and output. Both programs compile this file.
 //!
-//! The helper takes one [`Request::Load`], then any number of [`Request::Generate`], one at a time. Or
+//! The helper takes one [`Request::Load`], then any number of [`Request::Generate`]
+//! and [`Request::Measure`], one at a time. Or
 //! it only takes a [`Request::Check`]. It answers each with one [`Reply`]. It ends when its input ends.
 
 use std::path::PathBuf;
@@ -18,6 +19,8 @@ pub enum Request {
         /// An answer that needs more ends with [`Problem::Endless`].
         max_tokens: u32,
     },
+    /// Asks how much of the context these messages leave.
+    Measure(Vec<Message>),
     /// Ends the `Generate` before it with [`Problem::Cancelled`], unless it is already done.
     Cancel,
 }
@@ -41,6 +44,8 @@ pub enum Reply {
     Checked,
     Loaded,
     Text(String),
+    /// The most tokens that an answer to the messages can have, 0 if they do not fit.
+    Room(u32),
     Problem(Problem),
 }
 

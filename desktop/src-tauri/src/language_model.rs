@@ -4,6 +4,7 @@
 
 mod helper;
 mod protocol;
+mod summary;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,16 +31,21 @@ const SETTINGS: &str = "language-model";
 /// cancel earlier.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How often a summary that waits for the model checks whether anybody still wants it.
+const CHECK: Duration = Duration::from_millis(50);
+
 #[derive(Default)]
 pub struct LanguageModel {
     state: Mutex<Current>,
-    /// Signals the end of `Activity::Busy`.
+    /// Signals the end of `Activity::Busy`, and one take less in `takes`.
     settled: Condvar,
 }
 
 #[derive(Default)]
 struct Current {
     activity: Activity,
+    /// How many takes wait for the model. A summary gives way to them.
+    takes: usize,
     /// Why the last attempt to load or use a model failed, for Settings.
     failure: Option<library::Failure>,
     /// The app is exiting, so nothing may start.
@@ -80,6 +86,35 @@ impl LanguageModel {
                 matches!(current.activity, Activity::Busy { .. })
             })
             .unwrap()
+    }
+
+    /// Waits until it is the turn of `need`. A take goes before a summary, also before one that has waited
+    /// longer.
+    fn turn(&self, need: &Need) -> Result<MutexGuard<'_, Current>> {
+        let current = match need {
+            Need::Take(_) => {
+                self.current().takes += 1;
+                let mut current = self.settle();
+                current.takes -= 1;
+                self.settled.notify_all();
+                current
+            }
+            Need::Chosen | Need::New(..) => self.settle(),
+            Need::Summary(_) => loop {
+                let others = |current: &mut Current| {
+                    current.takes > 0 || matches!(current.activity, Activity::Busy { .. })
+                };
+                let waited = self
+                    .settled
+                    .wait_timeout_while(self.current(), CHECK, others);
+                let (mut current, _) = waited.unwrap();
+                if need.is_cancelled() || !others(&mut current) {
+                    break current;
+                }
+            },
+        };
+        ensure!(!need.is_cancelled() && !current.quitting, STOPPED);
+        Ok(current)
     }
 
     /// Frees the memory of the model, once a take that needs it is done. Does not wait.
@@ -205,10 +240,18 @@ struct Attempt<'a> {
 enum Need<'a> {
     /// A take, until this says that nobody waits for it any more.
     Take(&'a dyn Fn() -> bool),
+    /// One step of a summary, until this says that nobody wants it any more.
+    Summary(&'a dyn Fn() -> bool),
     /// Settings, the chosen model.
     Chosen,
     /// Settings, this model, which is loaded anew.
     New(&'a Path, Asker),
+}
+
+impl Need<'_> {
+    fn is_cancelled(&self) -> bool {
+        matches!(self, Need::Take(cancelled) | Need::Summary(cancelled) if cancelled())
+    }
 }
 
 /// Gives `work` the model, which it loads if necessary. It waits for whoever has the model now, so do
@@ -222,11 +265,12 @@ fn with_helper<T>(
     let unload = Arc::new(AtomicBool::new(false));
     let unloading = || unload.load(Ordering::Relaxed);
     let take = matches!(need, Need::Take(_));
-    let cancelled = || matches!(need, Need::Take(cancelled) if cancelled());
-    let give_up = || cancelled() || model.current().quitting;
+    let cancelled = || need.is_cancelled() || model.current().quitting;
+    // The loading goes on, because the take needs the model too.
+    let gives_way = || matches!(need, Need::Summary(_)) && model.current().takes > 0;
+    let give_up = || cancelled() || gives_way();
     let (path, loaded) = {
-        let mut current = model.settle();
-        ensure!(!cancelled() && !current.quitting, STOPPED);
+        let mut current = model.turn(&need)?;
         // The choice can have changed during the wait.
         let chosen = saved(app);
         let (path, anew) = match need {
@@ -234,7 +278,7 @@ fn with_helper<T>(
                 ensure!(asker.may_replace(chosen.as_deref(), path), STOPPED);
                 (Some(path.to_owned()), true)
             }
-            Need::Take(_) | Need::Chosen => (chosen, false),
+            Need::Take(_) | Need::Summary(_) | Need::Chosen => (chosen, false),
         };
         let path = path.context("Choose a language model in Settings.")?;
         let loaded = match std::mem::take(&mut current.activity) {
@@ -252,7 +296,7 @@ fn with_helper<T>(
         (path, loaded)
     };
     publish(app);
-    let stop_loading = || (!take && unloading()) || give_up();
+    let stop_loading = || (!take && unloading()) || cancelled();
     let (helper, result) = match loaded.map_or_else(|| load(&path, stop_loading), Ok) {
         Ok(mut helper) => {
             if let Activity::Busy { loading, .. } = &mut model.current().activity {
@@ -268,7 +312,7 @@ fn with_helper<T>(
         Err(failure) => (None, Err(failure)),
     };
 
-    let gave_up = stop_loading();
+    let gave_up = stop_loading() || gives_way();
     let out_of_memory = matches!(result, Err(Failure::Problem(Problem::OutOfMemory)));
     let mut current = model.current();
     // With the lock, so that no request to unload it gets lost.
@@ -363,5 +407,73 @@ pub fn in_use(app: &AppHandle) -> InUse {
             Activity::Busy { path, .. } | Activity::Loaded(_, path) => Memory::Loaded(path.clone()),
         },
         failure: current.failure.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use super::*;
+
+    fn busy() -> Activity {
+        Activity::Busy {
+            path: PathBuf::new(),
+            loading: false,
+            take: false,
+            unload: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn a_take_goes_before_a_summary_that_waited_longer() {
+        let model = Arc::new(LanguageModel::default());
+        model.current().activity = busy();
+        let (sender, order) = channel();
+        let start = |name: &'static str, take: bool| {
+            let (model, sender) = (model.clone(), sender.clone());
+            thread::spawn(move || {
+                let wanted = || false;
+                let need = if take {
+                    Need::Take(&wanted)
+                } else {
+                    Need::Summary(&wanted)
+                };
+                let turn = model.turn(&need).unwrap();
+                sender.send((name, turn.takes)).unwrap();
+            })
+        };
+        let summary = start("summary", false);
+        thread::sleep(CHECK * 2);
+        let take = start("take", true);
+        // What a summary that writes now looks at.
+        while model.current().takes == 0 {
+            thread::yield_now();
+        }
+        model.current().activity = Activity::Unloaded;
+        model.settled.notify_all();
+        assert_eq!(order.recv().unwrap(), ("take", 0));
+        assert_eq!(order.recv().unwrap(), ("summary", 0));
+        summary.join().unwrap();
+        take.join().unwrap();
+    }
+
+    #[test]
+    fn a_summary_that_waits_can_be_cancelled() {
+        let model = LanguageModel::default();
+        model.current().activity = busy();
+        let cancelled = &AtomicBool::new(false);
+        thread::scope(|scope| {
+            let is_cancelled = move || cancelled.load(Ordering::Relaxed);
+            let model = &model;
+            let waits = scope.spawn(move || {
+                let need = Need::Summary(&is_cancelled);
+                model.turn(&need).is_err()
+            });
+            thread::sleep(CHECK * 2);
+            let too_early = waits.is_finished();
+            cancelled.store(true, Ordering::Relaxed);
+            assert!(!too_early && waits.join().unwrap());
+        });
     }
 }

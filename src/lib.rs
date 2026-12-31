@@ -16,6 +16,7 @@ pub mod session;
 pub mod shortcut;
 pub mod speakers;
 pub mod speech;
+pub mod summary;
 pub mod target;
 pub mod transcribe;
 
