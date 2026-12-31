@@ -1,8 +1,9 @@
 import AppKit
 import ApplicationServices
 
-/// Adds, edits, disables and deletes words in Settings, and looks for them after a restart.
-func testVocabulary(_ wav: URL) throws {
+/// Adds, edits, disables and deletes words in Settings, looks for them after a restart, and dictates
+/// with one.
+func testVocabulary(_ wav: URL, _ expected: String) throws {
     let rym = try RYM(.app, hears: wav)
     defer { rym.stop() }
     let app = App(rym)
@@ -77,6 +78,8 @@ func testVocabulary(_ wav: URL) throws {
 
     try rym.start()
     try app.openSettings()
+    try fill("new-word-written", "IT")
+    try waitFor("the warning before a term is added") { says("Changes every “it” to “IT”") }
     try add("GitHub")
     try waitFor("the first word") { buttons("Delete").count == 1 }
     try add("Supabase", hears: "superbase")
@@ -97,7 +100,7 @@ func testVocabulary(_ wav: URL) throws {
     try waitFor("the end of the edit") { buttons("Edit").count == 3 }
     try app.press("the switch of GitHub") {
         app.window.flatMap { window in
-            tree(window).last { string($0, kAXRoleAttribute) == kAXCheckBoxRole && isNamed("GitHub Name or term", $0) }
+            tree(window).last { string($0, kAXRoleAttribute) == kAXCheckBoxRole && isNamed("GitHub Changes every “github” to “GitHub”", $0) }
         }
     }
     try expect("Supabase, on github, by the by.", "after an edit and a switch")
@@ -115,5 +118,44 @@ func testVocabulary(_ wav: URL) throws {
     try expect("Supabase, on github, by the way.", "after deleting one and a restart")
     try check("the log has no word of the vocabulary", !rym.log.lowercased().contains("superbase"))
     print("PASS a deleted word stays away after a restart, and the log has no words")
+
+    let corrected = expected.replacingOccurrences(of: "meeting", with: "Stand-up")
+    try check("the fixture has the word", corrected != expected)
+    try add("Stand-up", hears: "Meeting")
+    try waitFor("the new word") { buttons("Delete").count == 3 }
+    let page = Page("vocabulary page")
+    defer { page.window.close() }
+    func dictate() throws {
+        page.text.string = ""
+        try page.focus()
+        try hold(in: page) { pump(0.4) }
+        try waitFor("“\(corrected)”, not “\(page.text.string)”") { page.text.string == corrected }
+    }
+    try dictate()
+    let history = rym.folder.appending(path: "history.sqlite3")
+    try check("the history is off", !FileManager.default.fileExists(atPath: history.path))
+    try app.press("the menu bar item") { app.tray }
+    try app.press("Copy Last Transcript in the menu") {
+        app.tray.flatMap { find($0) { isNamed("Copy Last Transcript", $0) } }
+    }
+    try waitFor("what RYM heard on the clipboard") {
+        NSPasteboard.general.string(forType: .string) == expected
+    }
+    print("PASS a dictation has the replacement, and the menu has what RYM heard with the history off")
+
+    try app.openSettings()
+    try app.press("Save dictations") { field("save-history") }
+    let saved = rym.folder.appending(path: "settings/history.json")
+    try waitFor("the history to be on") { FileManager.default.fileExists(atPath: saved.path) }
+    try dictate()
+    try app.openSettings()
+    try waitFor("the dictation in Settings") { says(corrected) }
+    NSPasteboard.general.clearContents()
+    try app.press("Copy Transcript") { buttons("Copy Transcript").first }
+    try waitFor("what RYM heard on the clipboard") {
+        NSPasteboard.general.string(forType: .string) == expected
+    }
+    try check("the log has none of the texts", !rym.log.contains(expected) && !rym.log.contains(corrected))
+    print("PASS the history has the corrected text and offers what RYM heard")
     try rym.quit()
 }

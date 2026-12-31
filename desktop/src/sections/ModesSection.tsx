@@ -43,7 +43,7 @@ export function ModesSection() {
       <div className="group">
         <div className="row">
           <Choice id="plain" name="Plain" selected={modes.selected}>
-            Your words as RYM hears them. Needs no language model.
+            Your words, with your vocabulary. Needs no language model.
           </Choice>
         </div>
         {modes.custom.map((mode) =>

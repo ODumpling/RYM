@@ -37,6 +37,7 @@ impl Desk {
         let formatter = Formatter {
             mode: Box::new(move || active.lock().unwrap().clone()),
             provider: Box::new(provider),
+            ..Default::default()
         };
         let clip = Clip::from_interleaved(&[0.0], 1, Clip::RATE).unwrap();
         let mut take = 0;
@@ -178,6 +179,7 @@ fn plain_takes_empty_transcripts_and_cancelled_takes_never_ask_for_a_provider() 
     let formatter = |mode| Formatter {
         mode: Box::new(move || custom_or_plain(mode)),
         provider: Box::new(|_| panic!("asked for a provider")),
+        ..Default::default()
     };
     let clip = || Box::new(Clip::from_interleaved(&[0.0], 1, Clip::RATE).unwrap());
     let aim = || |_: &str| Ok(Delivery::Confirmed);
@@ -196,6 +198,54 @@ fn plain_takes_empty_transcripts_and_cancelled_takes_never_ask_for_a_provider() 
     engine.stop();
     let last = events.iter().nth(4).unwrap();
     assert!(matches!(last, Event::NoSpeech { .. }), "{last:?}");
+}
+
+#[test]
+fn a_correction_applies_to_every_mode_and_keeps_what_was_heard() {
+    for (mode, pasted) in [("", "GitHub"), ("email", "Dear GitHub")] {
+        let formatter = Formatter {
+            mode: Box::new(move || custom_or_plain(mode)),
+            correct: Box::new(|text| text.replace("github", "GitHub")),
+            provider: Box::new(|_| {
+                Some(Provider::new(|request| {
+                    Ok(format!("Dear {}", request.transcript))
+                }))
+            }),
+        };
+        assert_eq!(
+            dictate(formatter),
+            ("github".into(), "GitHub".into(), pasted.into())
+        );
+    }
+    let broken = Formatter {
+        correct: Box::new(|text| panic!("cannot correct {text}")),
+        ..Default::default()
+    };
+    let heard = "github".to_owned();
+    assert_eq!(dictate(broken), (heard.clone(), heard.clone(), heard));
+}
+
+/// What was heard, the transcript and what was pasted, for one take that hears "github".
+fn dictate(formatter: Formatter) -> (String, String, String) {
+    let clip = Clip::from_interleaved(&[0.0], 1, Clip::RATE).unwrap();
+    let (paste, pasted) = channel();
+    let aim = move || {
+        let paste = paste.clone();
+        move |text: &str| {
+            paste.send(text.to_owned())?;
+            Ok(Delivery::Confirmed)
+        }
+    };
+    let transcribe = |_: &Clip| Ok("github".to_owned());
+    let (engine, events) = Engine::with_formatter(Box::new(clip), formatter, transcribe, aim);
+    engine.start();
+    engine.stop();
+    let transcribed = events.iter().find_map(|event| match event {
+        Event::Transcribed { heard, text, .. } => Some((heard, text)),
+        _ => None,
+    });
+    let (heard, text) = transcribed.unwrap();
+    (heard, text, pasted.recv_timeout(LIMIT).unwrap())
 }
 
 fn custom_or_plain(name: &str) -> Mode {

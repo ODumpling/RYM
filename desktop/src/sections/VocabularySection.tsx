@@ -81,7 +81,11 @@ function Entry(props: {
         />
         <span>
           <strong id={`word-${word.id}`}>{word.written}</strong>
-          <p>{word.spoken === null ? "Name or term" : `When RYM hears “${word.spoken}”`}</p>
+          <p>
+            {word.spoken === null
+              ? (effect(word.written) ?? "Name or term")
+              : `When RYM hears “${word.spoken}”`}
+          </p>
         </span>
       </label>
       <div className="actions">
@@ -96,6 +100,12 @@ function Entry(props: {
   );
 }
 
+/** What a term does, so that you see it before “IT” changes every “it”. */
+function effect(term: string) {
+  const plain = term.toLowerCase();
+  return plain === term ? null : `Changes every “${plain}” to “${term}”`;
+}
+
 /** Adds a word, or changes `word` and closes. */
 function Form(props: { first: RefObject<HTMLInputElement | null>; word?: Word; close?: () => void }) {
   const { first, word, close } = props;
@@ -103,6 +113,7 @@ function Form(props: { first: RefObject<HTMLInputElement | null>; word?: Word; c
   const [spoken, setSpoken] = useState(word?.spoken ?? "");
   const [problem, setProblem] = useState<string>();
   const name = word ? `word-${word.id}` : "new-word";
+  const warning = spoken.trim() ? null : effect(written.trim());
 
   const save = () =>
     invoke("save_word", { id: word?.id ?? null, spoken, written }).then(() => {
@@ -129,6 +140,7 @@ function Form(props: { first: RefObject<HTMLInputElement | null>; word?: Word; c
             ref={first}
             id={`${name}-written`}
             type="text"
+            aria-describedby={`${name}-effect`}
             spellCheck={false}
             value={written}
             onChange={(event) => setWritten(event.target.value)}
@@ -154,6 +166,7 @@ function Form(props: { first: RefObject<HTMLInputElement | null>; word?: Word; c
           <button type="submit">{word ? "Save" : "Add"}</button>
         </div>
       </div>
+      <div id={`${name}-effect`}>{warning && <p className="note">{warning}</p>}</div>
       <div role="status">{problem && <p className="note">{problem}</p>}</div>
     </form>
   );

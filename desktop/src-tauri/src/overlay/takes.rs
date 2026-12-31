@@ -305,6 +305,7 @@ mod tests {
         Event::Transcribed {
             take: TakeId(take),
             text: format!("text {take}"),
+            heard: format!("heard {take}"),
             mode: Mode::Plain,
             latency: TIME,
         }
@@ -315,6 +316,7 @@ mod tests {
         Event::Transcribed {
             take: TakeId(take),
             text: format!("text {take}"),
+            heard: format!("heard {take}"),
             mode: Mode::Custom(CustomMode {
                 id: "1".into(),
                 name: "Email".into(),

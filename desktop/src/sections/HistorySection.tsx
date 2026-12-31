@@ -31,8 +31,8 @@ export function HistorySection() {
               <div id="history-use">
                 <p>
                   RYM keeps the text and time of each finished dictation on this Mac, even if the
-                  paste failed. If a mode changed the text, it also keeps the transcript. It never
-                  saves the audio.
+                  paste failed. If your vocabulary or a mode changed the text, it also keeps what RYM
+                  heard. It never saves the audio.
                 </p>
                 <p>Saves to {history.path}</p>
               </div>

@@ -30,14 +30,15 @@ fn wait_for(file: PathBuf, request: &Request) -> Result<String> {
     bail!("RYM_FORMAT_FILE did not appear.")
 }
 
-/// The last transcript, before any formatting. Only in memory, whether or not the history is on.
+/// The last transcript as RYM heard it, before the vocabulary and any formatting. Only in memory,
+/// whether or not the history is on.
 #[derive(Default)]
 pub struct LastTranscript(Mutex<Option<String>>);
 
 impl LastTranscript {
     pub fn on(&self, event: &Event) {
-        if let Event::Transcribed { text, .. } = event {
-            *self.0.lock().unwrap() = Some(text.clone());
+        if let Event::Transcribed { heard, .. } = event {
+            *self.0.lock().unwrap() = Some(heard.clone());
         }
     }
 

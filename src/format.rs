@@ -21,6 +21,9 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 /// How an engine formats its takes.
 pub struct Formatter {
     pub mode: Box<dyn PickMode>,
+    /// Corrects each transcript, in every mode and before a provider gets it. The event `Transcribed`
+    /// keeps what was heard.
+    pub correct: Box<dyn Fn(&str) -> String + Send>,
     /// Asked for each finished transcript of a custom mode.
     pub provider: Box<ChooseProvider>,
 }
@@ -33,6 +36,7 @@ impl Default for Formatter {
     fn default() -> Self {
         Self {
             mode: Box::new(|| Mode::Plain),
+            correct: Box::new(str::to_owned),
             provider: Box::new(|_| None),
         }
     }
