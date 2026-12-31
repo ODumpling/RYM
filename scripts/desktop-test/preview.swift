@@ -144,14 +144,17 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
     }
     print("PASS no words in a file or a log")
 
-    let (kept, _) = try dictate(8) {
-        try waitFor("words before the model is unloaded") { !words().isEmpty }
-        try app.click("Unload")
-        try waitFor("the unload, which must not wait for the preview", timeout: 3) {
-            app.inSettings(kAXButtonRole, "Load") != nil
+    var kept = ""
+    try rym.logs("preview, a pass takes") {
+        (kept, _) = try dictate(8) {
+            try waitFor("words before the model is unloaded") { !words().isEmpty }
+            try app.click("Unload")
+            try waitFor("the unload, which must not wait for the preview", timeout: 3) {
+                app.inSettings(kAXButtonRole, "Load") != nil
+            }
+            try waitFor("the words to go", timeout: 4) { words().isEmpty }
+            try page.checkFocus("when the model is unloaded")
         }
-        try waitFor("the words to go", timeout: 4) { words().isEmpty }
-        try page.checkFocus("when the model is unloaded")
     }
     try check("the text is the same after an unload: \(kept)", kept == final)
     let (again, _) = try dictate(8) { try waitFor("words with the model loaded again") { !words().isEmpty } }

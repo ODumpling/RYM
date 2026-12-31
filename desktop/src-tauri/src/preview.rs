@@ -92,6 +92,11 @@ pub fn enable_preview(app: AppHandle, enabled: bool) {
     });
 }
 
+/// Ends the preview until `prepare` has tried out the new model. Call it while nobody uses a model.
+pub fn forget_speed(app: &AppHandle) {
+    app.state::<Preview>().view().too_slow = None;
+}
+
 /// Finds out in a worker whether the loaded model is fast enough. Gives way to a take.
 pub fn prepare(app: &AppHandle) {
     if !is_enabled(app) {
@@ -135,7 +140,10 @@ fn is_enabled(app: &AppHandle) -> bool {
 fn check(app: &AppHandle) -> Result<()> {
     let View { enabled, too_slow } = *app.state::<Preview>().view();
     ensure!(enabled, "it is off");
-    ensure!(too_slow == Some(false), "the speech model is too slow");
+    ensure!(
+        too_slow == Some(false),
+        "the speech model is too slow, or new"
+    );
     let is_loaded = app.state::<Model>().is_loaded();
     ensure!(is_loaded, "no speech model is loaded");
     Ok(())

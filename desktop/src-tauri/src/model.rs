@@ -59,6 +59,22 @@ struct Saved {
     path: Option<PathBuf>,
 }
 
+/// Keeps previews away from the model.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 impl Model {
     fn current(&self) -> MutexGuard<'_, Current> {
         self.state.lock().unwrap()
@@ -67,7 +83,7 @@ impl Model {
     /// Waits until no model is loading, then releases the model before the app exits.
     pub fn release(&self) {
         self.settle().activity = Activity::Quitting;
-        self.replace(None);
+        self.replace(None, || ());
     }
 
     /// Waits until no thread loads or unloads a model.
@@ -79,22 +95,17 @@ impl Model {
             .unwrap()
     }
 
-    /// Waits for the take that is being transcribed.
-    fn replace(&self, new: Option<Transcriber>) {
+    /// Waits for the take that is being transcribed. Nobody uses a model during `meanwhile`.
+    fn replace(&self, new: Option<Transcriber>, meanwhile: impl FnOnce()) {
         let mut transcriber = self.transcriber();
+        meanwhile();
         let old = std::mem::replace(&mut *transcriber, new);
         drop(transcriber);
         drop(old);
     }
 
     fn transcriber(&self) -> MutexGuard<'_, Option<Transcriber>> {
-        self.waiting.fetch_add(1, Ordering::Relaxed);
-        let transcriber = self.lock();
-        self.waiting.fetch_sub(1, Ordering::Relaxed);
-        transcriber
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Option<Transcriber>> {
+        let _waiting = Waiting::new(&self.waiting);
         // A panic in an earlier take does not make the model unusable.
         let transcriber = self.transcriber.lock();
         transcriber.unwrap_or_else(PoisonError::into_inner)
@@ -151,6 +162,8 @@ impl Model {
 /// Transcribes with the model that is in use at that time, and loads it first if necessary.
 pub fn transcribe(app: &AppHandle, clip: &Clip) -> Result<String> {
     let model = app.state::<Model>();
+    // Also while the model loads, so that this take comes before the preview tries it out.
+    let _waiting = Waiting::new(&model.waiting);
     loop {
         if let Some(transcriber) = &mut *model.transcriber() {
             return transcriber.transcribe(clip);
@@ -248,7 +261,7 @@ pub fn unload(app: &AppHandle) {
             }
             current.activity = Activity::Unloading;
         }
-        model.replace(None);
+        model.replace(None, || ());
         let mut current = model.current();
         current.activity = Activity::Idle;
         current.loaded = false;
@@ -280,7 +293,7 @@ fn adopt(app: &AppHandle, path: PathBuf) {
 fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<Failure>) -> bool {
     let model = app.state::<Model>();
     let path = new.map(|(transcriber, path)| {
-        model.replace(Some(transcriber));
+        model.replace(Some(transcriber), || preview::forget_speed(app));
         path
     });
     let mut current = model.current();
