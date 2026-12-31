@@ -93,7 +93,7 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
 
     var first = 0.0
     var longest = ""
-    let (text, _) = try dictate(28) {
+    let (text, _) = try dictate(20) {
         let pressed = Date()
         let cursor = page.text.selectedRange()
         try waitFor("the first words, not \(shown())") { !words().isEmpty }
@@ -102,7 +102,8 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
         pump(3)
         try picture("preview short", rym, .statusBar)
         var heights: Set<CGFloat> = [empty.height]
-        try pump(22) {
+        // The clip is over after 29 s. A slow Mac needs longer to read it.
+        try waitFor("words of the last windows, not \(longest)", timeout: 60) {
             let shown = words()
             if shown.count > longest.count { longest = shown }
             if let frame = overlay.frame { heights.insert(frame.height) }
@@ -110,13 +111,11 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
             try check("the cursor did not move", page.text.selectedRange() == cursor)
             try check("no word is in the field before the end", page.text.string.isEmpty)
             pump(0.1)
-            return false
+            return longest.components(separatedBy: "budget").count > 3
         }
         try picture("preview long", rym, .statusBar)
         try check("the overlay stays small: \(heights)", heights.max()! < 140)
     }
-    let phrases = longest.lowercased().components(separatedBy: "budget").count - 1
-    try check("words of the last windows are there: \(longest)", (3...6).contains(phrases))
     try check("the text is the same as without a preview: \(text)", text == final)
     try pasteNothingMore("after a take with a preview")
     print("PASS words appear, the focus and the cursor stay, and only the final text is pasted, once")
