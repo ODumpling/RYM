@@ -3024,10 +3024,12 @@ name = "rym-desktop"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "block2",
  "core-foundation",
  "dispatch2",
  "objc2",
  "objc2-app-kit",
+ "objc2-av-foundation",
  "objc2-foundation",
  "objc2-quartz-core",
  "rusqlite",

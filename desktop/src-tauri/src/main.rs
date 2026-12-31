@@ -8,6 +8,7 @@ mod download;
 mod history;
 mod model;
 mod overlay;
+mod permissions;
 mod shortcuts;
 mod status;
 mod store;
@@ -25,6 +26,10 @@ use crate::shortcuts::ShortcutSettings;
 use crate::store::Store;
 
 fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(permissions::ARGUMENT) {
+        return permissions::answer(args.next());
+    }
     let Some(_lock) = claim_instance()? else {
         eprintln!("RYM is already running");
         return Ok(());
@@ -61,12 +66,16 @@ fn main() -> Result<()> {
             history::search_history,
             history::delete_dictation,
             history::clear_history,
+            permissions::permissions,
+            permissions::request_permission,
+            permissions::open_permission,
         ])
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             tray::create(app.handle())?;
             overlay::create(app.handle())?;
             history::create(app.handle())?;
+            permissions::watch(app.handle());
             dictation::start(app.handle(), true);
             Ok(())
         })
@@ -77,6 +86,10 @@ fn main() -> Result<()> {
             code: None, api, ..
         } => api.prevent_exit(),
         RunEvent::Reopen { .. } => show_settings(app),
+        RunEvent::WindowEvent {
+            event: WindowEvent::Focused(true),
+            ..
+        } => permissions::recheck(app),
         // What is typed in another app is not an answer to Settings.
         RunEvent::WindowEvent {
             event: WindowEvent::Focused(false) | WindowEvent::Destroyed,

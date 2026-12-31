@@ -3,11 +3,12 @@ import { createRoot } from "react-dom/client";
 import { DictationSection } from "./sections/DictationSection";
 import { HistorySection } from "./sections/HistorySection";
 import { ModelSection } from "./sections/ModelSection";
+import { PermissionsSection } from "./sections/PermissionsSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
 import "./settings.css";
 
 /** Settings from top to bottom. Each section loads and saves its own data. */
-const sections = [DictationSection, ShortcutsSection, ModelSection, HistorySection];
+const sections = [DictationSection, PermissionsSection, ShortcutsSection, ModelSection, HistorySection];
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

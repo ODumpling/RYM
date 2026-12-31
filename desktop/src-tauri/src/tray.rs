@@ -91,7 +91,10 @@ impl MenuOpener {
 
 pub fn show(app: &AppHandle, status: &Status) {
     let (icon, text) = face(status);
-    let can_pause = !matches!(status, Status::SetupRequired { .. } | Status::Starting);
+    let can_pause = !matches!(
+        status,
+        Status::SetupRequired { .. } | Status::RelaunchRequired | Status::Starting
+    );
     let action = match status {
         Status::Paused => "Resume",
         _ => "Pause",
@@ -113,6 +116,7 @@ pub fn show(app: &AppHandle, status: &Status) {
 fn face(status: &Status) -> (Image<'static>, &'static str) {
     match status {
         Status::SetupRequired { .. } => (include_image!("icons/tray/setup.png"), "Setup required"),
+        Status::RelaunchRequired => (include_image!("icons/tray/setup.png"), "Relaunch required"),
         Status::Starting => (include_image!("icons/tray/setup.png"), "Starting…"),
         Status::Ready => (include_image!("icons/tray/ready.png"), "Ready"),
         Status::Recording => (include_image!("icons/tray/recording.png"), "Recording"),
