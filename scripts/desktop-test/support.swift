@@ -350,14 +350,15 @@ final class RYM {
     static var logs = ""
 
     let host: Host
-    let wav: URL
+    /// `nil` for the microphone.
+    let wav: URL?
     let folder = FileManager.default.temporaryDirectory.appending(path: "rym-\(UUID().uuidString)")
     private(set) var process = Process()
     private var file: URL { folder.appending(path: "log") }
     private var output: URL { folder.appending(path: "output") }
 
     /// The tool always uses Right Option.
-    init(_ host: Host, hears wav: URL, hold: Key = rightOption, toggle: Key? = nil) throws {
+    init(_ host: Host, hears wav: URL?, hold: Key = rightOption, toggle: Key? = nil) throws {
         self.host = host
         self.wav = wav
         let settings = folder.appending(path: "settings")
@@ -376,11 +377,21 @@ final class RYM {
     ) throws -> Double {
         try Data().write(to: file)
         process = Process()
-        process.executableURL = executable ?? host.url
-        process.arguments = host == .cli ? ["run", "--audio-file", wav.path] : []
-        process.environment = ProcessInfo.processInfo.environment.merging([
-            "RYM_DATA_DIR": folder.path, "RYM_AUDIO_FILE": wav.path,
-        ]) { $1 }
+        let program = executable ?? host.url
+        let arguments = host == .cli ? ["run"] + (wav.map { ["--audio-file", $0.path] } ?? []) : []
+        if ProcessInfo.processInfo.environment["RYM_OFFLINE"] == "1" {
+            // Not around the test itself: from a sandbox, it cannot ask RYM to quit.
+            process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+            let profile = "(version 1) (allow default) (deny network*)"
+            process.arguments = ["-p", profile, program.path] + arguments
+        } else {
+            process.executableURL = program
+            process.arguments = arguments
+        }
+        var environment = ProcessInfo.processInfo.environment
+        environment["RYM_DATA_DIR"] = folder.path
+        environment["RYM_AUDIO_FILE"] = wav?.path
+        process.environment = environment
         process.standardError = try FileHandle(forWritingTo: file)
         try Data().write(to: output)
         process.standardOutput = try FileHandle(forWritingTo: output)

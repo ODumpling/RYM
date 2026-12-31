@@ -28,7 +28,7 @@ scripts/desktop-test.sh first-launch timings
 | Later launches | 1.25 s (1.23–1.26) | 0.93 s (0.93–0.97) | 5 |
 
 - At the first launch, macOS compiles the GPU code of whisper.cpp. It keeps the result for that app, so later launches skip this. `first-launch` repeats it with a copy of RYM under a new bundle ID.
-- The first launch varies between runs of the test. An earlier one, before the app checked its permissions at launch, had 8.1 and 7.9 s. The cause of the difference was not measured.
+- The first launch varies between runs of the test. Others had 8.0 and 7.7 s, and 9.6 and 9.2 s, with the same number of launches. The cause of the difference is unknown.
 - A new build does not always need this again. One started in 1.1 s, while two others took 10.6 and 13.2 s next to other work on the Mac.
 - A hold during "Starting…" records nothing. The first hold after "Ready" always did, in each of these 6 first launches.
 - The model file was in the disk cache. The first launch after a restart of the Mac also has to read its 574 MB, which was not measured.

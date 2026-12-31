@@ -19,7 +19,7 @@ use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAud
 use objc2_foundation::NSNotification;
 use rym::{audio, hotkey, paste};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, WebviewWindow};
 
 use crate::dictation;
 
@@ -200,21 +200,68 @@ pub fn permissions(app: AppHandle) -> Result<Vec<Grant>, String> {
 }
 
 #[tauri::command(async)]
-pub fn request_permission(app: AppHandle, permission: Permission) -> Result<(), String> {
+pub fn request_permission(
+    app: AppHandle,
+    settings: WebviewWindow,
+    permission: Permission,
+) -> Result<(), String> {
     let request = || -> Result<()> {
+        // The other prompts lead to System Settings, where the user goes on.
+        let was_in_front = permission == Permission::Microphone && settings.is_focused()?;
+        let before = ask(None)?;
         ask(Some(permission))?;
+        let mut after = Vec::new();
         // macOS records that it asked a moment after it shows the prompt.
         for _ in 0..10 {
             let asked =
                 |grant: &Grant| grant.permission != permission || grant.access != Access::NotAsked;
-            if refresh(&app)?.iter().all(asked) {
+            after = refresh(&app)?;
+            if after.iter().all(asked) {
                 break;
             }
             thread::sleep(Duration::from_millis(200));
         }
+        if was_in_front && answered_microphone_prompt(&before, &after) {
+            let every = Duration::from_millis(100);
+            bring_back(|| settings.is_focused(), || settings.set_focus(), every)?;
+        }
         Ok(())
     };
     request().map_err(|error| format!("{error:#}"))
+}
+
+fn answered_microphone_prompt(before: &[Grant], after: &[Grant]) -> bool {
+    let not_asked = |grants: &[Grant]| {
+        let mut microphone = grants
+            .iter()
+            .filter(|grant| grant.permission == Permission::Microphone);
+        microphone.any(|grant| grant.access == Access::NotAsked)
+    };
+    not_asked(before) && !not_asked(after)
+}
+
+/// After a prompt, macOS activates the app that was in front before RYM, because RYM has no Dock
+/// icon. That can come after RYM is back already, so this goes on until RYM stays in front, for at
+/// most 2 s.
+fn bring_back(
+    is_in_front: impl Fn() -> tauri::Result<bool>,
+    focus: impl Fn() -> tauri::Result<()>,
+    every: Duration,
+) -> tauri::Result<()> {
+    let mut stayed = 0;
+    for _ in 0..20 {
+        if is_in_front()? {
+            stayed += 1;
+            if stayed == 5 {
+                break;
+            }
+        } else {
+            stayed = 0;
+            focus()?;
+        }
+        thread::sleep(every);
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -223,4 +270,78 @@ pub fn open_permission(permission: Permission) -> Result<(), String> {
     let url = format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
     let opened = Command::new("/usr/bin/open").arg(url).status();
     opened.map(drop).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    fn grants(microphone: Access, accessibility: Access) -> Vec<Grant> {
+        [
+            (Permission::Microphone, microphone),
+            (Permission::Accessibility, accessibility),
+        ]
+        .map(|(permission, access)| Grant { permission, access })
+        .into()
+    }
+
+    #[test]
+    fn only_an_answered_microphone_prompt_brings_settings_back() {
+        use Access::*;
+        let new = grants(NotAsked, NotAsked);
+        for answer in [Allowed, Denied] {
+            let answered = grants(answer, NotAsked);
+            assert!(answered_microphone_prompt(&new, &answered));
+            // Without a prompt, because macOS had the answer.
+            assert!(!answered_microphone_prompt(&answered, &answered));
+            assert!(!answered_microphone_prompt(
+                &answered,
+                &grants(answer, Denied)
+            ));
+        }
+        // Nobody answered.
+        assert!(!answered_microphone_prompt(&new, &new));
+        assert!(!answered_microphone_prompt(&new, &grants(NotAsked, Denied)));
+        // The microphone is not needed.
+        assert!(!answered_microphone_prompt(&[], &[]));
+    }
+
+    /// Returns how often Settings took the focus and how often it was looked at. Another app comes
+    /// in front before each of the looks in `losses`.
+    fn run(losses: &[usize], can_focus: bool) -> (usize, usize) {
+        let state = RefCell::new((true, 0, 0));
+        bring_back(
+            || {
+                let (front, _, looks) = &mut *state.borrow_mut();
+                *front &= !losses.contains(looks);
+                *looks += 1;
+                Ok(*front)
+            },
+            || {
+                let (front, focused, _) = &mut *state.borrow_mut();
+                *front = can_focus;
+                *focused += 1;
+                Ok(())
+            },
+            Duration::ZERO,
+        )
+        .unwrap();
+        let (_, focused, looks) = state.into_inner();
+        (focused, looks)
+    }
+
+    #[test]
+    fn settings_comes_back_however_late_macos_activates_the_other_app() {
+        assert_eq!(run(&[], true), (0, 5));
+        assert_eq!(run(&[0], true), (1, 6));
+        assert_eq!(run(&[3], true), (1, 9));
+        assert_eq!(run(&[0, 4], true), (2, 10));
+    }
+
+    #[test]
+    fn it_gives_up_if_macos_keeps_the_other_app_in_front() {
+        assert_eq!(run(&[0], false), (20, 20));
+    }
 }

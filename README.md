@@ -8,6 +8,18 @@ Created in [T3 Code](https://t3.codes).
 
 RYM comes as a menu bar app and as a command-line tool. Both use the same engine.
 
+## Install the app
+
+RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only on [macOS 26 and an M3 Pro](docs/release-checklist.md). There is no download yet, so [build the zip](#package-the-app) first.
+
+1. Open `RYM-<version>-arm64.zip`, move `RYM.app` to Applications and open it.
+2. In Settings, [get a speech model](#get-a-model) and allow the [permissions](#permissions).
+3. Click into a text field in any app, hold Right Option, speak, and release.
+
+A zip that you downloaded or got by AirDrop is a different case: RYM is not notarized, so [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) at first.
+
+To remove RYM, quit it, [remove its data](#remove-your-data) and move it to the Trash.
+
 ## Build
 
 Both need Rust, `cmake` and the Xcode Command Line Tools. The app also needs Node 22.12 or later.
@@ -27,6 +39,16 @@ npm run tauri -- build  # target/release/bundle/macos/RYM.app, at the root of th
 ```
 
 The app is signed ad hoc, so macOS asks for the permissions again after each build. To keep them, set `APPLE_SIGNING_IDENTITY` to a code signing identity in your keychain before you build.
+
+This app is for your own Mac. whisper.cpp is built for its chip, and may crash on an older one.
+
+### Package the app
+
+```sh
+scripts/package.sh  # target/package/RYM-<version>-arm64.zip
+```
+
+This builds an app for every Mac with Apple silicon, checks it, and packs it. It uses `APPLE_SIGNING_IDENTITY` too, and uploads nothing. The [release checklist](docs/release-checklist.md) has the steps that are left, such as notarization, and what was tested.
 
 ## Get a model
 
@@ -55,7 +77,7 @@ curl -L --fail --create-dirs \
 
 ## Run the app
 
-Move `RYM.app` to Applications and open it. It lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has Pause, Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has Pause, Settings and Quit.
 
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
@@ -76,6 +98,19 @@ RYM keeps no dictation unless you turn on "Save dictations" in Settings. Then it
 - If you turn it off, RYM saves nothing new. What it saved stays until you delete it.
 - Deleting also overwrites the text in the file and in its search index. Clear History removes the file. A backup, such as Time Machine, can still have an older copy.
 - If RYM cannot save a dictation, it still pastes the text, and Settings shows the reason.
+
+### Remove your data
+
+Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G opens a folder by its path.
+
+- `Application Support/rym` has the settings, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
+- `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
+
+macOS also remembers the permissions. To make it forget them, run this while `RYM.app` is still installed:
+
+```sh
+tccutil reset All io.github.odumpling.rym
+```
 
 ## Run in a terminal
 
@@ -98,6 +133,8 @@ macOS grants these to `RYM.app`, or to the app that launches `rym`, such as your
 - Input Monitoring, to see the hotkey. macOS usually allows this together with Accessibility.
 
 Settings in `RYM.app` shows each one and opens the right pane of System Settings. For `rym`, set them in System Settings > Privacy & Security, then restart the app that launches it.
+
+If RYM still says "Not allowed" after you allowed it, macOS may remember an earlier build with another signature. Quit RYM, remove it from the list in System Settings with the minus button, open RYM and allow it again.
 
 ## Develop the app
 
@@ -128,7 +165,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 
 - the default model
 - an unlocked desktop
-- Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. It never uses the microphone.
+- Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. Only `quit` uses the microphone, for a second, and needs that permission too.
 - no running RYM and no running TextEdit
 
 | Part | Checks |
@@ -136,6 +173,8 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `textedit-cli`, `textedit-app` | Takes into a disposable TextEdit document: back to back, cancelled, too short, silent, after a change of focus, into a password field, after a failed paste, and with something copied meanwhile |
 | `overlay` | The overlay of the app never takes the keyboard |
 | `shortcuts` | Every shortcut key, picked in Settings |
+| `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
+| `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |
 
 It uses a temporary data folder. When it ends or fails, it closes what it opened and gives back your clipboard, keyboard layout and focus.
@@ -145,6 +184,7 @@ Two more scripts measure one thing each. `scripts/bench.sh` compares every insta
 ## Known limits
 
 - English only.
+- RYM needs about a second after it opens, and 8 to 12 s the first time. A dictation key that you press while the menu bar item still says "Starting…" records nothing, and RYM does not tell you.
 - RYM finds a cut-off model file, but not one whose weights changed. Only the download has a checksum to compare.
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.

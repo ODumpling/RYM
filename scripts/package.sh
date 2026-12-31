@@ -1,0 +1,90 @@
+#!/bin/bash
+# Builds RYM.app for other Macs, checks it, and packs it as target/package/RYM-<version>-arm64.zip.
+# Takes about 1.5 minutes the first time. Needs an Apple silicon Mac and what README.md lists.
+#
+#   scripts/package.sh
+#
+# APPLE_SIGNING_IDENTITY  a code signing identity in your keychain; without it, the signature is ad hoc
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$(pwd -P)
+
+fail() {
+    echo "FAIL $*" >&2
+    exit 1
+}
+
+[ "$(uname -m)" = arm64 ] || fail "needs an Apple silicon Mac"
+for tool in cargo cmake npm; do
+    command -v "$tool" >/dev/null || fail "$tool is missing, see README.md"
+done
+# The C flags below would fall apart at a space.
+case $HOME$root in *\ *) fail "needs a folder without spaces in its path" ;; esac
+
+# whisper.cpp would use every instruction of this Mac's chip, and an M1 does not have those of an M3.
+export GGML_NATIVE=OFF
+# Panics and asserts name source files. Keep the folders of this Mac out of the app.
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/home"$'\x1f'"--remap-path-prefix=$root=/rym"
+export CFLAGS="-ffile-prefix-map=$HOME=/home -ffile-prefix-map=$root=/rym"
+export CXXFLAGS=$CFLAGS
+# Not shared with other builds, because Cargo would reuse a whisper.cpp that was built without these.
+out=$root/target/package
+export CARGO_TARGET_DIR=$out
+
+(cd desktop && npm ci --silent && npm run --silent tauri -- build -- --locked)
+
+app=$out/release/bundle/macos/RYM.app
+program=$app/Contents/MacOS/rym-desktop
+info() { plutil -extract "$1" raw "$app/Contents/Info.plist"; }
+version=$(info CFBundleShortVersionString)
+minimum=$(info LSMinimumSystemVersion)
+
+[ "$(lipo -archs "$program")" = arm64 ] || fail "not built for arm64 alone"
+[ "$(vtool -show-build "$program" | awk '$1 == "minos" { print $2 }')" = "$minimum" ] ||
+    fail "the program and Info.plist disagree about the minimum macOS version"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Not in the conditions below, where a tool that fails would look like one that finds nothing.
+otool -L "$program" | tail -n +2 >"$work/libraries"
+xcrun objdump -d --mattr=+all "$program" >"$work/code"
+strings -a "$program" >"$work/strings"
+# Prints the most common matches.
+finds() { grep "$@" | sort | uniq -c | sort -rn | awk 'NR <= 5; END { exit !NR }'; }
+if finds -vE '^\s+(/System/Library|/usr/lib)/' "$work/libraries"; then
+    fail "needs a library that is not part of macOS"
+fi
+newer='smmla|ummla|usmmla|usdot|sudot|bfdot|bfmmla|bfmlalb|bfmlalt|smstart'
+if finds -owE "$newer" "$work/code"; then
+    fail "uses instructions that an M1 does not have"
+fi
+if finds -F -e "$HOME" -e "$root" "$work/strings"; then
+    fail "contains folders of this Mac"
+fi
+
+zip=$out/RYM-$version-arm64.zip
+rm -f "$zip"
+ditto -c -k --keepParent "$app" "$zip"
+
+# What a person gets, not what was built.
+ditto -x -k "$zip" "$work"
+codesign --verify --deep --strict "$work/RYM.app"
+codesign -d --entitlements - --xml "$work/RYM.app" 2>/dev/null |
+    plutil -convert json -o - - | grep -qxF '{"com.apple.security.device.audio-input":true}' ||
+    fail "the entitlements are not the microphone alone"
+
+changes=$([ -z "$(git status --porcelain)" ] || echo ", with uncommitted changes")
+signature=$(codesign -dvv "$work/RYM.app" 2>&1)
+case $signature in
+*Signature=adhoc*) signed="ad hoc" ;;
+*"Authority=Developer ID Application"*) signed="Developer ID" ;;
+*) signed="another identity" ;;
+esac
+notarized=$(xcrun stapler validate -q "$work/RYM.app" 2>/dev/null && echo yes || echo no)
+cat <<END
+PASS RYM $version for macOS $minimum or later on Apple silicon
+     commit     $(git rev-parse --short HEAD)$changes
+     signature  $signed, notarized: $notarized
+     sha256     $(shasum -a 256 "$zip" | cut -d ' ' -f 1)
+     $zip
+END
