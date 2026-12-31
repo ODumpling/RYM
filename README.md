@@ -126,7 +126,7 @@ RYM can write names, terms and abbreviations your way, without a language model.
 - Copy Last Transcript in the menu has what RYM heard, also with the history off.
 - It is in `~/Library/Application Support/rym/settings/vocabulary.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with an empty vocabulary and keeps a copy as `vocabulary.json.unreadable`.
 
-The vocabulary does not help RYM to hear a name. [Why it does not try](docs/vocabulary.md) was measured. The command-line tool does not use it.
+The vocabulary does not help RYM to hear a name. [Measurements show why](docs/vocabulary.md). The command-line tool does not use it.
 
 ### History
 
