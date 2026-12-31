@@ -134,6 +134,8 @@ final class Page {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
         try waitFor("\(window.title) to be focused") { hasKeyboard }
+        // Other apps see the change up to 100 ms later, which is still sooner than a user acts.
+        pump(0.3)
         losses = 0
     }
 
@@ -305,9 +307,9 @@ func test(_ rym: URL, _ wav: String, _ expected: String, _ shots: String?) throw
         try other.focus()
     }
     try hold(in: other) {
-        try waitFor("the second take", timeout: 3) { overlay.text == "Recording 0:00" }
-        try check(
-            "the overlay is on the second display: \(overlay.frame!)", other.shares(overlay.frame!))
+        try waitFor("the second take on its display", timeout: 1) {
+            overlay.text == "Recording 0:00" && overlay.frame.map(other.shares) == true
+        }
         // Longer than the first take needs to fail.
         try pump(3.5) {
             try check("the newer recording stays: \(overlay.text)", overlay.text.hasPrefix("Recording"))
