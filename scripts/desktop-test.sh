@@ -8,7 +8,7 @@
 # RYM_APP          tests this RYM.app instead of building one
 # RYM_OFFLINE=1    denies RYM and all it starts the network, and nothing else on this Mac
 # RYM_ROUNDS       takes per side in timings, 10 at first
-# RYM_SCREENSHOTS  a folder for pictures of the overlay
+# RYM_SCREENSHOTS  a folder for pictures of the overlay and the modes
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
