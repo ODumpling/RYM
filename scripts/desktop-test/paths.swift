@@ -259,8 +259,10 @@ func testPaths(_ wav: URL, _ expected: String) throws {
         }
         // What RYM heard, the other modes, their texts, and what the user allowed only on this Mac.
         for request in service.requests {
-            // Only this header may have the key.
-            let head = request.head.replacingOccurrences(of: "Authorization: Bearer \(key)", with: "")
+            // Only this header may have the key, once.
+            var lines = request.head.components(separatedBy: "\r\n")
+            lines.firstIndex(of: "Authorization: Bearer \(key)").map { _ = lines.remove(at: $0) }
+            let head = lines.joined(separator: "\n")
             for marker in [
                 expected, "SELECTED", "COPIED", "Cloud", "Email", localPrompt, "ID-", "WRITTEN", "TextEdit", key,
             ] {
