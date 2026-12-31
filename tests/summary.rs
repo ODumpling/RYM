@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use rym::summary::{
-    Failure, Job, Prompt, Segment, SegmentId, Summary, TEMPLATE, Transcript, Writer,
+    Detail, Failure, Job, Prompt, Segment, SegmentId, Summary, TEMPLATE, Transcript, Writer,
 };
 
 /// Answers with these, one after the other, and remembers what it was asked.
@@ -93,7 +93,7 @@ fn a_reference_leads_from_the_overview_to_the_segments() {
     let [backup, plants] = &summary.tasks[..] else {
         panic!("{summary:?}");
     };
-    let detail = |detail: &Option<rym::summary::Detail>| {
+    let detail = |detail: &Option<Detail>| {
         let detail = detail.as_ref()?;
         Some((detail.text.clone(), detail.supported))
     };
@@ -131,6 +131,47 @@ fn what_the_model_makes_up_is_not_a_link_or_is_flagged() {
     assert_eq!(ids(&clean.what.sources), [110]);
     assert_eq!(clean.what.unsupported, ["5", "Daniel", "June", "Sarah"]);
     assert!(!clean.owner.as_ref().unwrap().supported);
+}
+
+#[test]
+fn reads_the_forms_that_small_models_use() {
+    let lines = [("Anna", "I'll book the room by Monday."); 9];
+    let mut script = Script::new([
+        "**DECISION:** None. They only talked.\n\
+         DECISION: none\n\
+         - TASK: Anna will book the room [1]\n\
+         * TASK: Sweep the yard [OWNER: Anna] | DUE: by Monday. [2]\n\
+         TASK: Feed the horses [3] [4], [5] | OWNER: Unassigned | DUE: Not specified\n\
+         3. TASK: Somebody will paint the door [6-8]\n\
+         Sure, here you are!",
+        "All [1]",
+    ]);
+    let summary = run(transcript(&lines), &mut script);
+    assert!(summary.decisions.is_empty());
+    let tasks: Vec<_> = summary.tasks.iter().collect();
+    let text = |detail: &Option<Detail>| detail.as_ref().map(|detail| detail.text.clone());
+    let shown = tasks.iter().map(|task| {
+        let sources = ids(&task.what.sources);
+        (
+            task.what.text.as_str(),
+            text(&task.owner),
+            text(&task.due),
+            sources,
+        )
+    });
+    let [anna, monday] = ["Anna", "by Monday"].map(|text| Some(text.to_string()));
+    let expected = [
+        ("Anna will book the room", anna.clone(), None, vec![100]),
+        ("Sweep the yard", anna, monday, vec![110]),
+        ("Feed the horses", None, None, vec![120, 130, 140]),
+        (
+            "Somebody will paint the door",
+            None,
+            None,
+            vec![150, 160, 170],
+        ),
+    ];
+    assert_eq!(shown.collect::<Vec<_>>(), expected);
 }
 
 #[test]

@@ -40,6 +40,10 @@ fn note(line: &str, part: &Range<usize>) -> Option<Note> {
         let (_, text) = line.split_once(name)?;
         Some((clean(text), kind))
     })?;
+    let named = |text: &str| (kind == Kind::Task).then(|| doer(text)).flatten();
+    let owner = owner.or_else(|| named(&text));
+    // "DECISION: None." is no decision.
+    let nothing = said(text.split('.').next()?).is_none();
     let note = Note {
         kind,
         text,
@@ -47,7 +51,15 @@ fn note(line: &str, part: &Range<usize>) -> Option<Note> {
         due,
         sources,
     };
-    (!note.text.is_empty()).then_some(note)
+    (!nothing).then_some(note)
+}
+
+/// Who does it in "Anna will book a hotel", which small models write instead of an owner.
+fn doer(task: &str) -> Option<String> {
+    let (doer, _) = task.split_once(" will ")?;
+    let short = doer.split(' ').count() <= 2 && doer.starts_with(char::is_uppercase);
+    let vague = ["They", "We", "It", "This", "That"].contains(&doer);
+    said(doer).filter(|_| short && !vague)
 }
 
 /// Reads running text. The references at the end of a sentence, or in it, are for what comes before them.
@@ -85,7 +97,7 @@ fn field<'a>(line: &'a str, name: &str) -> (&'a str, Option<String>) {
 fn clean(text: &str) -> String {
     let text = text.replace("**", "").replace(" .", ".").replace(" ,", ",");
     let text = text.trim_start_matches(|c: char| c.is_whitespace() || "-*•#|:.,;".contains(c));
-    let text = text.trim_end_matches(|c: char| c.is_whitespace() || "|,;".contains(c));
+    let text = text.trim_end_matches(|c: char| c.is_whitespace() || "|,;[".contains(c));
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -106,7 +118,7 @@ fn said(value: &str) -> Option<String> {
         "somebody",
     ];
     let value = clean(value);
-    let value = value.trim_matches(['.', '-', '"', '(', ')', '<', '>']);
+    let value = value.trim_matches(['.', '-', '"', '(', ')', '<', '>', ']']);
     let nothing = NOTHING.contains(&value.to_lowercase().as_str());
     (!nothing).then(|| value.to_owned())
 }

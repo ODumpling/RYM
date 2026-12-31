@@ -22,8 +22,8 @@ use rym::summary::{
 const PROGRAM: &str = env!("CARGO_BIN_EXE_rym-language-model");
 const HOUR: &str = include_str!("../../../tests/fixtures/meetings/hour.txt");
 const CLUB: &str = include_str!("../../../tests/fixtures/meetings/club.txt");
-/// The VM needs minutes for what takes a Mac seconds.
-const LONG: Duration = Duration::from_secs(1200);
+/// A VM needs minutes for what takes a Mac seconds, and other work can stop it for long.
+const LONG: Duration = Duration::from_secs(4 * 3600);
 
 fn model() -> PathBuf {
     std::env::var_os("RYM_LANGUAGE_MODEL").map_or_else(
