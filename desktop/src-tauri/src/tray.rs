@@ -1,5 +1,8 @@
 //! The menu bar item.
 
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
@@ -42,12 +45,48 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .build(app)?;
+    let opener = icon.clone();
+    icon.with_inner_tray_icon(move |inner| {
+        let main = MainThreadMarker::new()?;
+        let button = inner.ns_status_item()?.button(main)?;
+        let opener = MenuOpener::new(main, opener);
+        unsafe {
+            button.setTarget(Some(&opener));
+            button.setAction(Some(sel!(open:)));
+        }
+        // The button does not retain its target, and both last as long as the app.
+        std::mem::forget(opener);
+        Some(())
+    })?;
     app.manage(Tray {
         icon,
         status,
         pause,
     });
     Ok(())
+}
+
+define_class!(
+    /// Opens the menu for VoiceOver and other accessibility presses. Tauri opens it only for a
+    /// mouse, whose clicks do not reach the button.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = TrayIcon]
+    struct MenuOpener;
+
+    impl MenuOpener {
+        #[unsafe(method(open:))]
+        fn open(&self, _: Option<&AnyObject>) {
+            let _ = self.ivars().show_menu();
+        }
+    }
+);
+
+impl MenuOpener {
+    fn new(main: MainThreadMarker, icon: TrayIcon) -> Retained<Self> {
+        let this = Self::alloc(main).set_ivars(icon);
+        unsafe { msg_send![super(this), init] }
+    }
 }
 
 pub fn show(app: &AppHandle, status: &Status) {
