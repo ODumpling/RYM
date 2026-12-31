@@ -8,7 +8,7 @@ import { ShortcutsSection } from "./sections/ShortcutsSection";
 import "./settings.css";
 
 /** Settings from top to bottom. Each section loads and saves its own data. */
-const sections = [DictationSection, PermissionsSection, ShortcutsSection, ModelSection, HistorySection];
+const sections = [DictationSection, PermissionsSection, ModelSection, ShortcutsSection, HistorySection];
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

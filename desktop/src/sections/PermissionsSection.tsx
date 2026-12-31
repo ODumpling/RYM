@@ -14,7 +14,7 @@ export function PermissionsSection() {
       <h2 id="permissions">Permissions</h2>
       <p role="status">
         {missing.length > 0 &&
-          "Dictation stays off until macOS allows all of these. You can change every other setting now."}
+          "Dictation and changing shortcuts need all of these. You can choose a speech model now."}
       </p>
       <div className="group">
         {grants.map((grant) => (
