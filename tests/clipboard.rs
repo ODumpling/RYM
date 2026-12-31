@@ -1,9 +1,14 @@
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
 use anyhow::bail;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting};
 use objc2_foundation::{NSArray, NSData, NSString};
-use rym::paste::paste_with;
+use rym::audio::{Clip, Recording, Source};
+use rym::engine::{Engine, Event};
+use rym::paste::{Delivery, Snapshot};
 
 type Contents = Vec<Vec<(String, Vec<u8>)>>;
 
@@ -54,79 +59,146 @@ fn two_mixed_items() -> Contents {
 }
 
 #[test]
-fn the_target_reads_the_text_and_the_old_contents_come_back() {
+fn the_text_is_lent_until_it_is_received() {
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     write(&pasteboard, &two_mixed_items());
     let before = read(&pasteboard);
     assert_eq!(before, two_mixed_items());
 
-    let mut seen = None;
-    let pasted = paste_with(&pasteboard, "hello \u{1f44b}", || {
+    let mut polls = 0;
+    let send_paste = || {
         let types = pasteboard.types().unwrap();
         assert!(
             types
                 .iter()
                 .any(|kind| kind.to_string() == "org.nspasteboard.TransientType")
         );
-        seen = text(&pasteboard);
         Ok(())
-    })
-    .unwrap()
-    .unwrap();
+    };
+    let received = || {
+        polls += 1;
+        assert_eq!(text(&pasteboard).as_deref(), Some("hello \u{1f44b}"));
+        polls == 3
+    };
+    let delivery = Snapshot::take(&pasteboard)
+        .unwrap()
+        .lend("hello \u{1f44b}", send_paste, received)
+        .unwrap();
 
-    assert_eq!(seen.as_deref(), Some("hello \u{1f44b}"));
-    assert!(pasted.read_at.is_some() && pasted.restored);
+    assert_eq!(delivery, Delivery::Confirmed);
     assert_eq!(read(&pasteboard), before);
+}
+
+fn copied_by_the_user() -> Contents {
+    vec![vec![(
+        "public.utf8-plain-text".to_owned(),
+        b"copied by the user".to_vec(),
+    )]]
 }
 
 #[test]
 fn something_copied_meanwhile_is_kept() {
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     write(&pasteboard, &two_mixed_items());
-    let copied = vec![vec![(
-        "public.utf8-plain-text".to_owned(),
-        b"copied by the user".to_vec(),
-    )]];
-    let pasted = paste_with(&pasteboard, "hello", || {
-        assert_eq!(text(&pasteboard).as_deref(), Some("hello"));
-        write(&pasteboard, &copied);
+    let send_paste = || {
+        write(&pasteboard, &copied_by_the_user());
         Ok(())
-    })
-    .unwrap()
-    .unwrap();
-    assert!(!pasted.restored);
-    assert_eq!(read(&pasteboard), copied);
+    };
+    Snapshot::take(&pasteboard)
+        .unwrap()
+        .lend("hello", send_paste, || true)
+        .unwrap();
+    assert_eq!(read(&pasteboard), copied_by_the_user());
 }
 
 #[test]
-fn a_failed_or_unread_paste_still_restores() {
+fn something_copied_just_before_is_kept() {
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     write(&pasteboard, &two_mixed_items());
+    let snapshot = Snapshot::take(&pasteboard).unwrap();
+    write(&pasteboard, &copied_by_the_user());
+    assert!(
+        snapshot
+            .lend("hello", || unreachable!(), || unreachable!())
+            .is_err()
+    );
+    assert_eq!(read(&pasteboard), copied_by_the_user());
+}
 
-    assert!(paste_with(&pasteboard, "hello", || bail!("no keyboard")).is_err());
-    assert_eq!(read(&pasteboard), two_mixed_items());
-
-    let pasted = paste_with(&pasteboard, "hello", || Ok(()))
-        .unwrap()
-        .unwrap();
-    assert!(pasted.read_at.is_none() && pasted.restored);
-    assert_eq!(read(&pasteboard), two_mixed_items());
+#[test]
+fn a_failed_paste_still_restores() {
+    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    write(&pasteboard, &two_mixed_items());
+    let lend = |send_paste: fn() -> anyhow::Result<()>, received: fn() -> bool| {
+        let delivery = Snapshot::take(&pasteboard)
+            .unwrap()
+            .lend("hello", send_paste, received);
+        assert_eq!(read(&pasteboard), two_mixed_items());
+        delivery
+    };
+    assert!(lend(|| bail!("no keyboard"), || true).is_err());
+    assert!(lend(|| Ok(()), || panic!("no answer")).is_err());
+    assert_eq!(lend(|| Ok(()), || false).unwrap(), Delivery::Unconfirmed);
 }
 
 #[test]
 fn an_empty_clipboard_ends_empty() {
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     pasteboard.clearContents();
-    paste_with(&pasteboard, "hello", || Ok(())).unwrap();
+    Snapshot::take(&pasteboard)
+        .unwrap()
+        .lend("hello", || Ok(()), || true)
+        .unwrap();
     assert_eq!(read(&pasteboard), Contents::new());
 }
 
-#[test]
-fn empty_text_touches_nothing() {
+struct Silence;
+
+impl Source for Silence {
+    fn open(&mut self) -> anyhow::Result<Box<dyn Recording>> {
+        Ok(Box::new(Silence))
+    }
+}
+
+impl Recording for Silence {
+    fn finish(self: Box<Self>) -> anyhow::Result<Clip> {
+        Clip::from_interleaved(&[0.0], 1, Clip::RATE)
+    }
+}
+
+/// Shuts an engine down while its paste is in progress, waits as a quitting host does, and returns
+/// what is left on the clipboard.
+fn quit_during_paste(meanwhile: impl FnOnce(&NSPasteboard)) -> Contents {
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     write(&pasteboard, &two_mixed_items());
-    let count = pasteboard.changeCount();
-    let pasted = paste_with(&pasteboard, "", || unreachable!()).unwrap();
-    assert!(pasted.is_none());
-    assert_eq!(pasteboard.changeCount(), count);
+    let name = pasteboard.name().to_string();
+    let (sent_tx, sent) = channel();
+    let aim = move || {
+        let (name, sent) = (name.clone(), sent_tx.clone());
+        move |text: &str| {
+            let pasteboard = NSPasteboard::pasteboardWithName(&NSString::from_str(&name));
+            Snapshot::take(&pasteboard)?.lend(text, || Ok(sent.send(())?), || false)
+        }
+    };
+    let (engine, events) = Engine::new(Box::new(Silence), |_| Ok("hello".to_owned()), aim);
+    engine.start();
+    engine.stop();
+    sent.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(text(&pasteboard).as_deref(), Some("hello"));
+    engine.shutdown();
+    meanwhile(&pasteboard);
+    let last = events.iter().last();
+    assert!(matches!(last, Some(Event::Delivered { .. })), "{last:?}");
+    read(&pasteboard)
+}
+
+#[test]
+fn quitting_during_a_paste_restores_the_clipboard() {
+    assert_eq!(quit_during_paste(|_| {}), two_mixed_items());
+}
+
+#[test]
+fn quitting_during_a_paste_keeps_something_newer() {
+    let left = quit_during_paste(|pasteboard| write(pasteboard, &copied_by_the_user()));
+    assert_eq!(left, copied_by_the_user());
 }
