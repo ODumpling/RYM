@@ -13,7 +13,7 @@ use rym::context::{
 };
 use rym::engine::{Engine, Event, TakeId};
 use rym::format::{Formatter, Provider, Request};
-use rym::mode::{CustomMode, Mode};
+use rym::mode::{CustomMode, Mode, ModelChoice};
 use rym::paste::{Delivery, Skipped};
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -82,6 +82,7 @@ impl Desk {
                     prompt: String::new(),
                     examples: Vec::new(),
                     context,
+                    model: ModelChoice::Off,
                 }),
             }),
             provider: Box::new(move |_| {

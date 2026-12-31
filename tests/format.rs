@@ -9,7 +9,7 @@ use rym::audio::Clip;
 use rym::context::{Place, Sources};
 use rym::engine::{Engine, Event};
 use rym::format::{Formatter, Provider, Request, TIMEOUT};
-use rym::mode::{CustomMode, Mode};
+use rym::mode::{CustomMode, Mode, ModelChoice};
 use rym::paste::Delivery;
 
 const LIMIT: Duration = Duration::from_secs(5);
@@ -21,6 +21,7 @@ fn custom(name: &str) -> Mode {
         prompt: format!("prompt of {name}"),
         examples: Vec::new(),
         context: Sources::default(),
+        model: ModelChoice::Off,
     })
 }
 

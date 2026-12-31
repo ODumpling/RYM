@@ -4,7 +4,15 @@ import { useLive } from "../live";
 
 /** These mirror src/mode.rs. */
 type Example = { spoken: string; written: string };
-type Mode = { id: string; name: string; prompt: string; examples: Example[]; context: Context };
+type ModelChoice = "off" | "local" | "cloud";
+type Mode = {
+  id: string;
+  name: string;
+  prompt: string;
+  examples: Example[];
+  context: Context;
+  model: ModelChoice;
+};
 
 /** These mirror src/context.rs. Turning a source off also takes back "remote". */
 type Access = "off" | "local" | "remote";
@@ -22,6 +30,7 @@ const blank: Draft = {
   prompt: "",
   examples: [],
   context: { selected_text: "off", clipboard: "off" },
+  model: "off",
 };
 
 export function ModesSection() {
@@ -143,7 +152,7 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    invoke("save_mode", { draft: { id: draft.id, name, prompt, examples, context } }).then(
+    invoke("save_mode", { draft: { ...draft, name, prompt, examples, context } }).then(
       close,
       setProblem,
     );
