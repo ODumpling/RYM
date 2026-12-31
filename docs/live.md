@@ -51,9 +51,11 @@ One run of `scripts/live.sh`, with a reading every 0.5 s at most:
 
 The first text counts from the start of the recording, the last two columns from its end. The decoder was busy for half to nearly all of the time. Here, Whisper may try again when it doubts a stable text, as a transcript of a meeting needs it. The preview in the app never tries twice and rests between the readings, for twice as long as one took but at most 2 s.
 
+In the app, with the 4.8 s fixture, the text was in the field 1.52 s (1.30–1.75) after the release with the preview, and 1.45 s (1.31–1.61) without it: medians of 12 takes each, in turns, with releases at different moments of a reading. That is 5% more, less than the takes differ among themselves. The first words were on the screen 0.9 to 1.2 s after the press. `scripts/desktop-test.sh preview` measures this.
+
 ## Memory
 
-The peak for all these clips was 631 MB with complete clips only and 775 MB with live text too, in the VM and with `base.en`. The 144 MB are a second state of the decoder. It is needed: with one state for both, the text of a complete clip changed after a live reading. The example checks after each clip that it does not. The default model was not measured, because it is too slow for a preview in the VM. RYM frees this memory when you switch the preview off.
+The peak for all these clips was 631 MB with complete clips only and 775 MB with live text too, in the VM and with `base.en`. The 144 MB are a second state of the decoder. It is needed: with one state for both, the text of a complete clip changed after a live reading. The example checks after each clip that it does not. The default model was not measured, because it is too slow for a preview in the VM. The app took 507 MB after a take with the preview and 395 MB without. RYM frees this memory when you switch the preview off.
 
 ## Speech that is hard to hear
 
@@ -67,11 +69,12 @@ Wrong words, complete clip and windows, with speech from `say` and sounds made f
 | Speech, noise 5 dB softer | 60 | 3 | 7 | 3 |
 | Speech, music 10 dB softer | 60 | 1 | 1 | |
 | Speech, music 5 dB softer | 60 | 1 | 1 | |
-| 44 s of fast speech without a pause | 221 | 4 | 4 | |
-| The same, compressed until it is as loud everywhere | 221 | nothing | 16 | |
-| A voice 26 dB softer, right after a loud one | 35 | 2 | 2 | |
+| 44 s of fast speech without a pause | 221 | 4 | 5 | |
+| The same, compressed until it is as loud everywhere | 221 | nothing | 27 | |
+| A voice 26 dB softer, right after a loud one | 35 | 2 | 3 | |
 | Quiet room, or a muted input | 0 | nothing | nothing | nothing |
-| Fan, hiss, music or typing, without speech | 0 | | nothing | "Thank you." or "so" for most windows |
+| Fan, hiss or music, without speech | 0 | nothing | nothing | "Thank you." or "so" for most windows |
+| Loud typing, without speech | 0 | 0 to 11 words, another number each time | nothing | "Thank you." |
 
 - The first rule asked for 10 dB above the background, as the check for silence of a complete clip still does. It lost the soft voice and the compressed speech without a trace, and cut the speech in noise in the middle of words, with 38 of 60 wrong.
 - `base.en` says how likely it is that nobody speaks. That was at least 0.44 for the sounds without speech and at most 0.13 for speech, so text above 0.4 is dropped. The default model always says 0, so it invents words for loud noise, as it does for a complete clip.
