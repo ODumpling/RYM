@@ -100,6 +100,9 @@ func press(_ element: AXUIElement) { AXUIElementPerformAction(element, kAXPressA
 
 // MARK: Keys
 
+/// What a check could not put back.
+var leftovers: [String] = []
+
 struct Key {
     let name: String
     let code: CGKeyCode
@@ -129,9 +132,11 @@ let space = Key(name: "Space", code: 49), letter = Key(name: "K", code: 40)
 let rightOption = key("Right Option"), leftOption = key("Left Option"), shift = key("Left Shift")
 let rightCommand = key("Right Command"), f13 = key("F13")
 
-/// The processes that may get a key that types. Everything else on this Mac is the user's.
+/// The processes that may get a key. Everything else on this Mac is the user's.
 var ours: Set<pid_t> = [getpid()]
 var withheld = 0
+/// The keys that this process holds down.
+var pressed: [CGKeyCode: Key] = [:]
 /// Someone else's keys cancel a hold, so a failure names them.
 var otherKeys = 0
 
@@ -156,7 +161,7 @@ func keyboardOwner() -> pid_t {
     if let focused = element(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute) {
         AXUIElementGetPid(focused, &pid)
     }
-    return pid
+    return pid != 0 ? pid : NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
 }
 
 var lastCommand = Date.distantPast
@@ -167,8 +172,13 @@ func post(_ key: Key, down: Bool, repeats: Bool = false, with held: UInt64 = 0) 
         pump(0.8 - Date().timeIntervalSince(lastCommand))
         lastCommand = Date()
     }
-    if down, key.flags == nil, !ours.contains(keyboardOwner()) {
-        withheld += 1
+    if down {
+        guard ours.contains(keyboardOwner()) else {
+            withheld += 1
+            return
+        }
+        pressed[key.code] = key
+    } else if pressed.removeValue(forKey: key.code) == nil {
         return
     }
     let source = CGEventSource(stateID: .hidSystemState)
@@ -185,11 +195,7 @@ func tap(_ key: Key, with held: UInt64 = 0) {
 }
 
 func releaseEveryKey() {
-    let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
-    for key in modifiers where flags & key.flags! == key.flags! { post(key, down: false) }
-    for key in functions where CGEventSource.keyState(.combinedSessionState, key: key.code) {
-        post(key, down: false)
-    }
+    for key in pressed.values { post(key, down: false) }
 }
 
 // MARK: Where text goes
@@ -402,7 +408,10 @@ final class RYM {
 
     /// Leaves neither the process nor its folder, whatever state they are in.
     func stop() {
-        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        if process.isRunning {
+            kill(process.processIdentifier, SIGKILL)
+            process.waitUntilExit()
+        }
         Self.logs += "--- \(host.rawValue)\n\(log)"
         try? FileManager.default.removeItem(at: folder)
     }

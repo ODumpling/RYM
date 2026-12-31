@@ -20,6 +20,7 @@ final class Document: Target {
         ) { app, _ in DispatchQueue.main.async { opened = app } }
         try waitFor("TextEdit to launch") { opened != nil }
         app = opened!
+        ours.insert(app.processIdentifier)
     }
 
     var axApp: AXUIElement { AXUIElementCreateApplication(app.processIdentifier) }
@@ -93,16 +94,17 @@ func testTextEdit(_ host: RYM.Host, _ wav: URL, _ expected: String) throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     var documents: [Document] = []
     defer {
-        do {
-            for document in documents { try document.close() }
-            if let app = documents.first?.app {
-                app.terminate()
-                try waitFor("TextEdit to quit") { app.isTerminated }
-            }
-            try? FileManager.default.removeItem(at: folder)
-        } catch {
-            print("cleanup: \(error); leaving \(folder.path)")
+        let before = leftovers.count
+        func attempt(_ body: () throws -> Void) {
+            do { try body() } catch { leftovers.append("\(error), in \(folder.path)") }
         }
+        for document in documents { attempt { try document.close() } }
+        // Only the one that this check opened, because none ran before.
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit") {
+            app.terminate()
+            attempt { try waitFor("TextEdit to quit") { app.isTerminated } }
+        }
+        if leftovers.count == before { try? FileManager.default.removeItem(at: folder) }
     }
     let rym = try RYM(host, hears: wav)
     defer { rym.stop() }
@@ -197,6 +199,17 @@ func testTextEdit(_ host: RYM.Host, _ wav: URL, _ expected: String) throws {
     defer { secure.window.close() }
     try secure.focus()
     try rym.logs("not pasted: this is a password field") { try dictate(in: secure) }
+    if host == .cli {
+        let paste = Process()
+        let errors = Pipe()
+        paste.executableURL = host.url
+        paste.arguments = ["paste", "secret"]
+        paste.standardError = errors
+        try paste.run()
+        try waitFor("rym paste to end") { !paste.isRunning }
+        let message = String(decoding: errors.fileHandleForReading.availableData, as: UTF8.self)
+        try check("rym paste refuses a password field: \(message)", message.contains("password field"))
+    }
     secure.window.close()
     try check("the clipboard was not used", NSPasteboard.general.changeCount == untouched)
     print("PASS nothing pasted after a change of focus, or into a password field")
@@ -227,6 +240,7 @@ func testTextEdit(_ host: RYM.Host, _ wav: URL, _ expected: String) throws {
     try quiet.focus()
     try dictateUnconfirmed { try rym.quit() }
     try check("the clipboard is byte-identical after RYM quit", readClipboard() == clipboard)
+    try check("RYM reports the paste it quit during", rym.count("cannot confirm") == 3)
     let printed = host == .cli ? String(repeating: expected + "\n", count: 10) : ""
     try check("each text was printed only by the tool, once: \(rym.printed)", rym.printed == printed)
     try check("the log has no text", !rym.log.contains(expected))

@@ -10,13 +10,12 @@ func summary(_ values: [Double]) -> String {
 func measureFirstLaunch(_ wav: URL) throws {
     let page = Page("first launch")
     defer { page.window.close() }
+    var early = 0
     print("first launch->ready, before macOS has compiled the GPU code")
     for host in RYM.Host.allCases {
         var times: [Double] = []
         for _ in 0..<3 {
-            let id = "io.github.odumpling.rym.first-launch-\(getpid())"
-            let rym = try RYM(host, hears: wav)
-            defer { rym.stop() }
+            let id = "io.github.odumpling.rym.first-launch-\(UUID().uuidString)"
             let cache = URL(filePath: String(
                 cString: [CChar](unsafeUninitializedCapacity: Int(PATH_MAX)) {
                     $1 = confstr(_CS_DARWIN_USER_CACHE_DIR, $0.baseAddress, $0.count)
@@ -25,6 +24,8 @@ func measureFirstLaunch(_ wav: URL) throws {
             let traces = [cache, library.appending(path: "Caches"), library.appending(path: "WebKit")]
                 .map { $0.appending(path: id) }
             defer { for trace in traces { try? FileManager.default.removeItem(at: trace) } }
+            let rym = try RYM(host, hears: wav)
+            defer { rym.stop() }
 
             let copy = rym.folder.appending(path: "RYM.app")
             let contents = copy.appending(path: "Contents")
@@ -48,16 +49,23 @@ func measureFirstLaunch(_ wav: URL) throws {
             try check("the copy is signed", sign.terminationStatus == 0)
 
             try page.focus()
-            var early = false
+            var (pressed, released) = (false, false)
             times.append(
                 try rym.start(program) { elapsed in
-                    // A hold in the middle of the launch.
-                    if elapsed > 3, !early {
-                        early = true
-                        try hold(in: page) { pump(0.5) }
+                    // A hold in the middle of the launch. It must not delay the look for "ready".
+                    if elapsed > 1, !pressed {
+                        pressed = true
+                        early += 1
+                        try checkKeyboard(page)
+                        post(rightOption, down: true)
+                    }
+                    if elapsed > 1.5, !released {
+                        released = true
+                        post(rightOption, down: false)
                     }
                 })
-            try check("the launch took long enough for the early hold", early)
+            post(rightOption, down: false)
+            pump(0.1)
             try check("a hold before RYM is ready does nothing", rym.count("recording,") == 0)
             try page.focus()
             try hold(in: page) {
@@ -66,7 +74,7 @@ func measureFirstLaunch(_ wav: URL) throws {
         }
         print("  \(host)  \(summary(times))")
     }
-    print("  a hold before ready started no recording, and the first one after it did, each time")
+    print("  \(early) holds before ready started no recording, and the first one after it always did")
 }
 
 /// The app and the tool on the same model, clip and window. Every number is for a take whose text
@@ -115,12 +123,15 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
                     return page.text.string == expected
                 }
             }
-            let line = side.rym.log.components(separatedBy: "release->transcript ").last!
-            times[i][0].append(Double(line.prefix { $0.isNumber })! / 1000)
-            times[i][1].append(page.text.read!.timeIntervalSince(released))
+            // The host logs one line per finished take, so its last one is about this take.
+            let line = side.rym.log.components(separatedBy: "release->transcript ").last ?? ""
+            guard let transcript = Double(line.prefix { $0.isNumber }), let read = page.text.read
+            else { throw Failure("no time for the transcript or the clipboard") }
+            times[i][0].append(transcript / 1000)
+            times[i][1].append(read.timeIntervalSince(released))
             times[i][2].append(arrived.timeIntervalSince(released))
-            if times[i][0].last! > 1 {
-                print("  slow: \(side.rym.host) \(line.prefix { $0.isNumber }) ms at \(released.formatted(date: .omitted, time: .standard))")
+            if transcript > 1000 {
+                print("  slow: \(side.rym.host) \(Int(transcript)) ms at \(released.formatted(date: .omitted, time: .standard))")
             }
         }
     }

@@ -33,14 +33,20 @@ final class App {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == rym.process.processIdentifier
     }
 
-    func openSettings() throws {
-        press(tray!)
-        var item: AXUIElement?
-        try waitFor("the menu") {
-            item = tree(tray!).first { isNamed("Settings…", $0) }
-            return item != nil
+    /// Waits for the element, then presses it.
+    func press(_ what: String, _ find: () -> AXUIElement?) throws {
+        try waitFor(what) {
+            guard let element = find() else { return false }
+            AXUIElementPerformAction(element, kAXPressAction as CFString)
+            return true
         }
-        press(item!)
+    }
+
+    func openSettings() throws {
+        try press("the menu bar item") { tray }
+        try press("Settings… in the menu") {
+            tray.flatMap { tree($0).first { isNamed("Settings…", $0) } }
+        }
         try waitFor("Settings") { isInFront && !row("Hands-free").isEmpty }
     }
 
@@ -61,8 +67,7 @@ final class App {
     }
 
     func click(_ title: String, _ label: String) throws {
-        try waitFor("\(title): \(label)") { button(title, label) != nil }
-        press(button(title, label)!)
+        try press("\(title): \(label)") { button(title, label) }
     }
 
     func expect(_ title: String, _ text: String) throws {

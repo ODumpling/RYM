@@ -23,6 +23,10 @@ guard names.allSatisfy(tests.map(\.key).contains) else {
     print("tests: \(tests.map(\.key).joined(separator: " "))")
     exit(2)
 }
+guard rounds > 0 else {
+    print("RYM_ROUNDS must be at least 1")
+    exit(2)
+}
 guard AXIsProcessTrusted() else {
     print("FAIL needs Accessibility permission")
     exit(1)
@@ -54,6 +58,7 @@ for (name, run) in tests where names.isEmpty || names.contains(name) {
     TISSelectInputSource(layout)
     writeClipboard(clipboard)
 }
+for leftover in leftovers { print("FAIL cleanup: \(leftover)") }
 pump(0.1)
 previousApp?.activate()
-exit(failed ? 1 : 0)
+exit(failed || !leftovers.isEmpty ? 1 : 0)
