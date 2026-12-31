@@ -201,6 +201,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
 | `apps` | An app picked in Settings gets its mode and the formatted text, and one dictation there Plain. An unknown app and a rule without its mode get the default |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
+| `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |
 
