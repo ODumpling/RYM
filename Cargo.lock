@@ -2966,8 +2966,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "core-foundation",
+ "dispatch2",
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-quartz-core",
  "rym",
  "serde",
  "serde_json",

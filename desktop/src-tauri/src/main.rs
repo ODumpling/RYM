@@ -6,6 +6,7 @@
 mod dictation;
 mod download;
 mod model;
+mod overlay;
 mod shortcuts;
 mod status;
 mod store;
@@ -33,6 +34,8 @@ fn main() -> Result<()> {
         .manage(store)
         .manage(Dictation::default())
         .manage(Model::default())
+        // Without a window at launch, the activation would wait for the overlay and take the keyboard.
+        .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
             dictation::status,
             dictation::start_dictation,
@@ -42,6 +45,11 @@ fn main() -> Result<()> {
             model::use_default_model,
             model::download_model,
             model::cancel_download,
+            overlay::overlay,
+            overlay::overlay_drawn,
+            overlay::overlay_sound,
+            overlay::overlay_copy,
+            overlay::overlay_dismiss,
             shortcuts::shortcuts,
             shortcuts::pick_shortcut,
             shortcuts::cancel_pick,
@@ -50,6 +58,7 @@ fn main() -> Result<()> {
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             tray::create(app.handle())?;
+            overlay::create(app.handle())?;
             dictation::start(app.handle(), true);
             Ok(())
         })

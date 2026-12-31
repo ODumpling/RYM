@@ -100,6 +100,7 @@ mod tests {
     use std::time::Duration;
 
     use anyhow::anyhow;
+    use rym::audio::Level;
     use rym::engine::Stage;
 
     use super::*;
@@ -110,6 +111,7 @@ mod tests {
         Event::Recording {
             take: TakeId(take),
             opened_in: TIME,
+            level: Level::default(),
         }
     }
 

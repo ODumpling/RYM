@@ -1,0 +1,143 @@
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#fff, #2a2a2a);
+  --line: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.16));
+  --text: light-dark(#1d1d1f, #f5f5f7);
+  --secondary: light-dark(#5c5c61, #a6a6ab);
+  --recording: light-dark(#d70015, #ff6961);
+  --button: light-dark(#f0f0f2, #4a4a4c);
+  font: 13px/1.4 -apple-system, system-ui, sans-serif;
+  background: var(--surface);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+  cursor: default;
+  user-select: none;
+}
+
+/* The panel clips the page to rounded corners of 14px. Until it has a size, only this has one. */
+.box {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 400px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 14px;
+}
+
+.time {
+  min-width: 4ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+}
+
+.meter i {
+  width: 3px;
+  height: calc(3px + 19px * var(--level));
+  border-radius: 1.5px;
+  background: var(--recording);
+}
+
+/* Nothing moves: the bars light up from the left with the level. */
+@media (prefers-reduced-motion: reduce) {
+  .meter i {
+    height: 14px;
+    opacity: 0.25;
+  }
+
+  .meter i[data-lit] {
+    opacity: 1;
+  }
+}
+
+.spinner {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--line);
+    border-top-color: var(--secondary);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 10px 10px 14px;
+}
+
+.notice h1 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.notice p {
+  margin: 0;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* Errors come from macOS and the engine, in lower case. */
+.notice p::first-letter {
+  text-transform: uppercase;
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+button {
+  min-height: 28px;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--button);
+  color: inherit;
+  font: inherit;
+}
+
+button:active {
+  filter: brightness(0.9);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
