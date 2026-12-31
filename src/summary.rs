@@ -146,9 +146,6 @@ const ANSWER: usize = 1024;
 
 /// The most text of one part, in bytes. A small model overlooks more in a longer one, even if it fits.
 const PART: usize = 4000;
-fn part() -> usize {
-    std::env::var("RYM_PART").map_or(PART, |p| p.parse().unwrap())
-}
 
 /// One summary in the making. After a failure or a cancellation, `run` goes on where it stopped, with the
 /// same writer or another one.
@@ -225,7 +222,7 @@ impl Job {
             size += segment.text.len();
             size
         });
-        let count = sizes.take_while(|size| *size <= part()).count();
+        let count = sizes.take_while(|size| *size <= PART).count();
         let mut end = self.read + count.clamp(1, most);
         // Seldom more than once, for a small context or a language with many tokens.
         while end > self.read + 1 && writer.room(&self.notes_prompt(self.read..end))? < ANSWER {

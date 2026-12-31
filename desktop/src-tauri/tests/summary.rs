@@ -314,17 +314,17 @@ fn sum_up(meeting: &str) {
         start.elapsed()
     );
     drop(writer);
-    println!(
-        "The helper took at most {:.2} GB",
-        most_memory() as f64 / 1e9
-    );
+    let usage = usage();
+    let cpu = usage.ru_utime.tv_sec + usage.ru_stime.tv_sec;
+    let memory = usage.ru_maxrss as f64 / 1e9;
+    println!("The helper took {cpu} s of CPU time and at most {memory:.2} GB");
 }
 
-/// Of the largest child that has ended, in bytes, with the model file that is mapped into it.
-fn most_memory() -> i64 {
+/// Of the helper, once it has ended. The memory includes the model file, which is mapped into it.
+fn usage() -> libc::rusage {
     let mut usage = unsafe { std::mem::zeroed::<libc::rusage>() };
     unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) };
-    usage.ru_maxrss
+    usage
 }
 
 fn small(lines: &[(&str, &str)]) -> Transcript {
