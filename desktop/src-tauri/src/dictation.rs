@@ -1,6 +1,5 @@
 //! Starts, pauses and releases the engine.
 
-use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -9,11 +8,11 @@ use std::time::Duration;
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
 use rym::audio::{self, Clip, Microphone, Source};
 use rym::engine::{Engine, Event};
-use rym::transcribe::{self, Transcriber};
 use rym::{hotkey, paste};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::model::{self, Model};
 use crate::status::{Status, Takes};
 use crate::store::Store;
 use crate::{show_settings, tray};
@@ -61,7 +60,7 @@ impl Dictation {
         }
     }
 
-    /// Releases the microphone, the hotkey and the model before the app exits. Call it on the main
+    /// Releases the microphone and the hotkey before the app exits. Call it on the main
     /// thread. It keeps the run loop going, because a delivery needs it.
     pub fn release(&self) {
         loop {
@@ -86,7 +85,7 @@ pub fn status(dictation: State<Dictation>) -> Status {
 
 #[tauri::command]
 pub fn start_dictation(app: AppHandle) {
-    start(&app);
+    start(&app, false);
 }
 
 #[tauri::command]
@@ -95,7 +94,8 @@ pub fn set_paused(app: AppHandle, paused: bool) {
 }
 
 /// Checks the setup, loads the model and starts the engine. Does nothing if it already started.
-pub fn start(app: &AppHandle) {
+/// With `show_problems`, a problem opens Settings.
+pub fn start(app: &AppHandle, show_problems: bool) {
     match &mut *app.state::<Dictation>().phase() {
         phase @ Phase::Stopped(_) => *phase = Phase::Checking,
         _ => return,
@@ -114,8 +114,10 @@ pub fn start(app: &AppHandle) {
                 vec!["Dictation stopped unexpectedly.".into()]
             }
             Err(problems) => {
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || show_settings(&handle));
+                if show_problems {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || show_settings(&handle));
+                }
                 problems
             }
         };
@@ -139,23 +141,26 @@ pub fn pause(app: &AppHandle, paused: bool) {
 
 fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
     let problem = |error: anyhow::Error| vec![format!("{error:#}")];
-    let model = transcribe::default_model().map_err(problem)?;
     let audio_file = std::env::var_os("RYM_AUDIO_FILE");
-    let problems = missing_setup(&model, audio_file.is_none());
-    if !problems.is_empty() {
-        return Err(problems);
-    }
+    let mut problems = missing_permissions(audio_file.is_none());
 
     if !enter(app, Phase::Loading) {
         return Err(Vec::new());
+    }
+    // Also without the permissions, so that Settings can show whether the model works.
+    if !model::open(app).map_err(problem)? {
+        problems.insert(0, "Choose or download a speech model below.".into());
+    }
+    if !problems.is_empty() {
+        return Err(problems);
     }
     let source: Box<dyn Source> = match audio_file {
         Some(path) => Box::new(Clip::from_wav(path.as_ref()).map_err(problem)?),
         None => Box::new(Microphone::default()),
     };
-    let mut transcriber = Transcriber::load(&model).map_err(problem)?;
-    let (engine, events) =
-        Engine::new(source, move |clip| transcriber.transcribe(clip), paste::aim);
+    let handle = app.clone();
+    let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
+    let (engine, events) = Engine::new(source, transcribe, paste::aim);
     let Saved { paused } = app.state::<Store>().load("dictation");
     if paused {
         engine.pause();
@@ -170,14 +175,11 @@ fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
 }
 
 /// macOS asks for each permission the first time only.
-fn missing_setup(model: &Path, microphone: bool) -> Vec<String> {
+fn missing_permissions(microphone: bool) -> Vec<String> {
     let permission = |pane: &str, purpose: &str| {
         format!("Allow RYM in System Settings > Privacy & Security > {pane} {purpose}.")
     };
     let mut problems = Vec::new();
-    if !model.is_file() {
-        problems.push(format!("Put a speech model at {}.", model.display()));
-    }
     if microphone && audio::ensure_microphone_access().is_err() {
         problems.push(permission("Microphone", "to record your voice"));
     }

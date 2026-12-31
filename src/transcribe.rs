@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -6,6 +7,7 @@ use whisper_rs::{
 };
 
 use crate::audio::Clip;
+use crate::model_file;
 
 const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
@@ -27,12 +29,17 @@ impl Transcriber {
                 path = model.display(),
             );
         }
+        let failed = || format!("cannot load model {}", model.display());
+        File::open(model)
+            .map_err(Into::into)
+            .and_then(model_file::check)
+            .with_context(failed)?;
         whisper_rs::install_logging_hooks();
         let mut params = WhisperContextParameters::default();
         params.flash_attn(true);
         let state = WhisperContext::new_with_params(model, params)
             .and_then(|context| context.create_state())
-            .with_context(|| format!("cannot load model {}", model.display()))?;
+            .with_context(failed)?;
         let mut transcriber = Self(state);
         transcriber.infer(&[])?;
         Ok(transcriber)
