@@ -67,6 +67,15 @@ Move `RYM.app` to Applications and open it. It lives in the menu bar and has no 
 - Pause discards a recording in progress. RYM does not record until you choose Resume, even if you quit and reopen it.
 - Opening a second copy does nothing while RYM runs.
 
+### History
+
+RYM keeps no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
+
+- They are in `~/Library/Application Support/rym/history.sqlite3`, which RYM does not encrypt. Only your macOS account can read it.
+- If you turn it off, RYM saves nothing new. What it saved stays until you delete it.
+- Deleting also overwrites the text in the file and in its search index. Clear History removes the file. A backup, such as Time Machine, can still have an older copy.
+- If RYM cannot save a dictation, it still pastes the text, and Settings shows the reason.
+
 ## Run in a terminal
 
 ```sh

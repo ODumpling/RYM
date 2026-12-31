@@ -5,6 +5,7 @@
 
 mod dictation;
 mod download;
+mod history;
 mod model;
 mod overlay;
 mod shortcuts;
@@ -18,6 +19,7 @@ use anyhow::{Context, Result};
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::dictation::Dictation;
+use crate::history::History;
 use crate::model::Model;
 use crate::shortcuts::ShortcutSettings;
 use crate::store::Store;
@@ -54,11 +56,17 @@ fn main() -> Result<()> {
             shortcuts::pick_shortcut,
             shortcuts::cancel_pick,
             shortcuts::reset_shortcut,
+            history::history,
+            history::enable_history,
+            history::search_history,
+            history::delete_dictation,
+            history::clear_history,
         ])
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             tray::create(app.handle())?;
             overlay::create(app.handle())?;
+            history::create(app.handle())?;
             dictation::start(app.handle(), true);
             Ok(())
         })
@@ -78,6 +86,7 @@ fn main() -> Result<()> {
         RunEvent::Exit => {
             app.state::<Dictation>().release();
             app.state::<Model>().release();
+            app.state::<History>().release();
         }
         _ => {}
     });

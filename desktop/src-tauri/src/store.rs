@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 /// A folder with one JSON file per feature, so that features do not share a format or a writer.
+#[derive(Clone)]
 pub struct Store(PathBuf);
 
 impl Store {
