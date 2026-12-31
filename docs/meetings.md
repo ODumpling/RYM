@@ -1,0 +1,94 @@
+# Meetings
+
+`src/meeting.rs` records two tracks: the default microphone, and what all apps play. They are never mixed. [What it does for a user](../README.md#meetings).
+
+## The stream
+
+A meeting is a stream of events. Each belongs to one track and has a time on one clock, the host time that Core Audio stamps on every device.
+
+| Event | Meaning |
+| --- | --- |
+| `On` | The track records from here, with the name of its input |
+| `Audio` | About 100 ms of mono sound at 16 kHz, and the time of its first sample |
+| `Dropped` | This part is missing, because the Mac or the reader was too slow |
+| `Silent`, `Heard` | Nothing was to hear for 10 s, and the end of that |
+| `Off` | No sound from here, and the input is released: paused, muted, another input, lost, or stopped |
+
+From `On` to `Off`, all time is in an `Audio` or a `Dropped`. Two devices run at slightly different speeds, so place each buffer by its time and do not count samples. At most 60 s wait in memory for a slow reader. Then the oldest become a `Dropped`.
+
+Whoever reads the events should know:
+
+- The host time stands still while the Mac sleeps. A meeting goes on after a sleep, but the time of the sleep is not in it.
+- Without headphones, the microphone also hears the loudspeakers. The words of the others are then on both tracks, a little later on the microphone.
+- The system track has every app, also music and notifications.
+
+## A tap, not a screen recording
+
+macOS has two ways to record what other apps play. Both were tried in a virtual machine with macOS 26.6:
+
+| | Core Audio process tap | ScreenCaptureKit |
+| --- | --- | --- |
+| macOS asks | "would like access to record your system audio", with Allow | "record this computer's screen and audio", which needs System Settings and an administrator |
+| Works after Allow | At once | Not tried |
+| Clock | Host time, with no step between buffers over 12 s | Not measured |
+| Output changes | Goes on | Not measured |
+| If denied | No error, only silence | Not tried |
+
+RYM uses the tap. It asks for less, and it cannot see the screen.
+
+The price is the last row. macOS has no public way to ask whether a tap is allowed, and a denied one looks like a quiet meeting. RYM therefore asks with a private function, `TCCAccessPreflight`, that it looks up while it runs. If a later macOS does not have it, RYM still records. If the system audio is then silent from the start, RYM says that macOS may not allow it, and opens System Settings.
+
+## Decisions
+
+- **Pause and Mute Me close the input.** RYM does not record and then throw away. macOS turns its indicator off, and there is nothing from that time to leak.
+- **The microphone follows the default input**, as the user would expect after connecting a headset. A dictation instead ends with the input it began with.
+- **A dictation and a meeting record apart.** Each has its own stream of the same microphone, so neither waits for the other or changes it.
+- **A meeting needs permission for the microphone** but not for the system audio.
+- **The code of a meeting has no way to paste.**
+
+## What was tested
+
+In a virtual machine with macOS 26.6, on 2026-12-31, with BlackHole 2ch as the microphone and test tones as the sound. Its times are not those of a real Mac. `scripts/desktop-test.sh meeting` repeats the first part, on the samples that RYM recorded:
+
+| Check | Result |
+| --- | --- |
+| A tone into both tracks | At the same time to within 24 ms |
+| A tone that only the Mac plays | On the system track only |
+| Tones during a pause of 2.4 s | No buffer from the pause and no trace of the tones, on both tracks |
+| A tone into the muted microphone | On the system track only |
+| A second input appears, becomes the default and is removed | The microphone track goes on with the new one, then with the old one |
+| The default output changes and changes back | No gap in the system track |
+| A dictation during the meeting | Its text is pasted once. No gap in the meeting |
+| Text field and clipboard, apart from that dictation | Untouched |
+| Pause, Stop, Quit, `kill -9` | macOS shows neither source as in use: 0.8 s after Quit and at once after `kill -9` |
+
+By hand:
+
+| Check | Result |
+| --- | --- |
+| System audio denied in the prompt | RYM records only the microphone, and says so |
+| Microphone denied in the prompt | No meeting. Settings says what to allow |
+| Both allowed in the prompts | Both recorded, without reopening RYM |
+| Core Audio killed during a meeting | RYM says what is lost. The system audio came back after 1.4 s, the microphone after 1.9 s |
+
+`tests/meeting.rs` checks the order and the times of the events on fake inputs, also with drops, late sound and a slow reader.
+
+Not tested:
+
+- A real microphone, headset or loudspeakers, and a real call.
+- macOS older than 26, although Apple has the tap since 14.2.
+- Sleep. macOS keeps the Mac from going to sleep by itself while a source records, but not when you close the lid.
+- A meeting of an hour or more.
+
+## Test by hand
+
+With a call or a video that plays speech, and RYM built with your [signing identity](../README.md#build):
+
+1. Choose Start Meeting. Check that both levels move when you and the others speak, and that macOS shows its indicator.
+2. Choose Pause. Check that the indicator goes away after a few seconds. Choose Resume.
+3. Connect a wired or USB headset, then a Bluetooth headset. Check that the window names each one, and that the level of the system audio still moves.
+4. Disconnect the headset. Check that the window names the built-in microphone.
+5. Close the lid for a minute, with no display connected, and open it. Check that both levels move again.
+6. Choose Stop. Check that the indicator goes away.
+
+Results: not done.

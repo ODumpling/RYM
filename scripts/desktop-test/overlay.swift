@@ -28,22 +28,8 @@ struct Overlay {
         let button = elements.first {
             string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(name, $0)
         }
-        guard let button, let position = attribute(button, kAXPositionAttribute),
-            let size = attribute(button, kAXSizeAttribute)
-        else { throw Failure("no button \(name) in: \(text)") }
-        var (origin, extent) = (CGPoint.zero, CGSize.zero)
-        AXValueGetValue(position as! AXValue, .cgPoint, &origin)
-        AXValueGetValue(size as! AXValue, .cgSize, &extent)
-        let center = CGPoint(x: origin.x + extent.width / 2, y: origin.y + extent.height / 2)
-        try check("the button is on the overlay", frame?.contains(center) == true)
-        let pointer = CGEvent(source: nil)!.location
-        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-            CGEvent(
-                mouseEventSource: nil, mouseType: type, mouseCursorPosition: center,
-                mouseButton: .left)!.post(tap: .cghidEventTap)
-            pump(0.03)
-        }
-        CGWarpMouseCursorPosition(pointer)
+        guard let button else { throw Failure("no button \(name) in: \(text)") }
+        try clickWithMouse(button, in: frame)
     }
 }
 

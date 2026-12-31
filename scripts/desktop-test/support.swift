@@ -107,6 +107,26 @@ func isNamed(_ name: String, _ element: AXUIElement) -> Bool {
 
 func press(_ element: AXUIElement) { AXUIElementPerformAction(element, kAXPressAction as CFString) }
 
+/// Clicks with the mouse, then puts the pointer back.
+func clickWithMouse(_ button: AXUIElement, in frame: CGRect?) throws {
+    guard let position = attribute(button, kAXPositionAttribute),
+        let size = attribute(button, kAXSizeAttribute)
+    else { throw Failure("the button is not on the screen") }
+    var (origin, extent) = (CGPoint.zero, CGSize.zero)
+    AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+    AXValueGetValue(size as! AXValue, .cgSize, &extent)
+    let center = CGPoint(x: origin.x + extent.width / 2, y: origin.y + extent.height / 2)
+    try check("the button is in its window", frame?.contains(center) == true)
+    let pointer = CGEvent(source: nil)!.location
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        CGEvent(
+            mouseEventSource: nil, mouseType: type, mouseCursorPosition: center,
+            mouseButton: .left)!.post(tap: .cghidEventTap)
+        pump(0.03)
+    }
+    CGWarpMouseCursorPosition(pointer)
+}
+
 // MARK: Keys
 
 /// What a check could not put back.
@@ -368,6 +388,9 @@ final class RYM {
     var publisher: URL?
     /// Whether the app needs the keychain of the user. It is locked for what ssh starts, as in a VM.
     var usesKeychain = false
+    /// Where a meeting leaves what it recorded. The app then uses its own permissions, not those of
+    /// the terminal.
+    var meeting: URL?
     let folder = FileManager.default.temporaryDirectory.appending(path: "rym-\(UUID().uuidString)")
     private(set) var pid: pid_t = 0
     private var process = Process()
@@ -409,12 +432,15 @@ final class RYM {
         environment["RYM_DATA_DIR"] = folder.path
         environment["RYM_AUDIO_FILE"] = wav?.path
         environment["RYM_FORMAT_FILE"] = answer?.path
+        environment["RYM_MEETING_DIR"] = meeting?.path
         environment["RYM_CLOUD_URL"] = cloud?.absoluteString
         environment["RYM_DOWNLOAD_URL"] = publisher?.absoluteString
         process.environment = environment
         let id = "io.github.odumpling.rym"
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-        let opens = usesKeychain && !isInDesktopSession()
+        // macOS asks whoever started RYM for the microphone, which is nobody after ssh.
+        let needsDesktop = usesKeychain || wav == nil
+        let opens = host == .app && (meeting != nil || needsDesktop && !isInDesktopSession())
         if opens {
             process.executableURL = URL(filePath: "/usr/bin/open")
             let variables = environment.filter { $0.key.hasPrefix("RYM_") }

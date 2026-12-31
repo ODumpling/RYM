@@ -1,7 +1,7 @@
 import AppKit
 import CoreAudio
 
-private func audio<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: T) -> T? {
+func audio<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: T) -> T? {
     var address = AudioObjectPropertyAddress(
         mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
@@ -13,7 +13,7 @@ private func audio<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySe
 }
 
 /// Whether Core Audio has a running input for this process.
-private func hasMicrophone(_ pid: pid_t) -> Bool {
+func hasMicrophone(_ pid: pid_t) -> Bool {
     var address = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
         mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -26,7 +26,7 @@ private func hasMicrophone(_ pid: pid_t) -> Bool {
 }
 
 /// Whether any app has the default input running, as the orange dot in the menu bar shows.
-private func isInputInUse() -> Bool {
+func isInputInUse() -> Bool {
     let system = AudioObjectID(kAudioObjectSystemObject)
     let input = audio(system, kAudioHardwarePropertyDefaultInputDevice, AudioObjectID(0)) ?? 0
     return audio(input, kAudioDevicePropertyDeviceIsRunningSomewhere, UInt32(0)) == 1
