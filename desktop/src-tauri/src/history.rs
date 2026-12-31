@@ -299,7 +299,7 @@ mod tests {
             (self.history, self.views) = open(&self.dir);
         }
 
-        /// Makes the change and returns the view after it.
+        /// Makes the change and returns the view after it. No earlier change may be waiting.
         fn change(&self, change: Change) -> View {
             while self.views.try_recv().is_ok() {}
             self.history.send(change);
@@ -559,7 +559,7 @@ mod tests {
 
     #[test]
     fn a_take_that_ended_before_a_change_does_not_outlive_it() {
-        let data = Data::new("history-order");
+        let mut data = Data::new("history-order");
         for (first, last) in [
             (Change::Enable(false), Change::Enable(true)),
             (Change::Enable(true), Change::Clear),
@@ -571,7 +571,7 @@ mod tests {
             data.history.send(last);
             drop(writing);
             data.dictate(&["after"], confirmed);
-            data.change(Change::Enable(true));
+            data.restart();
             assert_eq!(data.found(""), ["after"]);
             data.change(Change::Clear);
         }
