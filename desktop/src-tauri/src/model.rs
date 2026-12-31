@@ -233,7 +233,10 @@ pub fn download_model(app: AppHandle) {
         if let Activity::Quitting = current.activity {
             return;
         }
-        current.activity = Activity::Idle;
+        current.activity = match saved {
+            Ok(true) => Activity::Loading(path.clone()),
+            _ => Activity::Idle,
+        };
         if let Err(error) = &saved {
             current.failure = Some(Failure {
                 message: format!("The download failed: {error:#}."),
@@ -241,9 +244,9 @@ pub fn download_model(app: AppHandle) {
             });
         }
         drop(current);
-        match saved {
-            Ok(true) => change(&app, path),
-            _ => publish(&app),
+        publish(&app);
+        if let Ok(true) = saved {
+            adopt(&app, path);
         }
     });
 }
@@ -295,8 +298,7 @@ pub fn open(app: &AppHandle) -> Result<bool> {
     Ok(finish(app, opened.map(|new| (new, path)), failure))
 }
 
-/// Loads the model at `path` in a worker and uses it from then on. The previous model stays in use
-/// and stays the choice until that has worked.
+/// Changes to the model at `path`, in a worker.
 fn change(app: &AppHandle, path: PathBuf) {
     {
         let model = app.state::<Model>();
@@ -309,24 +311,25 @@ fn change(app: &AppHandle, path: PathBuf) {
     }
     publish(app);
     let app = app.clone();
-    thread::spawn(move || {
-        let (new, message) = match load(&path) {
-            Ok(new) => {
-                let saved = choose(&app, &path);
-                let message = saved.map_err(|error| {
-                    format!(
-                        "RYM uses this model until you quit, but cannot remember it: {error:#}."
-                    )
-                });
-                (Some((new, path.clone())), message.err())
-            }
-            Err(message) => (None, Some(message)),
-        };
-        let failure = message.map(|message| Failure { path, message });
-        if finish(&app, new, failure) {
-            dictation::start(&app, false);
+    thread::spawn(move || adopt(&app, path));
+}
+
+/// Loads the model at `path` and uses it from then on. The previous model stays in use and stays
+/// the choice until that has worked. Call it during `Activity::Loading`.
+fn adopt(app: &AppHandle, path: PathBuf) {
+    let (new, message) = match load(&path) {
+        Ok(new) => {
+            let message = choose(app, &path).err().map(|error| {
+                format!("RYM uses this model until you quit, but cannot remember it: {error:#}.")
+            });
+            (Some((new, path.clone())), message)
         }
-    });
+        Err(message) => (None, Some(message)),
+    };
+    let failure = message.map(|message| Failure { path, message });
+    if finish(app, new, failure) {
+        dictation::start(app, false);
+    }
 }
 
 /// Ends `Activity::Loading`. Returns whether a model is loaded.

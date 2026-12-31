@@ -30,14 +30,19 @@ const fn encoding(file: u32, tensor: u32, block: u64, block_bytes: u64) -> Encod
     }
 }
 
-const ENCODINGS: [Encoding; 7] = [
-    encoding(0, 0, 1, 4),   // f32
-    encoding(1, 1, 1, 2),   // f16
-    encoding(2, 2, 32, 18), // q4_0
-    encoding(3, 3, 32, 20), // q4_1
-    encoding(7, 8, 32, 34), // q8_0
-    encoding(8, 6, 32, 22), // q5_0
-    encoding(9, 7, 32, 24), // q5_1
+const ENCODINGS: [Encoding; 12] = [
+    encoding(0, 0, 1, 4),       // f32
+    encoding(1, 1, 1, 2),       // f16
+    encoding(2, 2, 32, 18),     // q4_0
+    encoding(3, 3, 32, 20),     // q4_1
+    encoding(7, 8, 32, 34),     // q8_0
+    encoding(8, 6, 32, 22),     // q5_0
+    encoding(9, 7, 32, 24),     // q5_1
+    encoding(10, 10, 256, 84),  // q2_k
+    encoding(11, 11, 256, 110), // q3_k
+    encoding(12, 12, 256, 144), // q4_k
+    encoding(13, 13, 256, 176), // q5_k
+    encoding(14, 14, 256, 210), // q6_k
 ];
 
 /// Fails unless the file has every part that its header promises, and nothing after them. It does
@@ -59,8 +64,15 @@ struct Reader<R>(BufReader<R>);
 
 impl<R: Read + Seek> Reader<R> {
     fn model(&mut self, size: u64) -> Result<()> {
-        let [vocab, audio_ctx, audio_state, _, audio_layers] = self.u32s()?;
-        let [text_ctx, text_state, _, text_layers, mels, encoding] = self.u32s()?;
+        let [vocab, audio_ctx, audio_state, audio_heads, audio_layers] = self.u32s()?;
+        let [
+            text_ctx,
+            text_state,
+            text_heads,
+            text_layers,
+            mels,
+            encoding,
+        ] = self.u32s()?;
         let encoding = encoding % 1000; // the rest is the version of the quantization
         ensure!(
             (51_864..=51_866).contains(&vocab)
@@ -69,6 +81,8 @@ impl<R: Read + Seek> Reader<R> {
                 && text_ctx == 448
                 && (1..=32).contains(&text_layers)
                 && audio_state == text_state
+                && audio_heads == text_heads
+                && u64::from(audio_heads) * 64 == audio_state.into()
                 && [80, 128].contains(&mels)
                 && ENCODINGS.iter().any(|known| known.file == encoding),
             "unknown kind of model"
@@ -155,7 +169,7 @@ mod tests {
         let put = |file: &mut Vec<u8>, values: &[u32]| {
             file.extend(values.iter().flat_map(|value| value.to_le_bytes()));
         };
-        put(&mut file, &[MAGIC, 51_864, 1500, 32, 1, 4, 448, 32, 1, 1]);
+        put(&mut file, &[MAGIC, 51_864, 1500, 64, 1, 4, 448, 64, 1, 1]);
         put(&mut file, &[80, 2008, 80, 201]);
         put(&mut file, &[0; 80 * 201]);
         put(&mut file, &[1, 5]);
@@ -167,7 +181,7 @@ mod tests {
             file.resize(file.len() + bytes, 0);
         };
         let embedding = b"decoder.token_embedding.weight";
-        tensor(embedding, 6, [32, 51_864], 51_864 * 22);
+        tensor(embedding, 6, [64, 51_864], 51_864 * 2 * 22);
         for _ in 1..11 + 15 * 4 + 24 {
             tensor(b"other", 0, [2, 3], 24);
         }
@@ -191,7 +205,9 @@ mod tests {
             ("magic", 0),
             ("vocabulary", 4),
             ("encoder state", 12),
+            ("encoder heads", 16),
             ("encoder layers", 20),
+            ("decoder heads", 32),
             ("decoder layers", 36),
             ("encoding", 44),
             ("mel filter", HEADER + 8),

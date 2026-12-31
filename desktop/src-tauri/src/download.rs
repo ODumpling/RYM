@@ -66,15 +66,15 @@ impl Download {
     pub fn save(mut self, path: &Path, progress: impl FnMut(u64)) -> Result<bool> {
         let partial = partial(path);
         let received = self.receive(&partial, progress);
-        if received.is_ok() && !self.curl.cancelled.load(Ordering::Relaxed) {
-            fs::rename(&partial, path)?;
-            return Ok(true);
+        let saved = if self.curl.cancelled.load(Ordering::Relaxed) {
+            Ok(false)
+        } else {
+            received.and_then(|()| Ok(fs::rename(&partial, path)?).map(|()| true))
+        };
+        if !matches!(saved, Ok(true)) {
+            let _ = fs::remove_file(&partial);
         }
-        let _ = fs::remove_file(&partial);
-        if self.curl.cancelled.load(Ordering::Relaxed) {
-            return Ok(false);
-        }
-        received.map(|()| true)
+        saved
     }
 
     fn receive(&mut self, partial: &Path, mut progress: impl FnMut(u64)) -> Result<()> {

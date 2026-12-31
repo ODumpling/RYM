@@ -42,9 +42,9 @@ function CurrentModel({ inUse, activity, failure }: Model) {
         {activity.kind === "loading" && <p>Loading {activity.name}…</p>}
         {failure && !failure.ofDefault && <p>{failure.message}</p>}
       </div>
-      <button aria-disabled={activity.kind !== "idle"} onClick={() => invoke("choose_model")}>
+      <IdleButton activity={activity} command="choose_model">
         Choose File…
-      </button>
+      </IdleButton>
     </div>
   );
 }
@@ -83,13 +83,20 @@ function DefaultModel({ activity, failure, default: model }: Model) {
         )}
         <div role="status">{failure?.ofDefault && <p>{failure.message}</p>}</div>
       </div>
-      <button
-        aria-disabled={activity.kind !== "idle"}
-        onClick={() => invoke(missing ? "download_model" : "use_default_model")}
-      >
+      <IdleButton activity={activity} command={missing ? "download_model" : "use_default_model"}>
         {missing ? "Download" : "Use Default"}
-      </button>
+      </IdleButton>
     </div>
+  );
+}
+
+/** Starts one of the commands that cannot run at the same time. */
+function IdleButton(props: { activity: Model["activity"]; command: string; children: string }) {
+  const idle = props.activity.kind === "idle";
+  return (
+    <button aria-disabled={!idle} onClick={() => idle && invoke(props.command)}>
+      {props.children}
+    </button>
   );
 }
 
