@@ -180,9 +180,11 @@ pub fn remove(
         Activity::Loaded(_, loaded) => Some(loaded.clone()),
         _ => None,
     };
+    // The user can also have moved that file, which does not matter to a loaded model.
+    let was_there = loaded.as_ref().is_some_and(|loaded| loaded.exists());
     let used = [&chosen, &loaded].into_iter().flatten();
     delete(&used.map(PathBuf::as_path).collect::<Vec<_>>())?;
-    if loaded.is_some_and(|loaded| loaded == path || !loaded.exists()) {
+    if loaded.is_some_and(|loaded| loaded == path || was_there && !loaded.exists()) {
         current.activity = Activity::Unloaded;
     }
     if chosen.as_deref() == Some(path) {
