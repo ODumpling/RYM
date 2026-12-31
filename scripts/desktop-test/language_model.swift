@@ -52,6 +52,8 @@ func testLanguageModel() throws {
             find($0) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(label, $0) }
         }
     }
+    /// Another one looks at a new file for a moment.
+    func waitForOneHelper() throws { try waitFor("one helper") { try helpers().count == 1 } }
     func waitForText(_ text: String) throws {
         try waitFor("Settings to say \(text)", timeout: 60) {
             app.row("Language model").map { texts(tree($0)).contains { $0.contains(text) } } ?? false
@@ -129,7 +131,7 @@ func testLanguageModel() throws {
     try app.press("Load") { button("Load") }
     try waitForText("Loaded.")
     try shot("loaded")
-    try check("one helper runs", try helpers().count == 1)
+    try waitForOneHelper()
     try app.openSettings()
     try app.click("New Mode")
     try app.fill(kAXTextFieldRole, "Name", "Letter")
@@ -192,7 +194,7 @@ func testLanguageModel() throws {
     /// Dictates, and calls `change` once the loaded model has the text. The result must still arrive.
     func dictate(_ what: String, _ change: () throws -> Void) throws {
         try dictate()
-        try check("the model is loaded", try helpers().count == 1)
+        try check("the model is loaded", try !helpers().isEmpty)
         try change()
         try check("the model still writes", overlay.text.contains("Formatting…"))
         try waitFor("the answer after \(what), not \(overlay.text)", timeout: 60) {
@@ -210,10 +212,12 @@ func testLanguageModel() throws {
     try JSONSerialization.data(withJSONObject: files).write(to: rym.folder.appending(path: "settings/models.json"))
     try app.openSettings()
     try waitFor("the other model") { button("Use", of: other) != nil }
+    try waitForOneHelper()
     let first = try helpers()
     try dictate("a switch") { try app.press("Use") { button("Use", of: other) } }
     try waitFor("the other model to be loaded", timeout: 60) { button("Unload", of: other) != nil }
-    try check("the first model left the memory", try helpers().count == 1 && helpers() != first)
+    try waitForOneHelper()
+    try check("the first model left the memory", try helpers() != first)
     try check("the first model is still there", button("Use") != nil)
     try dictate("an unload") { try app.press("Unload") { button("Unload", of: other) } }
     try waitFor("the helper to end") { try helpers().isEmpty }
