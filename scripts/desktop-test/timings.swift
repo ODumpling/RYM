@@ -156,11 +156,11 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
             print("  \(side.rym.host)  \(summary(times[i][number]))")
         }
     }
-    try measureFormatting(wav, expected, rounds: rounds)
 }
 
-/// The same clip in a mode that uses the language model on this Mac, already loaded.
-private func measureFormatting(_ wav: URL, _ expected: String, rounds: Int) throws {
+/// The same clip in a mode that uses the language model on this Mac, already loaded. Every number is for
+/// a take whose text arrived exactly. No other RYM may run, because the tool has the same key.
+func measureFormatting(_ wav: URL, _ expected: String, rounds: Int) throws {
     guard let model = languageModel else { return print("SKIP formatting: the language model is not on this Mac") }
     let page = Page("formatting timings")
     defer { page.window.close() }
@@ -188,10 +188,9 @@ private func measureFormatting(_ wav: URL, _ expected: String, rounds: Int) thro
                 return !page.text.string.isEmpty
             }
         }
-        if round == 0 {
-            print("formatted: \(page.text.string)")
-            continue
-        }
+        // The model has nothing to correct in this clip.
+        try check("the text arrived once: \(page.text.string)", page.text.string == expected)
+        if round == 0 { continue }
         for (number, line) in lines.enumerated() {
             let last = rym.log.components(separatedBy: "\(line) ").last ?? ""
             guard let time = Double(last.prefix { $0.isNumber }) else { throw Failure("no time for \(line)") }

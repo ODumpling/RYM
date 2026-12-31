@@ -6,7 +6,7 @@ What was tested for a release, and what was not. Fill it in again for each versi
 
 | | |
 | --- | --- |
-| Tested build | Commit `90ae7dc`, zip SHA-256 `7234c121e2fa604434e36d516f1b251b6d42bb3a00478054367b061484510767`. Only documentation changed after it. |
+| Tested build | Commit `90ae7dc`, zip SHA-256 `7234c121e2fa604434e36d516f1b251b6d42bb3a00478054367b061484510767`. It has no modes, vocabulary or language model: [these came later](#since-that-build). |
 | Mac | MacBook Pro, M3 Pro |
 | macOS | 26.6.2 |
 | Model | `ggml-large-v3-turbo-q5_0.bin` (574 MB) |
@@ -38,6 +38,24 @@ What was tested for a release, and what was not. Fill it in again for each versi
 - The first launch after a restart of the Mac, which also has to read the model from the disk.
 
 The [known limits](../README.md#known-limits) are in the README.
+
+### Since that build
+
+Modes, the vocabulary and the language models were tested on 2026-12-31, on the same Mac with the default model and Gemma 4 E2B, and in a virtual machine with macOS 26.6 and `base.en`. The app was built with `npm run tauri -- build`, not with `scripts/package.sh`, so repeat the tables above for the next zip.
+
+| Check | Where | Result |
+| --- | --- | --- |
+| `textedit-cli`, `textedit-app`, `modes`, `formatting`, `apps`, `context`, `cloud`, `history`, `vocabulary` | Virtual machine | Passed |
+| `overlay`, `shortcuts`, `paths` | Both | Passed |
+| `language-model`, `quit`, `first-launch`, `timings` | Mac | Passed |
+| `paths`, `language-model` and `timings` with [no network](#offline) | Mac | Passed |
+| Formatted text into a text field, a text area and an editable page in Safari, also in place of selected text | Virtual machine, by script | Arrived. RYM cannot confirm a text with line breaks in a field of one line, which removes them. |
+
+Not tested:
+
+- Anthropic itself. Nobody had an API key, so a server on the same Mac stood in for it.
+- A message in Mail. The virtual machine has no mail account, and Mail opens no message without one. RYM did take the mode for Mail there.
+- A real voice. All speech was recorded or made by `say`.
 
 ## Make a release
 
@@ -72,7 +90,7 @@ According to [Apple](https://support.apple.com/en-us/102445), a person who trust
 
 ## Offline
 
-`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online:
+`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online. `cloud` and a part of `paths` need a server on this Mac, so they are skipped:
 
 ```sh
 RYM_OFFLINE=1 RYM_APP=target/package/release/bundle/macos/RYM.app scripts/desktop-test.sh

@@ -20,6 +20,24 @@ scripts/desktop-test.sh first-launch timings
 - The clipboard is read before the text is in the field, so a time from the clipboard does not prove that the text arrived.
 - Other work on the GPU slows a take down. With six other transcriptions at once, as `scripts/test.sh` runs them, a transcript took 4.4 s (4.2–4.6) in both, 10 runs each. So do not run the two at the same time.
 
+## With modes and a language model
+
+Measured again after the modes were added, on the same Mac. The first two rows are the text verified in the target field, as above.
+
+| | App | Tool | Runs each |
+| --- | --- | --- | --- |
+| Plain mode | 663 ms (658–706) | 665 ms (652–686) | 10 |
+| Plain mode, [no network](release-checklist.md#offline) | 671 ms (660–713) | 665 ms (658–706) | 10 |
+| Mode with the [model on this Mac](language-model.md) | 1061 ms (1055–1067) | | 10 |
+| The same, no network | 1060 ms (1056–1070) | | 10 |
+| Of that, the formatting alone | 397 ms (396–399) | | 10 |
+| The same, no network | 398 ms (396–403) | | 10 |
+
+- Plain mode is not slower than before. That it is 47 ms faster is no gain of the code: sets of the same build differ by 33 ms above, and the cause of the rest is unknown.
+- The formatting comes on top of the transcription, which took 657 ms (653–665) in these takes. The model was loaded, and wrote 15 words. [More text takes longer](language-model.md#how-fast-and-how-much-memory).
+- The overlay is on the screen 49 ms (32–62) after the first press after a launch, 5 launches.
+- Later launches took 1.06 s (1.05–1.09) for the app and 0.86 s (0.84–0.88) for the tool. First launches took 8.4 s (8.2–8.9) and 7.8 s (7.8–7.8).
+
 ## From the launch until RYM is ready
 
 | | App | Tool | Runs each |

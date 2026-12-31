@@ -26,7 +26,10 @@ let tests: KeyValuePairs = [
     "paths": { try testPaths(wav, expected) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
-    "timings": { try measure(wav, expected, rounds: rounds) },
+    "timings": {
+        try measure(wav, expected, rounds: rounds)
+        try measureFormatting(wav, expected, rounds: rounds)
+    },
 ]
 let names = CommandLine.arguments.dropFirst()
 guard names.allSatisfy(tests.map(\.key).contains) else {
