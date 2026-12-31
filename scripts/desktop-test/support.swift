@@ -352,6 +352,8 @@ final class RYM {
     let host: Host
     /// `nil` for the microphone.
     let wav: URL?
+    /// Stands in for a language model: RYM waits for this file and takes what is in it.
+    var answer: URL?
     let folder = FileManager.default.temporaryDirectory.appending(path: "rym-\(UUID().uuidString)")
     private(set) var process = Process()
     private var file: URL { folder.appending(path: "log") }
@@ -391,6 +393,7 @@ final class RYM {
         var environment = ProcessInfo.processInfo.environment
         environment["RYM_DATA_DIR"] = folder.path
         environment["RYM_AUDIO_FILE"] = wav?.path
+        environment["RYM_FORMAT_FILE"] = answer?.path
         process.environment = environment
         process.standardError = try FileHandle(forWritingTo: file)
         try Data().write(to: output)

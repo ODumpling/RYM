@@ -1,6 +1,6 @@
 #!/bin/bash
 # Proves dictation on this desktop, with the app, the command-line tool, TextEdit and real keys.
-# Takes the keyboard and the clipboard for about 6 minutes, and gives them back, also on failure.
+# Takes the keyboard and the clipboard for about 8 minutes, and gives them back, also on failure.
 #
 #   scripts/desktop-test.sh                      everything
 #   scripts/desktop-test.sh overlay shortcuts    only these; any other word lists them
@@ -8,7 +8,7 @@
 # RYM_APP          tests this RYM.app instead of building one
 # RYM_OFFLINE=1    denies RYM and all it starts the network, and nothing else on this Mac
 # RYM_ROUNDS       takes per side in timings, 10 at first
-# RYM_SCREENSHOTS  a folder for pictures of the overlay and the modes
+# RYM_SCREENSHOTS  a folder for pictures of the overlay, the modes and formatting
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

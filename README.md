@@ -169,7 +169,7 @@ scripts/test.sh
 This checks everything that can run unattended. It needs the default model and Node, but no permission and no keyboard or window. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
 
 ```sh
-scripts/desktop-test.sh            # everything, about 6 min
+scripts/desktop-test.sh            # everything, about 8 min
 scripts/desktop-test.sh overlay    # one part
 ```
 
@@ -186,6 +186,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `overlay` | The overlay of the app never takes the keyboard |
 | `shortcuts` | Every shortcut key, picked in Settings |
 | `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
+| `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |
