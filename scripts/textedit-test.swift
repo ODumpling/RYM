@@ -282,6 +282,8 @@ func dictate(_ rym: URL, _ wav: String, _ expected: String) throws {
 
     let page2 = try Document(url: otherPage)
     documents.append(page2)
+    // Its window can open late and take the focus back.
+    try waitFor("the other document to be focused") { page2.focusedText != nil }
     try page1.focus()
     let untouched = NSPasteboard.general.changeCount
     let recordings = logCount("recording,")
