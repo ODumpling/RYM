@@ -9,8 +9,8 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
 
 use crate::output::Output;
 use crate::protocol::{Answer, MAX_ANSWER, Request, line};
@@ -50,6 +50,7 @@ pub fn run() {
     let mut server = Server {
         out,
         shook_hands: false,
+        modern: false,
     };
     let mut input = stdin().lock();
     while let Ok(Some(message)) = next_message(&mut input) {
@@ -73,6 +74,8 @@ struct Server {
     out: Output,
     /// The client opened with `initialize`.
     shook_hands: bool,
+    /// The current request has the metadata of 2026-07-28.
+    modern: bool,
 }
 
 struct Failure {
@@ -121,8 +124,17 @@ impl Server {
     fn result(&mut self, method: &str, params: &Value) -> Result<Reply, Failure> {
         let meta = &params["_meta"];
         let version = &meta["io.modelcontextprotocol/protocolVersion"];
-        let modern = !version.is_null();
-        if modern {
+        // Not every key with this prefix, because 2025-11-25 has some too.
+        let keys = [
+            "protocolVersion",
+            "clientCapabilities",
+            "clientInfo",
+            "logLevel",
+        ];
+        self.modern = keys
+            .iter()
+            .any(|key| meta.get(format!("io.modelcontextprotocol/{key}")).is_some());
+        if self.modern {
             let capabilities = &meta["io.modelcontextprotocol/clientCapabilities"];
             if !version.is_string() || !capabilities.is_object() {
                 return Err(failure(INVALID_PARAMS, "Incomplete _meta"));
@@ -141,6 +153,9 @@ impl Server {
                 "serverInfo": server_info(),
                 "instructions": INSTRUCTIONS,
             })));
+        } else if method == "ping" {
+            // Allowed before `initialize`, and gone in 2026-07-28.
+            return Ok(Reply::Result(json!({})));
         } else if !self.shook_hands {
             return Err(failure(
                 INVALID_PARAMS,
@@ -149,14 +164,13 @@ impl Server {
             ));
         }
         match method {
-            "server/discover" if modern => Ok(Reply::Result(json!({
+            "server/discover" if self.modern => Ok(Reply::Result(json!({
                 "supportedVersions": [VERSION],
                 "capabilities": { "tools": {} },
                 "instructions": INSTRUCTIONS,
                 "ttlMs": 3_600_000,
                 "cacheScope": "public",
             }))),
-            "ping" if !modern => Ok(Reply::Result(json!({}))),
             "tools/list" => Ok(Reply::Result(json!({
                 "tools": tools(),
                 "ttlMs": 3_600_000,
@@ -184,7 +198,7 @@ impl Server {
                 Answer::Shares(shares) => quoted(&json!({ "shares": shares })),
                 Answer::Share(share) => quoted(&share),
             };
-            let answer = line(&response(id, content(&quoted, false)));
+            let answer = line(&self.response(id, content(&quoted, false)));
             // RYM closes its side when a share ends. From here until the connection is dropped, it
             // waits for this answer before it tells the user that the share has ended.
             if !socket::is_open(&connection) {
@@ -201,7 +215,7 @@ impl Server {
     }
 
     fn succeed(&mut self, id: &Value, result: Value) -> io::Result<()> {
-        self.out.write(&line(&response(id, result)))
+        self.out.write(&line(&self.response(id, result)))
     }
 
     fn fail(&mut self, id: Option<&Value>, failure: Failure) -> io::Result<()> {
@@ -215,18 +229,20 @@ impl Server {
         }
         self.out.write(&line(&message))
     }
+
+    fn response(&self, id: &Value, mut result: Value) -> Value {
+        if self.modern {
+            result["resultType"] = "complete".into();
+            result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+        }
+        json!({ "jsonrpc": "2.0", "id": id, "result": result })
+    }
 }
 
 enum Reply {
     Result(Value),
     /// A call of a tool, or what is wrong with its arguments.
     Call(Result<Request, &'static str>),
-}
-
-fn response(id: &Value, mut result: Value) -> Value {
-    result["resultType"] = "complete".into();
-    result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
-    json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
 fn server_info() -> Value {
@@ -280,28 +296,22 @@ fn tools() -> Value {
 }
 
 fn tool_request(params: &Value) -> Result<Result<Request, &'static str>, Failure> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct List {}
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Read {
-        share_id: String,
-    }
-
-    let arguments = match &params["arguments"] {
-        Value::Null => json!({}),
-        arguments => arguments.clone(),
+    let none = Map::new();
+    let arguments = match params.get("arguments") {
+        None => &none,
+        Some(Value::Object(arguments)) => arguments,
+        Some(_) => return Err(failure(INVALID_PARAMS, "The arguments are not an object")),
     };
     let request = match params["name"].as_str() {
-        Some("list_shares") => serde_json::from_value(arguments).map(|List {}| Request::List),
-        Some("read_share") => {
-            serde_json::from_value(arguments).map(|Read { share_id }| Request::Read(share_id))
-        }
+        Some("list_shares") => arguments.is_empty().then_some(Request::List),
+        Some("read_share") => arguments
+            .get("share_id")
+            .and_then(Value::as_str)
+            .filter(|_| arguments.len() == 1)
+            .map(|id| Request::Read(id.into())),
         _ => return Err(failure(INVALID_PARAMS, "Unknown tool")),
     };
-    // The error of `serde_json` can quote the arguments.
-    Ok(request.map_err(|_| ARGUMENTS))
+    Ok(request.ok_or(ARGUMENTS))
 }
 
 /// Returns the open connection too, because closing it tells RYM that the answer was passed on.
