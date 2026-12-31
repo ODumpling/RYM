@@ -6,7 +6,7 @@ What was tested for a release, and what was not. Fill it in again for each versi
 
 | | |
 | --- | --- |
-| Commit and zip SHA-256 | PENDING |
+| Tested build | Commit `90ae7dc`, zip SHA-256 `7234c121e2fa604434e36d516f1b251b6d42bb3a00478054367b061484510767`. Only documentation changed after it. |
 | Mac | MacBook Pro, M3 Pro |
 | macOS | 26.6.2 |
 | Model | `ggml-large-v3-turbo-q5_0.bin` (574 MB) |
@@ -16,15 +16,15 @@ What was tested for a release, and what was not. Fill it in again for each versi
 
 | Check | Result |
 | --- | --- |
-| `scripts/package.sh` in a fresh clone: arm64 only, for macOS 14.2, only libraries of macOS, no instruction that an M1 lacks, no path of the build Mac, valid signature, no entitlement but the microphone | PENDING |
-| `scripts/test.sh` | PENDING |
-| Offline: `scripts/desktop-test.sh` with the packaged app and [no network](#offline) | PENDING |
+| `scripts/package.sh` in a fresh clone: arm64 only, for macOS 14.2, only libraries of macOS, no instruction that an M1 lacks, no path of the build Mac, valid signature, no entitlement but the microphone | Passed |
+| `scripts/test.sh` | Passed |
+| Offline: `scripts/desktop-test.sh` with the packaged app and [no network](#offline) | Passed, every part |
 
-### By hand
+### On a clean Mac, and by hand
 
 | Check | Result |
 | --- | --- |
-| [Clean Mac](#clean-mac), offline, installed and opened in Finder | All 12 steps passed at `6990015`, in a new virtual machine with macOS 26.6.2, with key and mouse events and speech played into a virtual microphone. It found that Settings went behind another window after the microphone prompt. That is fixed since: PENDING |
+| [Clean Mac](#clean-mac), offline, installed and opened in Finder | All 12 steps passed in a new virtual machine with macOS 26.6.2, with key and mouse events, and speech played into a virtual microphone |
 | [Microphone and headsets](microphone.md#test-by-hand) | Not done |
 
 ### Not tested
