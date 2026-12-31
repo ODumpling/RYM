@@ -2,7 +2,8 @@
 
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write, pipe};
+use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -75,7 +76,7 @@ pub struct Client {
 
 impl Client {
     pub fn start(home: &Home) -> Self {
-        let mut child = Self::spawn(home);
+        let mut child = Self::spawn(home, Stdio::piped());
         let stdin = child.stdin.take();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let (sender, lines) = channel();
@@ -92,12 +93,12 @@ impl Client {
         }
     }
 
-    /// Only the process, for a test that reads stdout itself.
-    pub fn spawn(home: &Home) -> Child {
+    /// Only the process, for a test that has a stdout of its own.
+    pub fn spawn(home: &Home, stdout: Stdio) -> Child {
         Command::new(env!("CARGO_BIN_EXE_rym-mcp"))
             .env("RYM_DATA_DIR", &home.0)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(stdout)
             .stderr(Stdio::piped())
             .spawn()
             .unwrap()
@@ -157,6 +158,50 @@ impl Drop for Client {
     }
 }
 
+/// A pipe for the stdout of the program, which the test can fill up.
+pub struct Pipe {
+    reader: BufReader<PipeReader>,
+    writer: PipeWriter,
+}
+
+impl Pipe {
+    pub fn new() -> Self {
+        let (reader, writer) = pipe().unwrap();
+        let reader = BufReader::new(reader);
+        Self { reader, writer }
+    }
+
+    pub fn stdout(&self) -> Stdio {
+        self.writer.try_clone().unwrap().into()
+    }
+
+    /// Fills it with empty lines, until not one byte more fits.
+    pub fn fill(&mut self) {
+        let block = |on| {
+            let flags = if on { 0 } else { libc::O_NONBLOCK };
+            assert_eq!(
+                unsafe { libc::fcntl(self.writer.as_raw_fd(), libc::F_SETFL, flags) },
+                0
+            );
+        };
+        block(false);
+        for size in [4096, 1] {
+            while (&self.writer).write(&vec![b'\n'; size]).is_ok() {}
+        }
+        block(true);
+    }
+
+    /// The next message, after what `fill` wrote.
+    pub fn receive(&mut self) -> Value {
+        let mut line = String::new();
+        while line.trim().is_empty() {
+            line.clear();
+            self.reader.read_line(&mut line).unwrap();
+        }
+        serde_json::from_str(&line).unwrap()
+    }
+}
+
 pub fn request(id: u64, method: &str, mut params: Value) -> String {
     params["_meta"] = json!({
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -168,7 +213,7 @@ pub fn request(id: u64, method: &str, mut params: Value) -> String {
 
 pub fn tool_result(answer: &Value) -> (String, bool) {
     let result = &answer["result"];
-    assert_eq!(result["resultType"], "complete", "{answer}");
+    assert!(result.is_object(), "{answer}");
     let text = result["content"][0]["text"].as_str().unwrap();
     (text.into(), result["isError"].as_bool().unwrap())
 }

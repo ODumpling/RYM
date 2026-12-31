@@ -7,13 +7,17 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::process::Stdio;
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rym_mcp::{Broker, Kind};
 use serde_json::{Value, json};
 
-use support::{App, Client, Home, excerpt, long_text, quoted, request, signal_to, tool_result};
+use support::{
+    App, Client, Home, Pipe, excerpt, long_text, quoted, request, signal_to, tool_result,
+};
 
 const SECRET: &str = "Zanzibar";
 
@@ -89,12 +93,28 @@ fn a_client_learns_nothing_about_an_unshared_meeting() {
             "read_share",
             json!({ "share_id": "a", "path": "../meeting-2" }),
         ),
-        ("read_share", json!("meeting-2")),
+        ("read_share", json!({ "SHARE_ID": "a" })),
         ("list_shares", json!({ "meeting": "meeting-2" })),
         ("list_shares", json!({ "all": true })),
     ] {
         assert_eq!(client.call(tool, arguments), wrong);
     }
+    // Not what the specification calls a call of a tool.
+    let id = &broker.active()[0].id;
+    for (tool, arguments) in [
+        ("read_share", json!([id])),
+        ("read_share", json!(id)),
+        ("read_share", Value::Null),
+        ("list_shares", json!([])),
+        ("list_shares", Value::Null),
+    ] {
+        let call = json!({ "name": tool, "arguments": arguments });
+        let answer = client.request("tools/call", call);
+        assert_eq!(answer["error"]["code"], -32602, "{answer}");
+    }
+    // But a client can leave them out.
+    let answer = client.request("tools/call", json!({ "name": "list_shares" }));
+    assert!(!tool_result(&answer).1);
     let (list, _) = client.list();
     assert_eq!(quoted(&list)["shares"].as_array().unwrap().len(), 1);
 }
@@ -141,15 +161,22 @@ fn a_deleted_meeting_takes_its_shares_with_it() {
     }
     assert!(!client.read(&other).1);
     assert_eq!(broker.active().len(), 1);
+
+    // The user had approved it just before.
+    let error = broker.share(excerpt("a", "Late", SECRET)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+    broker.share(excerpt("b", "Four", "Hello.")).unwrap();
+    assert_eq!(broker.active().len(), 2);
 }
 
 /// Sends a request as `rym-mcp` does.
 fn ask(home: &Home, request: Value) -> UnixStream {
     let mut stream = UnixStream::connect(home.socket()).unwrap();
-    writeln!(stream, "{request}").unwrap();
+    // macOS refuses this once the other side is closed.
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
+    writeln!(stream, "{request}").unwrap();
     stream
 }
 
@@ -237,54 +264,110 @@ fn the_program_drops_an_answer_that_was_revoked_before_it_passed_it_on() {
     }
 }
 
-/// Many times at a random moment. What is in the pipe when `revoke` returns has started before.
+/// The client does not read, so the program cannot start its answer yet.
 #[test]
-fn no_answer_starts_after_a_revocation() {
-    let home = Home::new();
-    let broker = home.start();
-    let mut child = Client::spawn(&home);
-    let mut stdin = child.stdin.take().unwrap();
-    let mut stdout = child.stdout.take().unwrap();
-    let fd = stdout.as_raw_fd();
-    let block = |on: bool| unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFL);
-        let other = if on { 0 } else { libc::O_NONBLOCK };
-        libc::fcntl(fd, libc::F_SETFL, (flags & !libc::O_NONBLOCK) | other);
-    };
-    let (mut before, mut after) = (0, 0);
-    for round in 0..600 {
-        let id = broker.share(excerpt("a", "One", SECRET)).unwrap();
-        let read = json!({ "name": "read_share", "arguments": { "share_id": id } });
-        writeln!(stdin, "{}", request(round, "tools/call", read)).unwrap();
-        let wait = Duration::from_micros(round * 7 % 400);
-        let start = Instant::now();
-        while start.elapsed() < wait {}
-        broker.revoke(&id);
+fn no_answer_starts_after_a_share_ended_while_stdout_was_full() {
+    let ways: [fn(Broker, &str) -> Option<Broker>; 4] = [
+        |broker, id| {
+            broker.revoke(id);
+            Some(broker)
+        },
+        |broker, _| {
+            broker.revoke_all();
+            Some(broker)
+        },
+        |broker, _| {
+            broker.meeting_deleted("a");
+            Some(broker)
+        },
+        |broker, _| {
+            drop(broker);
+            None
+        },
+    ];
+    let (mut late, mut held_up) = (Vec::new(), Vec::new());
+    for (way, end) in ways.into_iter().enumerate() {
+        for tool in ["read_share", "list_shares"] {
+            let home = Home::new();
+            let broker = home.start();
+            let id = broker.share(excerpt("a", SECRET, SECRET)).unwrap();
+            let arguments = match tool {
+                "read_share" => json!({ "share_id": id }),
+                _ => json!({}),
+            };
+            let call = json!({ "name": tool, "arguments": arguments });
+            let mut stdout = Pipe::new();
+            let mut child = Client::spawn(&home, stdout.stdout());
+            let stdin = child.stdin.as_mut().unwrap();
+            writeln!(stdin, "{}", request(1, "tools/call", call.clone())).unwrap();
+            let (text, _) = tool_result(&stdout.receive());
+            assert!(text.contains(SECRET));
 
-        block(false);
-        let mut buffer = [0; 8192];
-        let started = match stdout.read(&mut buffer) {
-            Ok(count) => count,
-            Err(error) => {
-                assert_eq!(error.kind(), ErrorKind::WouldBlock);
-                0
+            stdout.fill();
+            writeln!(stdin, "{}", request(2, "tools/call", call)).unwrap();
+            // Until it cannot get any further.
+            thread::sleep(Duration::from_millis(200));
+            let start = Instant::now();
+            let _broker = end(broker, &id);
+            let took = start.elapsed();
+            let (text, _) = tool_result(&stdout.receive());
+            if text.contains(SECRET) {
+                late.push((way, tool));
             }
-        };
-        block(true);
-        if started > 0 {
-            // Short enough for one write.
-            assert_eq!(buffer[started - 1], b'\n');
-            before += 1;
-            continue;
+            let expected = match (way, tool) {
+                (3, _) => "RYM is not running",
+                (_, "read_share") => "This is not shared",
+                _ => "Nothing is shared now",
+            };
+            assert!(late.contains(&(way, tool)) || text.starts_with(expected));
+            // The program must not hold anything up while it cannot write.
+            if took > Duration::from_millis(400) {
+                held_up.push((way, tool));
+            }
+            drop(child.stdin.take());
+            child.wait().unwrap();
         }
-        let count = stdout.read(&mut buffer).unwrap();
-        let answer: Value = serde_json::from_slice(&buffer[..count]).unwrap();
-        assert!(!answer.to_string().contains(SECRET), "round {round}");
-        after += 1;
     }
-    drop(stdin);
+    assert!(late.is_empty(), "{late:?}");
+    assert!(held_up.is_empty(), "{held_up:?}");
+}
+
+/// Stdout had space when the program asked, and none any more when the answer came.
+#[test]
+fn the_program_asks_again_if_it_cannot_start_the_answer() {
+    let home = Home::new();
+    fs::create_dir(home.0.join("mcp")).unwrap();
+    let app = UnixListener::bind(home.socket()).unwrap();
+    let mut stdout = Pipe::new();
+    let mut child = Client::spawn(&home, stdout.stdout());
+    let read = json!({ "name": "read_share", "arguments": { "share_id": "a" } });
+    let stdin = child.stdin.as_mut().unwrap();
+    writeln!(stdin, "{}", request(1, "tools/call", read)).unwrap();
+    let accept = || {
+        let mut reader = BufReader::new(app.accept().unwrap().0);
+        reader.read_until(b'\n', &mut Vec::new()).unwrap();
+        reader.into_inner()
+    };
+    let mut stream = accept();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    signal_to(&child, libc::SIGSTOP);
+    stdout.fill();
+    let share = json!({ "share": { "title": "", "kind": "summary", "passages": [
+        { "start": "", "end": "", "text": SECRET },
+    ]}});
+    writeln!(stream, "{share}").unwrap();
+    signal_to(&child, libc::SIGCONT);
+    // It lets go of the answer that it could not start.
+    assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+
+    let answer = thread::spawn(move || stdout.receive());
+    writeln!(accept(), "\"not_shared\"").unwrap();
+    let (text, error) = tool_result(&answer.join().unwrap());
+    assert!(error && !text.contains(SECRET));
+    child.kill().unwrap();
     child.wait().unwrap();
-    assert!(before > 0 && after > 0, "{before} before, {after} after");
 }
 
 #[test]
@@ -389,16 +472,11 @@ fn malformed_and_huge_input_does_no_harm() {
     let broker = home.start();
     let id = broker.share(excerpt("a", "One", "Hello.")).unwrap();
     let mut client = Client::start(&home);
-    let huge = format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"{}"}}"#,
-        SECRET.repeat(4_000_000)
-    );
     for (message, code) in [
         ("", -32700),
         ("not JSON", -32700),
         ("\u{0}\u{1}", -32700),
         (&"[".repeat(60_000), -32700),
-        (&huge, -32700),
         ("[]", -32600),
         ("7", -32600),
         (r#"{"jsonrpc":"2.0","id":1}"#, -32600),
@@ -440,6 +518,64 @@ fn malformed_and_huge_input_does_no_harm() {
         assert!(answer.is_empty());
     }
     assert!(!client.read(&id).1);
+}
+
+#[test]
+fn a_message_without_an_end_ends_the_program() {
+    let home = Home::new();
+    let mut child = Client::spawn(&home, Stdio::piped());
+    let mut stdin = child.stdin.take().unwrap();
+    let (sender, ended) = channel();
+    thread::spawn(move || {
+        while stdin.write_all(SECRET.repeat(1000).as_bytes()).is_ok() {}
+        let _ = sender.send(());
+    });
+    if ended.recv_timeout(Duration::from_secs(5)).is_err() {
+        child.kill().unwrap();
+        panic!("still reads");
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["error"]["code"], -32600);
+    assert!(!answer.to_string().contains(SECRET));
+    assert!(output.stderr.is_empty());
+}
+
+/// An app that hangs, with others waiting for it already.
+#[test]
+fn a_full_queue_does_not_hang_the_client() {
+    let home = Home::new();
+    fs::create_dir(home.0.join("mcp")).unwrap();
+    let app = UnixListener::bind(home.socket()).unwrap();
+    assert_eq!(unsafe { libc::listen(app.as_raw_fd(), 1) }, 0);
+    let _waiting: Vec<_> = (0..2).map(|_| UnixStream::connect(home.socket())).collect();
+    let mut client = Client::start(&home);
+    let start = Instant::now();
+    assert!(client.list().1);
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_client_cannot_ask_without_a_pause() {
+    let home = Home::new();
+    let broker = home.start();
+    broker.share(excerpt("a", "One", "Hello.")).unwrap();
+    let start = Instant::now();
+    let answered = (0..400)
+        .filter(|_| {
+            let mut stream = UnixStream::connect(home.socket()).unwrap();
+            let _ = writeln!(stream, "\"list\"");
+            let mut answer = String::new();
+            let _ = BufReader::new(stream).read_line(&mut answer);
+            answer.ends_with('\n')
+        })
+        .count();
+    let seconds = start.elapsed().as_secs() as usize;
+    assert!(answered >= 40, "{answered}");
+    assert!(answered <= 40 * (seconds + 2), "{answered} in {seconds} s");
+    thread::sleep(Duration::from_secs(1));
+    assert!(!Client::start(&home).list().1);
 }
 
 #[test]
@@ -512,6 +648,15 @@ fn the_socket_is_private_and_not_taken_from_others() {
     assert!(Broker::start(&home.0).is_err());
     assert_eq!(fs::read_to_string(home.socket()).unwrap(), "mine");
 
+    // Nor is one that came into its place later.
+    fs::remove_file(home.socket()).unwrap();
+    let broker = home.start();
+    fs::remove_file(home.socket()).unwrap();
+    let other = UnixListener::bind(home.socket()).unwrap();
+    drop(broker);
+    assert!(home.socket().exists());
+    drop(other);
+
     // A link could lead anywhere.
     fs::remove_dir_all(&folder).unwrap();
     let elsewhere = home.0.join("elsewhere");
@@ -519,6 +664,24 @@ fn the_socket_is_private_and_not_taken_from_others() {
     symlink(&elsewhere, &folder).unwrap();
     assert!(Broker::start(&home.0).is_err());
     assert_eq!(fs::read_dir(elsewhere).unwrap().count(), 0);
+}
+
+#[test]
+fn a_path_too_long_for_a_socket_is_an_error_that_says_so() {
+    let home = Home::new();
+    // Without the zero at its end.
+    let longest = if cfg!(target_os = "macos") { 103 } else { 107 };
+    let used = home.0.as_os_str().len() + "//mcp/socket".len();
+    let long = home.0.join("x".repeat(longest - used));
+    let broker = Broker::start(&long).unwrap();
+    let id = broker.share(excerpt("a", "One", "Hello.")).unwrap();
+    assert!(!Client::start(&Home(long)).read(&id).1);
+
+    let longer = home.0.join("x".repeat(longest - used + 1));
+    let error = Broker::start(&longer).err().unwrap();
+    assert_eq!(error.kind(), ErrorKind::InvalidFilename);
+    assert!(error.to_string().contains("too long"), "{error}");
+    assert!(!longer.exists());
 }
 
 #[test]
@@ -591,28 +754,59 @@ fn speaks_the_current_revision() {
     assert_eq!(error["data"], data);
 }
 
+/// A request without the metadata of 2026-07-28, unless it is in `params`.
+fn older(client: &mut Client, id: Value, method: &str, params: Value) -> Value {
+    let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+    client.send(message.to_string().as_bytes());
+    let answer = client.receive();
+    assert_eq!(answer["id"], id);
+    answer
+}
+
 #[test]
 fn speaks_the_handshake_of_older_clients() {
     let home = Home::new();
     let broker = home.start();
     let id = broker.share(excerpt("a", "One", "Hello.")).unwrap();
     let mut client = Client::start(&home);
-    let mut ask = |method: &str, params: Value| {
-        let message = json!({ "jsonrpc": "2.0", "id": "x", "method": method, "params": params });
-        client.send(message.to_string().as_bytes());
-        client.receive()
-    };
+    // A ping has an empty result, also as the first message.
+    assert_eq!(
+        older(&mut client, json!(0), "ping", json!({}))["result"],
+        json!({})
+    );
     let hello = json!({ "protocolVersion": "2025-11-25", "capabilities": {},
         "clientInfo": { "name": "test", "version": "1" } });
-    let result = ask("initialize", hello)["result"].take();
+    let result = older(&mut client, json!("first"), "initialize", hello)["result"].take();
     assert_eq!(result["protocolVersion"], "2025-11-25");
     assert_eq!(result["serverInfo"]["name"], "rym");
-    assert!(ask("ping", json!({}))["result"].is_object());
+    assert!(result["resultType"].is_null());
+    client.send(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+
     assert_eq!(
-        ask("tools/list", json!({}))["result"]["tools"][1]["name"],
-        "read_share"
+        older(&mut client, json!(-7), "ping", json!({}))["result"],
+        json!({})
     );
-    let read = json!({ "name": "read_share", "arguments": { "share_id": id } });
-    let (text, _) = tool_result(&ask("tools/call", read));
+    let list = older(&mut client, json!(u64::MAX), "tools/list", json!({}));
+    assert_eq!(list["result"]["tools"][1]["name"], "read_share");
+    // The older revision has metadata of the same prefix.
+    let read = json!({ "name": "read_share", "arguments": { "share_id": id },
+        "_meta": { "io.modelcontextprotocol/related-task": { "taskId": "1" } } });
+    let (text, _) = tool_result(&older(&mut client, json!("ü"), "tools/call", read));
     assert!(text.contains("Hello."));
+
+    // The handshake does not stand in for what the current revision needs in each request.
+    let version = "io.modelcontextprotocol/protocolVersion";
+    let capabilities = "io.modelcontextprotocol/clientCapabilities";
+    for meta in [
+        json!({ capabilities: {} }),
+        json!({ "io.modelcontextprotocol/clientInfo": { "name": "test", "version": "1" } }),
+        json!({ "io.modelcontextprotocol/logLevel": "info" }),
+        json!({ version: null, capabilities: {} }),
+        json!({ version: "2026-07-28" }),
+    ] {
+        for method in ["tools/list", "ping", "initialize"] {
+            let answer = older(&mut client, json!(1), method, json!({ "_meta": meta }));
+            assert_eq!(answer["error"]["code"], -32602, "{answer}");
+        }
+    }
 }
