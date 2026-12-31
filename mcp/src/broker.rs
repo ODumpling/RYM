@@ -1,12 +1,12 @@
 //! The approved shares, and who may read them. Everything is in memory only.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -28,7 +28,7 @@ const REVOKE_LIMIT: Duration = Duration::from_millis(500);
 /// What the user saw and approved.
 #[derive(Clone)]
 pub struct Material {
-    /// The app's own id. No client gets to see it.
+    /// The app's own id, which it must not use again for another meeting. No client gets to see it.
     pub meeting: String,
     pub title: String,
     pub kind: Kind,
@@ -72,6 +72,8 @@ struct State {
 #[derive(Default)]
 struct Inner {
     shares: Vec<Share>,
+    /// The meetings that were deleted in this session.
+    deleted: HashSet<String>,
     connections: HashMap<u64, Connection>,
     connected: u64,
 }
@@ -93,8 +95,8 @@ struct Connection {
 impl Broker {
     /// Starts to listen in the app's data folder, with nothing shared.
     pub fn start(data_dir: &Path) -> io::Result<Self> {
-        let claim = socket::claim(&socket::folder(data_dir))?;
         let path = socket::path(data_dir);
+        let claim = socket::claim(&socket::folder(data_dir))?;
         let listener = socket::listen(&path)?;
         let state = Arc::new(State {
             inner: Mutex::default(),
@@ -114,7 +116,16 @@ impl Broker {
     }
 
     /// Shares a copy, which later changes to the meeting do not reach. Returns the id of the share.
+    /// Fails for a meeting that was deleted, also if that happened just before.
     pub fn share(&self, material: Material) -> io::Result<String> {
+        let too_long = || {
+            let error = "this is too long to share. Choose a shorter part";
+            io::Error::new(ErrorKind::FileTooLarge, error)
+        };
+        let text: usize = material.passages.iter().map(|it| it.text.len()).sum();
+        if text > MAX_ANSWER || material.title.chars().count() > MAX_TITLE {
+            return Err(too_long());
+        }
         let start = material.passages.iter().map(|passage| passage.start).min();
         let end = material.passages.iter().map(|passage| passage.end).max();
         let answer = line(&Answer::Share(Shared {
@@ -122,12 +133,16 @@ impl Broker {
             kind: material.kind,
             passages: material.passages.into_iter().map(quote).collect(),
         }));
-        if answer.len() > MAX_ANSWER || material.title.chars().count() > MAX_TITLE {
-            let error = "this is too long to share. Choose a shorter part";
-            return Err(io::Error::new(ErrorKind::FileTooLarge, error));
+        // The times and the JSON take space too.
+        if answer.len() > MAX_ANSWER {
+            return Err(too_long());
         }
         let id = random_id()?;
         let mut inner = self.state.inner.lock().unwrap();
+        if inner.deleted.contains(&material.meeting) {
+            let error = "this meeting was deleted";
+            return Err(io::Error::new(ErrorKind::NotFound, error));
+        }
         if inner.shares.len() == MAX_SHARES {
             let error = "too much is shared already. Stop sharing something first";
             return Err(io::Error::new(ErrorKind::QuotaExceeded, error));
@@ -156,24 +171,28 @@ impl Broker {
     /// Once this returns, no answer with the text or the title of the share starts. It waits for an
     /// answer that is on its way, for at most half a second, so do not call it on the main thread.
     pub fn revoke(&self, id: &str) {
-        self.state.end(|share| share.id == id);
+        let inner = self.state.inner.lock().unwrap();
+        self.state.end(inner, |share| share.id == id);
     }
 
     /// Like [`revoke`](Self::revoke), for all shares. Sharing stays on.
     pub fn revoke_all(&self) {
-        self.state.end(|_| true);
+        self.state.end(self.state.inner.lock().unwrap(), |_| true);
     }
 
-    /// Like [`revoke`](Self::revoke), for all shares of a meeting that is being deleted.
+    /// Like [`revoke`](Self::revoke), for all shares of a meeting that is being deleted. It cannot
+    /// be shared again in this session.
     pub fn meeting_deleted(&self, meeting: &str) {
-        self.state.end(|share| share.meeting == meeting);
+        let mut inner = self.state.inner.lock().unwrap();
+        inner.deleted.insert(meeting.into());
+        self.state.end(inner, |share| share.meeting == meeting);
     }
 }
 
 /// Ends all shares like [`Broker::revoke_all`]. Nothing listens afterwards.
 impl Drop for Broker {
     fn drop(&mut self) {
-        self.state.end(|_| true);
+        self.revoke_all();
         if let Some((stop, thread)) = self.accepting.take() {
             drop(stop);
             let _ = thread.join();
@@ -187,8 +206,7 @@ impl Drop for Broker {
 }
 
 impl State {
-    fn end(&self, which: impl Fn(&Active) -> bool) {
-        let mut inner = self.inner.lock().unwrap();
+    fn end(&self, mut inner: MutexGuard<Inner>, which: impl Fn(&Active) -> bool) {
         inner.shares.retain(|share| !which(&share.active));
         let Inner {
             shares,
