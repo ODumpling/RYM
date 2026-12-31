@@ -16,6 +16,7 @@ mod shortcuts;
 mod status;
 mod store;
 mod tray;
+mod vocabulary;
 
 use std::fs::{self, File, TryLockError};
 
@@ -32,6 +33,7 @@ use crate::model::Model;
 use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
 use crate::store::Store;
+use crate::vocabulary::Vocabulary;
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -48,6 +50,7 @@ fn main() -> Result<()> {
         .manage(ShortcutSettings::load(&store))
         .manage(Modes::load(&store))
         .manage(Apps::load(&store))
+        .manage(Vocabulary::load(&store))
         .manage(store)
         .manage(Dictation::default())
         .manage(Model::default())
@@ -87,6 +90,11 @@ fn main() -> Result<()> {
             history::search_history,
             history::delete_dictation,
             history::clear_history,
+            vocabulary::vocabulary,
+            vocabulary::save_word,
+            vocabulary::enable_word,
+            vocabulary::delete_word,
+            vocabulary::preview_vocabulary,
             permissions::permissions,
             permissions::request_permission,
             permissions::open_permission,
