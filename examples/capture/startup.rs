@@ -12,9 +12,9 @@ const HOLD: Duration = Duration::from_millis(300);
 struct Press {
     build: Duration,
     start: Duration,
-    /// Until the first samples reached the app.
+    /// Until the first samples that the clip keeps reached the app.
     arrived: Duration,
-    /// Until the first moment that is in the recording. What was said before is lost.
+    /// Until the first moment that is in the clip. What was said before it is lost.
     heard: Duration,
 }
 
@@ -58,13 +58,12 @@ fn press(
     ensure!(!core_audio::this_process_records()?, "still recording");
 
     let times = log.take();
-    let first = times.first.context("the microphone sent no audio")?;
-    ensure!(!clip.samples().is_empty(), "the clip is empty");
+    let (buffer, heard) = times.first_kept(&clip).context("the clip is empty")?;
     Ok(Press {
         build: times.builds.iter().sum(),
         start: times.start,
-        arrived: first.arrived - pressed,
-        heard: first.heard.saturating_duration_since(pressed),
+        arrived: buffer.arrived - pressed,
+        heard: heard.saturating_duration_since(pressed),
     })
 }
 

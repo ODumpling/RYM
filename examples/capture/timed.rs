@@ -9,6 +9,7 @@ use cpal::{
     Data, DeviceDescription, DeviceId, Error, FrameCount, InputCallbackInfo, OutputCallbackInfo,
     SampleFormat, StreamConfig, StreamInstant, SupportedStreamConfig,
 };
+use rym::audio::Clip;
 
 #[derive(Clone, Debug, Default)]
 pub struct Log(Arc<Mutex<Times>>);
@@ -21,16 +22,34 @@ pub struct Times {
     pub start: Duration,
     /// When the last start began, on both clocks.
     clocks: Option<(Instant, StreamInstant)>,
-    pub first: Option<First>,
-    pub frames: usize,
+    pub buffers: Vec<Buffer>,
+    pub rate: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct First {
-    /// When the first samples reached the app.
+pub struct Buffer {
+    pub frames: usize,
+    /// When the app received it.
     pub arrived: Instant,
-    /// When the microphone heard the first of them.
+    /// When the microphone heard its first frame.
     pub heard: Instant,
+}
+
+impl Times {
+    /// The buffer that the clip starts in, and when the microphone heard the start of the clip.
+    pub fn first_kept(&self, clip: &Clip) -> Option<(Buffer, Instant)> {
+        let frames: usize = self.buffers.iter().map(|buffer| buffer.frames).sum();
+        let kept = clip.seconds() * self.rate as f32;
+        let mut dropped = frames.saturating_sub(kept.round() as usize);
+        for buffer in &self.buffers {
+            if dropped < buffer.frames {
+                let into = Duration::from_secs_f32(dropped as f32 / self.rate as f32);
+                return Some((*buffer, buffer.heard + into));
+            }
+            dropped -= buffer.frames;
+        }
+        None
+    }
 }
 
 impl Log {
@@ -133,14 +152,18 @@ impl DeviceTrait for TimedDevice {
             let arrived = Instant::now();
             on_data(data, info);
             let mut times = log.0.lock().unwrap();
-            times.frames += data.len() / usize::from(config.channels);
-            if let (None, Some((instant, stream))) = (times.first, times.clocks) {
+            times.rate = config.sample_rate;
+            if let Some((instant, stream)) = times.clocks {
                 let heard = info.timestamp().capture;
                 let heard = match heard.checked_duration_since(stream) {
                     Some(after) => instant + after,
                     None => instant - stream.duration_since(heard),
                 };
-                times.first = Some(First { arrived, heard });
+                times.buffers.push(Buffer {
+                    frames: data.len() / usize::from(config.channels),
+                    arrived,
+                    heard,
+                });
             }
         };
         let began = Instant::now();

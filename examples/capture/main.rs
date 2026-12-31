@@ -1,6 +1,9 @@
 //! Measures and checks the real microphone. `scripts/capture.sh` runs everything.
 
+mod change;
 mod core_audio;
+mod first_word;
+mod speaker;
 mod startup;
 mod timed;
 
@@ -18,6 +21,15 @@ enum Check {
         #[arg(long, default_value_t = 0.5)]
         idle: f32,
     },
+    /// Plays sentences through the speakers that begin at the press, and compares the transcripts
+    FirstWord {
+        /// A voice that `say` knows
+        #[arg(long, default_value = "Samantha")]
+        voice: String,
+    },
+    /// Changes and removes the default input before and during takes, and checks each clip.
+    /// Restores the default input and its sample rate
+    Change,
 }
 
 fn main() -> Result<()> {
@@ -25,5 +37,7 @@ fn main() -> Result<()> {
     rym::audio::ensure_microphone_access()?;
     match check {
         Check::Startup { rounds, idle } => startup::run(rounds, idle),
+        Check::FirstWord { voice } => first_word::run(&voice),
+        Check::Change => change::run(),
     }
 }
