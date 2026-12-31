@@ -229,10 +229,10 @@ func testContext(_ wav: URL, _ expected: String) throws {
 }
 
 /// Every file in the data folder as one text, with the log. Not the models, which are a link.
-func contents(of folder: URL) throws -> String {
+func contents(of folder: URL, except: [String] = []) throws -> String {
     let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])!
     var all = ""
-    for case let file as URL in files where file.lastPathComponent != "models" {
+    for case let file as URL in files where !(["models"] + except).contains(file.lastPathComponent) {
         guard !file.hasDirectoryPath else { continue }
         do {
             all += String(decoding: try Data(contentsOf: file), as: UTF8.self)

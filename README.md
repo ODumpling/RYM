@@ -231,7 +231,7 @@ cargo test --release -p rym-desktop --test language_model -- --ignored --test-th
 ```
 
 ```sh
-scripts/desktop-test.sh            # everything, about 10 min
+scripts/desktop-test.sh            # everything, about 15 min
 scripts/desktop-test.sh overlay    # one part
 ```
 
@@ -255,8 +255,9 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart, and change what is pasted. What RYM heard can still be copied |
 | `language-model` | Loading and unloading the language model in Settings, a selected paragraph that it makes shorter, and a dictation while the model is missing, killed or cancelled. Its process ends with RYM. Skipped without the model as above |
+| `paths` | One dictation through Plain, the vocabulary, the language model on this Mac and a server in place of Anthropic: the mode, the text, a failure and the clipboard. Then a change of the mode or the app during a take, a late answer, and no trace of the texts in a file, a log or a request that may not have them. Without the language model, a file stands in for it |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
-| `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |
+| `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |
 
 It uses a temporary data folder. When it ends or fails, it closes what it opened and gives back your clipboard, keyboard layout and focus.
 

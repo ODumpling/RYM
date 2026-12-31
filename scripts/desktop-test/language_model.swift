@@ -1,17 +1,19 @@
 import AppKit
 import ApplicationServices
 
+/// The language model of the tests, or `nil` if it is not on this Mac.
+let languageModel: URL? = {
+    let variable = ProcessInfo.processInfo.environment["RYM_LANGUAGE_MODEL"]
+    let model = variable.map { URL(filePath: $0) }
+        ?? URL.homeDirectory.appending(path: ".cache/rym-test-models/gemma-4-E2B_q4_0-it.gguf")
+    return FileManager.default.fileExists(atPath: model.path) ? model : nil
+}()
+
 /// Loads a language model in Settings, then says “make this shorter” about a selected paragraph, also
 /// while the model is missing, killed or cancelled. Its process must not outlive that, or RYM. Saves
 /// pictures to the folder in `RYM_SCREENSHOTS`.
 func testLanguageModel() throws {
-    let variable = ProcessInfo.processInfo.environment["RYM_LANGUAGE_MODEL"]
-    let model = variable.map { URL(filePath: $0) }
-        ?? URL.homeDirectory.appending(path: ".cache/rym-test-models/gemma-4-E2B_q4_0-it.gguf")
-    guard FileManager.default.fileExists(atPath: model.path) else {
-        print("SKIP language-model: there is no model at \(model.path)")
-        return
-    }
+    guard let model = languageModel else { return print("SKIP language-model: the model is not on this Mac") }
 
     let wav = FileManager.default.temporaryDirectory.appending(path: "rym-\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: wav) }

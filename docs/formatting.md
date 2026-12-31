@@ -26,6 +26,21 @@ Between the transcript and the paste, a language model can write a take in the s
 - **A new take waits its turn.** It records at once, but is transcribed after the earlier one has ended. So the texts arrive in the order you spoke them, and a take never takes away the formatting of another.
 - **The paste is as careful as without formatting.** RYM remembers the field at the start of the take and compares it just before the paste. If you typed or selected something in the same field meanwhile, the text goes there.
 
+## Instructions to start from
+
+Each of these did what it says with the [model on this Mac](language-model.md), in a test that you can [repeat](../README.md#tests). None was tried with Claude.
+
+| For | Instructions | Extra text |
+| --- | --- | --- |
+| Clean text | Remove filler words and repetitions. Fix punctuation and capitals. | |
+| An email | Write an email to the person I name, with a greeting. Add no facts and no questions. Sign it with Alex. | |
+| A list | Write a list with one short item per line. Start each line with a dash. | |
+| Changing a text: "make this shorter", "turn this into a list" | Keep the language and every fact. Write no greeting unless there is one. | Selected text |
+
+- Speak to the person: "Hi Mark, the meeting moves to Thursday". Without a name, the email began with "Dear [Name]".
+- Say what the model must not add. With "Write a short, polite email with a greeting", it asked for "any other supplies we might need", which nobody had said.
+- Read a translation. Of six dictations translated to German, one said "two kinds of bread" for "two loaves of bread", and three had a mistake in the grammar.
+
 ## Extra text
 
 A mode can also use the selected text and the clipboard, so that you can select a paragraph and say "make this shorter". Each has its own switch in the mode, and both are off at first. For a mode without a language model, RYM reads neither, whatever the switches say.
@@ -33,7 +48,7 @@ A mode can also use the selected text and the clipboard, so that you can select 
 - **Only for this dictation.** RYM reads what is on once, when the take starts, and never asks macOS for the rest. It frees the text when the take ends or is cancelled. A language model that was cancelled frees it when it stops.
 - **The recording does not wait for it.** When the transcript is there, RYM waits up to 1 s more for an app that has not answered.
 - **Reading a selection changes nothing.** RYM asks for it through Accessibility and never presses Copy.
-- **It skips** password fields, a clipboard that its app marked as private, as password managers do, and a clipboard with a picture or files. Some apps do not say what is selected.
+- **It skips** password fields, a clipboard that its app marked as private, as password managers do, and a clipboard with files or without text, such as a picture alone. Some apps do not say what is selected.
 - **It reads at most 4,000 bytes of each**, about 650 English words. If the selected text is longer, RYM does not paste the result, because that would replace the part it did not read. The overlay offers it instead.
 - **The overlay says what RYM uses**, or why it cannot, from the recording to the end of the formatting.
 - **A language model can follow orders in it**, although RYM tells it not to. The [model on this Mac](language-model.md#why-this-model) often did in our tests, and we have not tested Claude. Read the result if you did not write the extra text yourself.

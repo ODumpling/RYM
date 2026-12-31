@@ -457,7 +457,12 @@ final class RYM {
     func quit() throws {
         switch host {
         case .cli: process.interrupt()
-        case .app: NSRunningApplication(processIdentifier: pid)?.terminate()
+        case .app:
+            // For a moment after another app quits, macOS can say that RYM is not running. No
+            // request is sent then. A request that was sent is not repeated.
+            try waitFor("macOS to send RYM the request to quit") {
+                !process.isRunning || NSRunningApplication(processIdentifier: pid)?.terminate() == true
+            }
         }
         try waitFor("RYM to quit") { !process.isRunning }
         try check("RYM quits without an error", process.terminationStatus == 0)

@@ -272,6 +272,46 @@ fn follows_the_mode_and_not_the_text() {
     assert!(!email.contains(|c: char| c.is_ascii_digit()), "{email}");
 }
 
+/// The instructions under "Instructions to start from" in docs/formatting.md.
+#[test]
+#[ignore = "needs a model"]
+fn the_example_instructions_do_what_the_docs_say() {
+    let docs = include_str!("../../../docs/formatting.md");
+    let mut helper = load(&model()).unwrap();
+    let mut apply = |instructions: &str, transcript: &str, selected| {
+        assert!(docs.contains(instructions), "not in the docs");
+        let text = apply(&mut helper, instructions, transcript, selected, None).unwrap();
+        println!("{transcript}\n  -> {text}");
+        text
+    };
+    let news = "hi mark the planning meeting moves from tuesday to thursday uh please send the \
+                budget before lunch";
+    let clean = "Hi Mark, the planning meeting moves from Tuesday to Thursday. Please send the \
+                 budget before lunch.";
+    assert_eq!(apply(CLEAN, news, None), clean);
+
+    let email = "Write an email to the person I name, with a greeting. Add no facts and no \
+                 questions. Sign it with Alex.";
+    let email = apply(email, news, None);
+    assert!(email.starts_with("Hi Mark,\n") && email.ends_with("\nAlex"));
+    for fact in ["Tuesday", "Thursday", "budget", "lunch"] {
+        assert!(email.contains(fact), "{fact} is missing");
+    }
+
+    let list = "Write a list with one short item per line. Start each line with a dash.";
+    let shopping = "so we need milk uh two loaves of bread and and some coffee filters";
+    let items = "- Milk\n- Two loaves of bread\n- Some coffee filters";
+    assert_eq!(apply(list, shopping, None), items);
+
+    let edit = "Keep the language and every fact. Write no greeting unless there is one.";
+    let selected = "Hi Mark, the report is late again. I need it today. This is the third time that \
+                    I have to ask you for it, and I do not want to ask again.";
+    let shorter = apply(edit, "make this shorter", Some(selected));
+    assert!(shorter.len() < selected.len() && shorter.contains("today"));
+    let list = apply(edit, "turn this into a list", Some(selected));
+    assert!(list.lines().count() >= 3 && list.contains("third time"));
+}
+
 /// Numbers take the most tokens for their length.
 #[test]
 #[ignore = "needs a model"]

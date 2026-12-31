@@ -1,6 +1,6 @@
 #!/bin/bash
 # Proves dictation on this desktop, with the app, the command-line tool, TextEdit and real keys.
-# Takes the keyboard and the clipboard for about 9 minutes, and gives them back, also on failure.
+# Takes the keyboard and the clipboard for about 15 minutes, and gives them back, also on failure.
 #
 #   scripts/desktop-test.sh                      everything
 #   scripts/desktop-test.sh overlay shortcuts    only these; any other word lists them
