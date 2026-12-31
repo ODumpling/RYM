@@ -504,3 +504,60 @@ fn the_engine_releases_the_input_on_cancel_and_on_shutdown() {
     assert!(events.recv_timeout(Duration::from_secs(5)).is_err());
     assert!(hardware.streams().is_empty());
 }
+
+#[test]
+fn live_sound_is_the_sound_of_its_own_take() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    let first = microphone.open().unwrap();
+    let mut listener = first.sound().listen().unwrap();
+    hardware.hear(&STALE);
+    assert_eq!(listener.hear().unwrap().unwrap(), []);
+    hardware.hear(&[0.1; 3]);
+    hardware.hear(&[0.2; 2]);
+    let heard = listener.hear().unwrap().unwrap();
+    assert_eq!(heard, [0.1, 0.1, 0.1, 0.2, 0.2]);
+    assert_eq!(listener.hear().unwrap().unwrap(), []);
+
+    // A slow listener gets a second at a time.
+    hardware.hear(&vec![0.3; 2 * Clip::RATE as usize]);
+    assert_eq!(listener.hear().unwrap().unwrap().len(), Clip::RATE as usize);
+    let (sound, late) = (first.sound(), Clip::RATE as usize * 2 + 5);
+    assert!(!sound.has_ended());
+    assert_eq!(first.finish().unwrap().samples().len(), late);
+    assert!(sound.has_ended() && listener.hear().unwrap().is_none());
+
+    // The next take uses the same stream.
+    let second = microphone.open().unwrap();
+    hardware.hear(&STALE);
+    hardware.hear(&[0.4]);
+    assert!(sound.has_ended() && listener.hear().unwrap().is_none());
+    let mut listener = second.sound().listen().unwrap();
+    assert_eq!(listener.hear().unwrap().unwrap(), [0.4]);
+    drop(second);
+    assert!(listener.hear().unwrap().is_none());
+}
+
+/// Built-in microphones run at 48 kHz.
+#[test]
+fn live_sound_in_pieces_is_the_sound_of_the_clip() {
+    let rate = 48_000;
+    let hardware = Hardware::with(Device { rate, ..BUILT_IN });
+    let mut microphone = hardware.microphone();
+    let recording = microphone.open().unwrap();
+    let mut listener = recording.sound().listen().unwrap();
+    hardware.hear(&STALE);
+    let tone = |i: usize| (i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin() * 0.5;
+    let samples: Vec<f32> = (0..2 * rate as usize).map(tone).collect();
+    let mut live = Vec::new();
+    for piece in samples.chunks(1700) {
+        hardware.hear(piece);
+        live.extend(listener.hear().unwrap().unwrap());
+    }
+    let clip = recording.finish().unwrap();
+    let late = clip.samples().len() - live.len();
+    assert!(late < Clip::RATE as usize / 20, "{late}");
+    for (i, (live, clip)) in live.iter().zip(clip.samples()).enumerate() {
+        assert!((live - clip).abs() < 1e-4, "{live} and {clip} at {i}");
+    }
+}

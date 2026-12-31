@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -36,20 +36,11 @@ impl Clip {
     }
 
     pub fn from_interleaved(samples: &[f32], channels: u16, rate: u32) -> Result<Self> {
-        let mono: Vec<f32> = samples
-            .chunks_exact(channels.into())
-            .map(|frame| frame.iter().sum::<f32>() / f32::from(channels))
-            .collect();
+        let mono = mono(samples, channels);
         if rate == Self::RATE || mono.is_empty() {
             return Ok(Self(mono));
         }
-        let mut resampler = Fft::<f32>::new(
-            rate as usize,
-            Self::RATE as usize,
-            1024,
-            1,
-            FixedSync::Input,
-        )?;
+        let mut resampler = resampler(rate)?;
         let input = InterleavedSlice::new(&mono, 1, mono.len())?;
         Ok(Self(
             resampler.process_all(&input, mono.len(), None)?.take_data(),
@@ -63,6 +54,13 @@ impl Clip {
     pub fn seconds(&self) -> f32 {
         self.0.len() as f32 / Self::RATE as f32
     }
+}
+
+fn mono(samples: &[f32], channels: u16) -> Vec<f32> {
+    samples
+        .chunks_exact(channels.into())
+        .map(|frame| frame.iter().sum::<f32>() / f32::from(channels))
+        .collect()
 }
 
 /// Where takes record from.
@@ -87,11 +85,152 @@ impl Level {
     }
 }
 
+/// The audio of a take while it records. It does not keep the audio or the input after the take.
+#[derive(Clone, Debug, Default)]
+pub struct Sound(Playing);
+
+#[derive(Clone, Debug, Default)]
+enum Playing {
+    #[default]
+    Nothing,
+    Microphone {
+        capture: Arc<Mutex<Capture>>,
+        /// Tells this take from the next one of the same input.
+        level: Level,
+        config: cpal::StreamConfig,
+    },
+    /// Plays from `since` on.
+    Clip { clip: Weak<Clip>, since: Instant },
+}
+
+impl Sound {
+    pub fn listen(&self) -> Result<Listener> {
+        let (heard, converter) = match &self.0 {
+            Playing::Microphone { config, .. } => (
+                stale_samples(config),
+                Converter::new(config.channels, config.sample_rate)?,
+            ),
+            _ => (0, Converter::new(1, Clip::RATE)?),
+        };
+        Ok(Listener {
+            sound: self.clone(),
+            heard,
+            converter,
+        })
+    }
+
+    pub fn has_ended(&self) -> bool {
+        self.since(0, 0).is_none()
+    }
+
+    /// At most `most` seconds of the samples of the input from number `heard` on, or `None` after the
+    /// take.
+    fn since(&self, heard: usize, most: usize) -> Option<Vec<f32>> {
+        let part = |samples: &[f32], rate: usize| {
+            let rest = samples.get(heard..).unwrap_or_default();
+            rest[..rest.len().min(most * rate)].to_vec()
+        };
+        match &self.0 {
+            Playing::Nothing => None,
+            Playing::Microphone {
+                capture,
+                level,
+                config,
+            } => {
+                let capture = capture.lock().unwrap();
+                let samples = capture.take.as_ref()?;
+                let second = config.sample_rate as usize * usize::from(config.channels);
+                Arc::ptr_eq(&capture.level.0, &level.0).then(|| part(samples, second))
+            }
+            Playing::Clip { clip, since } => {
+                let clip = clip.upgrade()?;
+                let played = (since.elapsed().as_secs_f64() * f64::from(Clip::RATE)) as usize;
+                let samples = clip.samples();
+                let samples = &samples[..played.min(samples.len())];
+                Some(part(samples, Clip::RATE as usize))
+            }
+        }
+    }
+}
+
+/// Reads the audio of a take from its start.
+pub struct Listener {
+    sound: Sound,
+    /// The number of samples of the input that were read.
+    heard: usize,
+    converter: Converter,
+}
+
+impl Listener {
+    /// The mono samples at [`Clip::RATE`] that came since the last call, or `None` after the take. It
+    /// returns about a second at most, so a slow reader has to call it until nothing is left.
+    pub fn hear(&mut self) -> Result<Option<Vec<f32>>> {
+        let Some(new) = self.sound.since(self.heard, 1) else {
+            return Ok(None);
+        };
+        self.heard += new.len();
+        self.converter.convert(&new).map(Some)
+    }
+}
+
+/// Converts audio that comes in pieces, so that the pieces fit together without a click.
+struct Converter {
+    channels: u16,
+    /// `None` if the rate is right.
+    resampler: Option<Fft<f32>>,
+    /// Too short for the resampler.
+    rest: Vec<f32>,
+    /// The samples that the resampler adds at the start.
+    delay: usize,
+}
+
+impl Converter {
+    fn new(channels: u16, rate: u32) -> Result<Self> {
+        let resampler = match rate {
+            Clip::RATE => None,
+            _ => Some(resampler(rate)?),
+        };
+        Ok(Self {
+            channels,
+            rest: Vec::new(),
+            delay: resampler.as_ref().map_or(0, Resampler::output_delay),
+            resampler,
+        })
+    }
+
+    fn convert(&mut self, samples: &[f32]) -> Result<Vec<f32>> {
+        self.rest.extend(mono(samples, self.channels));
+        let Some(resampler) = &mut self.resampler else {
+            return Ok(std::mem::take(&mut self.rest));
+        };
+        let mut converted = Vec::new();
+        while self.rest.len() >= resampler.input_frames_next() {
+            let next = resampler.input_frames_next();
+            let input = InterleavedSlice::new(&self.rest, 1, next)?;
+            converted.extend(resampler.process(&input, None)?.take_data());
+            self.rest.drain(..next);
+        }
+        let late = self.delay.min(converted.len());
+        self.delay -= late;
+        Ok(converted.split_off(late))
+    }
+}
+
+fn resampler(rate: u32) -> Result<Fft<f32>> {
+    let (from, to) = (rate as usize, Clip::RATE as usize);
+    Ok(Fft::new(from, to, 1024, 1, FixedSync::Input)?)
+}
+
 /// One open take. Dropping it discards the audio and releases the input.
 pub trait Recording {
     /// Stays silent for an input that has no live sound.
     fn level(&self) -> Level {
         Level::default()
+    }
+
+    /// Ends at once for an input that has no live sound.
+    fn sound(&self) -> Sound {
+        Sound::default()
     }
 
     fn finish(self: Box<Self>) -> Result<Clip>;
@@ -147,16 +286,31 @@ impl Source for Microphone {
     }
 }
 
-/// Every take yields the same clip.
+/// Every take yields the same clip, however long it is. Its live sound plays in real time.
 impl Source for Clip {
     fn open(&mut self) -> Result<Box<dyn Recording>> {
-        Ok(Box::new(self.clone()))
+        Ok(Box::new(Playback {
+            clip: Arc::new(self.clone()),
+            since: Instant::now(),
+        }))
     }
 }
 
-impl Recording for Clip {
+struct Playback {
+    clip: Arc<Clip>,
+    since: Instant,
+}
+
+impl Recording for Playback {
+    fn sound(&self) -> Sound {
+        Sound(Playing::Clip {
+            clip: Arc::downgrade(&self.clip),
+            since: self.since,
+        })
+    }
+
     fn finish(self: Box<Self>) -> Result<Clip> {
-        Ok(*self)
+        Ok(Arc::unwrap_or_clone(self.clip))
     }
 }
 
@@ -190,7 +344,7 @@ struct Input {
     capture: Arc<Mutex<Capture>>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Capture {
     /// The samples of the open take. Audio that arrives without one is dropped.
     take: Option<Vec<f32>>,
@@ -284,6 +438,17 @@ impl Recording for Take {
         let input = self.input.as_ref();
         input.map_or_else(Level::default, |input| {
             input.capture.lock().unwrap().level.clone()
+        })
+    }
+
+    fn sound(&self) -> Sound {
+        let input = self.input.as_ref();
+        input.map_or_else(Sound::default, |input| {
+            Sound(Playing::Microphone {
+                capture: input.capture.clone(),
+                level: self.level(),
+                config: input.config,
+            })
         })
     }
 
