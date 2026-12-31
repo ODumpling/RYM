@@ -55,7 +55,8 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
         writeClipboard(mine)
         try page.focus()
         try hold(in: page) { pump(0.4) }
-        try waitFor("the formatting") { overlay.text == "Formatting… Esc to cancel" }
+        // Settings can be open too.
+        try waitFor("the formatting") { overlay.text.contains("Formatting… Esc to cancel") }
     }
     func expectNothing(in page: Page, _ when: String) throws {
         // Longer than a paste needs to arrive.
@@ -125,6 +126,7 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     try page.focus()
     try reply("formatted")
     try waitFor("the text after the focus came back") { page.text.string == "formatted" }
+    try waitFor("the overlay to go", timeout: 3) { overlay.frame == nil }
     print("PASS seconds later, a text goes only to the field where the take began")
 
     try dictate(in: page)
