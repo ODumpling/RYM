@@ -119,7 +119,17 @@ pub fn start(app: &AppHandle, show_problems: bool) {
     publish(app);
     let app = app.clone();
     thread::spawn(move || {
-        let next = match open(&app) {
+        let show = || {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || show_settings(&handle));
+        };
+        let allowed = permissions::allowed(&app);
+        // At once, because a new model can take many seconds to load.
+        let shown = show_problems && !matches!(allowed, Ok(true));
+        if shown {
+            show();
+        }
+        let next = match open(&app, allowed) {
             Ok(events) => {
                 for event in events {
                     overlay::on(&app, &event);
@@ -135,9 +145,8 @@ pub fn start(app: &AppHandle, show_problems: bool) {
                 }
             }
             Err(phase) => {
-                if show_problems {
-                    let handle = app.clone();
-                    let _ = app.run_on_main_thread(move || show_settings(&handle));
+                if show_problems && !shown {
+                    show();
                 }
                 phase
             }
@@ -185,9 +194,9 @@ pub fn pause(app: &AppHandle, paused: bool) {
 }
 
 /// Returns the phase to enter if the engine cannot start.
-fn open(app: &AppHandle) -> Result<Receiver<Event>, Phase> {
+fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event>, Phase> {
     let problem = |error: anyhow::Error| Phase::Stopped(vec![format!("{error:#}")]);
-    let allowed = permissions::allowed(app).map_err(problem)?;
+    let allowed = allowed.map_err(problem)?;
 
     if !enter(app, Phase::Loading) {
         return Err(Phase::Quitting);
