@@ -56,26 +56,6 @@ func testVocabulary(_ wav: URL, _ expected: String) throws {
         try fill("try-vocabulary", "Superbase, on github, by the way.")
         try waitFor("“\(written)” \(when), in: \(said())") { says("RYM writes: \(written)") }
     }
-    func shoot(_ name: String) throws {
-        guard let shots = ProcessInfo.processInfo.environment["RYM_SCREENSHOTS"] else { return }
-        // The scroll to the section has no event to wait for.
-        if let field = field("try-vocabulary") {
-            AXUIElementPerformAction(field, "AXScrollToVisible" as CFString)
-        }
-        pump(0.5)
-        let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
-        let own = all?.first {
-            $0[kCGWindowOwnerPID as String] as? pid_t == rym.process.processIdentifier
-                && $0[kCGWindowLayer as String] as? Int == 0
-        }
-        guard let id = own?[kCGWindowNumber as String] as? Int else { return }
-        let capture = Process()
-        capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-o", "-l", "\(id)", "\(shots)/\(name).png"]
-        try capture.run()
-        while capture.isRunning { pump(0.01) }
-    }
-
     try rym.start()
     try app.openSettings()
     try fill("new-word-written", "IT")
@@ -90,12 +70,12 @@ func testVocabulary(_ wav: URL, _ expected: String) throws {
     try add("something else", hears: "BY-THE-WAY")
     try waitFor("the refusal of a duplicate") { says("“by the way” is already in the vocabulary.") }
     try check("no word was added", buttons("Delete").count == 3)
-    try shoot("vocabulary")
+    try picture("vocabulary", rym, .normal)
     print("PASS a term and two replacements added and previewed, a duplicate refused")
 
     try app.press("Edit") { buttons("Edit").first }
     try fill("word-2-written", "by the by")
-    try shoot("vocabulary-edit")
+    try picture("vocabulary-edit", rym, .normal)
     try app.press("Save") { buttons("Save").first }
     try waitFor("the end of the edit") { buttons("Edit").count == 3 }
     try app.press("the switch of GitHub") {

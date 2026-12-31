@@ -23,14 +23,16 @@ impl Phrase {
         if parts.first().is_some_and(is_gap) {
             parts.remove(0);
         }
-        let heard = parts
-            .iter()
-            .any(|part| part.contains(char::is_alphanumeric));
+        let heard = parts.iter().any(is_word);
         heard.then_some(Self(parts))
     }
 
     fn starts(&self, tokens: &[Token]) -> bool {
-        tokens.len() >= self.0.len() && self.0.iter().zip(tokens).all(|(a, b)| *a == b.folded)
+        // "C++" is not in "C++17".
+        let goes_on = |next: &Token| is_word(&next.folded) && !self.0.last().is_some_and(is_word);
+        tokens.len() >= self.0.len()
+            && self.0.iter().zip(tokens).all(|(a, b)| *a == b.folded)
+            && !tokens.get(self.0.len()).is_some_and(goes_on)
     }
 }
 
@@ -74,6 +76,15 @@ struct Token {
 /// Any run of spaces and hyphens.
 const GAP: &str = " ";
 
+/// Before "'s", these are not owners: "let's" is "let us".
+const CONTRACTED: [&str; 13] = [
+    "it", "that", "there", "here", "he", "she", "who", "what", "where", "when", "why", "how", "let",
+];
+
+fn is_word(part: impl AsRef<str>) -> bool {
+    part.as_ref().contains(char::is_alphanumeric)
+}
+
 fn tokens(text: &str) -> Vec<Token> {
     let mut tokens: Vec<Token> = Vec::new();
     for (start, part) in text.split_word_bound_indices() {
@@ -91,11 +102,11 @@ fn tokens(text: &str) -> Vec<Token> {
             }
             continue;
         }
-        // "Sarah's" is still Sarah, but "can't" is not "can".
+        // "Sarah's" is still Sarah, but "can't" is not "can" and "it's" is not "it".
         let owner = ["'s", "\u{2019}s", "'S", "\u{2019}S"]
             .iter()
             .find_map(|ending| part.strip_suffix(ending))
-            .filter(|owner| !owner.is_empty());
+            .filter(|owner| !owner.is_empty() && !CONTRACTED.contains(&&*fold(owner)));
         let middle = start + owner.unwrap_or(part).len();
         for range in [start..middle, middle..end] {
             if !range.is_empty() {
@@ -176,6 +187,17 @@ mod tests {
     }
 
     #[test]
+    fn a_contraction_is_another_word() {
+        check(
+            &[("IT", "IT"), ("let", "allow"), ("what's", "what is")],
+            &[
+                ("It's it, IT’s it.", "It's IT, IT’s IT."),
+                ("Let's let what’s let", "Let's allow what is allow"),
+            ],
+        );
+    }
+
+    #[test]
     fn a_phrase_can_have_punctuation() {
         check(
             &[
@@ -187,6 +209,7 @@ mod tests {
             ],
             &[
                 ("c++, C and C++.", "C plus plus, C and C plus plus."),
+                ("C++17 or C++ 17", "C++17 or C plus plus 17"),
                 ("Whisper.CPP is fast.", "whisper.cpp is fast."),
                 ("I whisper. CPP is fast.", "I whisper. CPP is fast."),
                 ("A T & T, not A T and T", "AT&T, not A T and T"),
