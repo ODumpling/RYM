@@ -2,7 +2,7 @@ use std::f32::consts::TAU;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use objc2_core_audio::AudioObjectID;
 use rym::audio::{Clip, Microphone, Recording, Source};
 
@@ -67,18 +67,27 @@ pub fn run() -> Result<()> {
     check_length(what, seconds, &clip)?;
     println!("ok  {what}: {:.2} s of {seconds:.2} s", clip.seconds());
     let input = settings.input;
-    let mut broken = |what: &str, change: Box<dyn FnOnce() -> Result<()>>| -> Result<()> {
+    // Such a take must fail, or hold everything that was said until the release.
+    let mut broken = |what: &str, wait: u64, change: Box<dyn FnOnce() -> Result<()>>| {
         let recording = microphone.open()?;
+        let began = Instant::now();
         sleep(Duration::from_millis(400));
         change()?;
-        settle();
-        let error = recording.finish().err();
-        let error = error.with_context(|| format!("{what}: the take did not fail"))?;
-        println!("ok  {what}: {error:#}");
+        sleep(Duration::from_millis(wait));
+        let seconds = began.elapsed().as_secs_f32();
+        match recording.finish() {
+            Err(error) => println!("ok  {what}, {wait} ms before the end: {error:#}"),
+            Ok(clip) => {
+                check_length(what, seconds, &clip)?;
+                println!("ok  {what}, {wait} ms before the end: nothing lost");
+            }
+        }
         ensure!(
             !core_audio::this_process_records()?,
             "{what}: still recording"
         );
+        settle();
+        core_audio::set_sample_rate(settings.input, settings.rate)?;
         core_audio::set_default_input(settings.input)?;
         settle();
         let (seconds, clip) = record(microphone.open()?)?;
@@ -87,19 +96,23 @@ pub fn run() -> Result<()> {
             "ok  the take after it: {:.2} s of {seconds:.2} s",
             clip.seconds()
         );
-        Ok(())
+        anyhow::Ok(())
     };
     broken(
         "input removed during a take",
+        50,
         Box::new(move || {
             drop(second);
             Ok(())
         }),
     )?;
-    broken(
-        "sample rate changed during a take",
-        Box::new(move || core_audio::set_sample_rate(input, other_rate)),
-    )?;
+    for wait in [50, 400] {
+        broken(
+            "sample rate changed during a take",
+            wait,
+            Box::new(move || core_audio::set_sample_rate(input, other_rate)),
+        )?;
+    }
     drop(settings);
     settle();
 

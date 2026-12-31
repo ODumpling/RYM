@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::ErrorKind;
@@ -152,6 +152,9 @@ fn default_input(host: &cpal::Host) -> Result<(cpal::Device, cpal::StreamConfig)
 /// is the end of an earlier take or another app's recording.
 const STALE_FRAMES: usize = 512;
 
+/// Buffers come every 11 ms or so. After this long without one, the input has stopped.
+const STALLED: Duration = Duration::from_millis(250);
+
 /// A stream that is silent until started. After an error it is of no more use.
 struct Input {
     device: cpal::Device,
@@ -164,6 +167,7 @@ struct Input {
 struct Capture {
     /// The samples of the open take. Audio that arrives without one is dropped.
     take: Option<Vec<f32>>,
+    last_heard: Option<Instant>,
     error: Option<cpal::Error>,
 }
 
@@ -175,8 +179,10 @@ impl Input {
             .build_input_stream(
                 config,
                 move |data: &[f32], _| {
-                    if let Some(samples) = &mut on_data.lock().unwrap().take {
+                    let mut capture = on_data.lock().unwrap();
+                    if let Some(samples) = &mut capture.take {
                         samples.extend_from_slice(data);
+                        capture.last_heard = Some(Instant::now());
                     }
                 },
                 move |error| match error.kind() {
@@ -210,13 +216,19 @@ impl Input {
     /// Releases the microphone, keeps the stream for the next take if it still works, and returns
     /// what this take recorded.
     fn stop(self, ready: &Ready) -> Result<Vec<f32>> {
+        let stopped = Instant::now();
         // Core Audio waits here for the last callback, which needs the lock on `capture`.
         let paused = self.stream.pause();
         let capture = std::mem::take(&mut *self.capture.lock().unwrap());
         if let Some(error) = capture.error {
             return Err(error).context("microphone: recording failed");
         }
-        // The report of a lost input can come after the end of the take that it cut short.
+        // A lost input goes quiet at once, but the error can come seconds later.
+        if let Some(last) = capture.last_heard
+            && stopped.saturating_duration_since(last) > STALLED
+        {
+            bail!("the microphone stopped during the take; try again");
+        }
         let now = self.device.default_input_config();
         if now.context("the microphone was disconnected")?.config() != self.config {
             bail!("the microphone changed its format; try again");

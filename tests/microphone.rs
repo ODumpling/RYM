@@ -357,6 +357,20 @@ fn a_take_fails_if_its_input_is_gone_before_the_error_arrives() {
 }
 
 #[test]
+fn a_take_fails_if_its_input_went_quiet_before_the_end() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    let recording = microphone.open().unwrap();
+    hardware.hear(&STALE);
+    hardware.hear(&[0.1; 100]);
+    std::thread::sleep(Duration::from_millis(300));
+    let error = recording.finish().unwrap_err().to_string();
+    assert!(error.contains("stopped during the take"), "{error}");
+    assert!(hardware.streams().is_empty());
+    assert_eq!(take(&hardware, &mut microphone, &[0.2; 50]), [0.2; 50]);
+}
+
+#[test]
 fn a_glitch_does_not_fail_a_take() {
     let hardware = Hardware::with(BUILT_IN);
     let recording = hardware.microphone().open().unwrap();
