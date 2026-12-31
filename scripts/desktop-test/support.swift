@@ -150,9 +150,24 @@ func watchForOtherKeys() {
         CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, watch, 0), .commonModes)
 }
 
+/// The process that gets what is typed. A panel such as Siri has the keyboard without being in front.
+func keyboardOwner() -> pid_t {
+    var pid: pid_t = 0
+    if let focused = element(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute) {
+        AXUIElementGetPid(focused, &pid)
+    }
+    return pid
+}
+
+var lastCommand = Date.distantPast
+
 func post(_ key: Key, down: Bool, repeats: Bool = false, with held: UInt64 = 0) {
-    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
-    if down, key.flags == nil, !ours.contains(front) {
+    if down, let flags = key.flags, CGEventFlags(rawValue: flags).contains(.maskCommand) {
+        // Pressed twice in a row, a Command key opens Type to Siri, which takes the keyboard.
+        pump(0.8 - Date().timeIntervalSince(lastCommand))
+        lastCommand = Date()
+    }
+    if down, key.flags == nil, !ours.contains(keyboardOwner()) {
         withheld += 1
         return
     }
@@ -184,10 +199,15 @@ protocol Target {
     var hasKeyboard: Bool { get }
 }
 
-var inFront: String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing" }
+/// For a failure.
+var focus: String {
+    let owner = NSRunningApplication(processIdentifier: keyboardOwner())?.localizedName ?? "nothing"
+    let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"
+    return "in front: \(front), with the keyboard: \(owner)"
+}
 
 func checkKeyboard(_ target: Target) throws {
-    try check("\(target.name) has the keyboard; in front: \(inFront)", target.hasKeyboard)
+    try check("\(target.name) has the keyboard; \(focus)", target.hasKeyboard)
 }
 
 /// Returns the time of the release.
@@ -261,10 +281,7 @@ final class Page: Target {
         // It must keep the keyboard for a moment. macOS picks another app just after one quits, and
         // other apps see a change up to 100 ms later.
         var checks = 0
-        try waitFor(
-            "\(name) to keep the keyboard; in front: \(inFront), active: \(app.isActive), "
-                + "key window: \(window.isKeyWindow), typing into: \(window.firstResponder as Any)"
-        ) {
+        try waitFor("\(name) to keep the keyboard; \(focus)") {
             if hasKeyboard {
                 checks += 1
             } else {

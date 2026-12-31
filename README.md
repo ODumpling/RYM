@@ -61,7 +61,7 @@ Move `RYM.app` to Applications and open it. It lives in the menu bar and has no 
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
 - While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
-- A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu.
+- A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu. Two quick presses of a Command key open Type to Siri, if it is on.
 - A hands-free modifier key counts when you press and release it alone. Command-C or an Option-click does not start a recording.
 - Changing a shortcut discards a recording in progress.
 - Closing Settings does not stop dictation. Open the app again to bring Settings back.
