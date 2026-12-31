@@ -329,9 +329,11 @@ final class RYM {
             .write(to: settings.appending(path: "shortcuts.json"))
     }
 
-    /// Returns the time from the launch until RYM is ready.
+    /// Returns the time from the launch until RYM is ready. Calls `meanwhile` with the time so far.
     @discardableResult
-    func start(_ executable: URL? = nil) throws -> Double {
+    func start(
+        _ executable: URL? = nil, meanwhile: (Double) throws -> Void = { _ in }
+    ) throws -> Double {
         try Data().write(to: file)
         process = Process()
         process.executableURL = executable ?? host.url
@@ -345,7 +347,10 @@ final class RYM {
         let launched = Date()
         try process.run()
         ours.insert(process.processIdentifier)
-        try waitFor("RYM to be ready", timeout: 60) { count("ready") == 1 || !process.isRunning }
+        try waitFor("RYM to be ready", timeout: 60) {
+            try meanwhile(Date().timeIntervalSince(launched))
+            return count("ready") == 1 || !process.isRunning
+        }
         try check("RYM runs", process.isRunning)
         return Date().timeIntervalSince(launched)
     }
