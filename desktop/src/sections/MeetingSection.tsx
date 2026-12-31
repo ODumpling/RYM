@@ -1,8 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { type Meeting, NOT_SAVED, useMeeting } from "../meeting";
+import { saved, useArchive } from "../archive";
+import { type Meeting, useMeeting } from "../meeting";
 
 export function MeetingSection() {
   const meeting = useMeeting();
+  const archive = useArchive();
   return (
     <section aria-labelledby="meetings">
       <h2 id="meetings">Meetings</h2>
@@ -15,9 +17,9 @@ export function MeetingSection() {
                 Records your microphone and what you hear on this Mac. A small window shows it until you
                 stop. RYM never pastes anything from a meeting. Ask the others before you record them.
               </p>
-              <p>{NOT_SAVED}</p>
+              {archive && <p>{saved(archive)}</p>}
               <div role="status">
-                <p>{meeting.problem}</p>
+                <p>{meeting.problem ?? meeting.warning}</p>
               </div>
               <Actions meeting={meeting} />
             </div>

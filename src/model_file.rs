@@ -83,7 +83,7 @@ impl<R: Read + Seek> Reader<R> {
                 && (1..=32).contains(&text_layers)
                 && audio_state == text_state
                 && audio_heads == text_heads
-                && u64::from(audio_heads) * 64 == audio_state.into()
+                && u64::from(audio_heads) * 64 == u64::from(audio_state)
                 && [80, 128].contains(&mels)
                 && ENCODINGS.iter().any(|known| {
                     known.file == encoding && u64::from(audio_state).is_multiple_of(known.block)

@@ -512,12 +512,12 @@ fn live_sound_is_the_sound_of_its_own_take() {
     let first = microphone.open().unwrap();
     let mut listener = first.sound().listen().unwrap();
     hardware.hear(&STALE);
-    assert_eq!(listener.hear().unwrap().unwrap(), []);
+    assert_eq!(listener.hear().unwrap().unwrap(), [0.0; 0]);
     hardware.hear(&[0.1; 3]);
     hardware.hear(&[0.2; 2]);
     let heard = listener.hear().unwrap().unwrap();
     assert_eq!(heard, [0.1, 0.1, 0.1, 0.2, 0.2]);
-    assert_eq!(listener.hear().unwrap().unwrap(), []);
+    assert_eq!(listener.hear().unwrap().unwrap(), [0.0; 0]);
 
     // A slow listener gets a second at a time.
     hardware.hear(&vec![0.3; 2 * Clip::RATE as usize]);

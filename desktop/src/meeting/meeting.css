@@ -73,6 +73,14 @@
   color: var(--secondary);
 }
 
+.meeting p:empty {
+  display: none;
+}
+
+.meeting .warning {
+  color: var(--recording);
+}
+
 .meeting .level {
   position: relative;
   flex-shrink: 0;

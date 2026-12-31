@@ -132,7 +132,7 @@ fn publish(app: &AppHandle) {
     let _ = app.emit(NAME, view);
 }
 
-fn is_enabled(app: &AppHandle) -> bool {
+pub fn is_enabled(app: &AppHandle) -> bool {
     app.state::<Preview>().view().enabled
 }
 

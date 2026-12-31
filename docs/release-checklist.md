@@ -76,7 +76,7 @@ Not tested:
    ```
 
    `xcrun notarytool store-credentials PROFILE` creates the profile. Pack the app again as above, because the ticket goes into the app and not into the zip. Then `spctl --assess -vv release/bundle/macos/RYM.app` must say `source=Notarized Developer ID`.
-5. Choose a license for the repository, and add the notices of the bundled libraries. There are none yet.
+5. Choose a license for the repository, and add the notices of the bundled libraries. Only [the one of Silero VAD](../assets/silero-vad/LICENSE) is in the app yet, in `Contents/Resources/licenses`.
 6. Tag the commit and upload the zip to a GitHub release, with its SHA-256.
 
 ### What macOS does without notarization
@@ -90,7 +90,7 @@ According to [Apple](https://support.apple.com/en-us/102445), a person who trust
 
 ## Offline
 
-`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online. `cloud` and parts of `paths` and `models` need a server on this Mac, and `meeting` needs permissions that RYM does not have in there, so they are skipped:
+`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online. `cloud` and parts of `paths` and `models` need a server on this Mac, and `meeting`, `saved-meetings` and `full-disk` need permissions that RYM does not have in there, so they are skipped:
 
 ```sh
 RYM_OFFLINE=1 RYM_APP=target/package/release/bundle/macos/RYM.app scripts/desktop-test.sh

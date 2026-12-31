@@ -391,14 +391,18 @@ final class RYM {
     /// Where a meeting leaves what it recorded. The app then uses its own permissions, not those of
     /// the terminal.
     var meeting: URL?
-    let folder = FileManager.default.temporaryDirectory.appending(path: "rym-\(UUID().uuidString)")
+    let folder: URL
     private(set) var pid: pid_t = 0
     private var process = Process()
     private var file: URL { folder.appending(path: "log") }
     private var output: URL { folder.appending(path: "output") }
 
     /// The tool always uses Right Option.
-    init(_ host: Host, hears wav: URL?, hold: Key = rightOption, toggle: Key? = nil) throws {
+    init(
+        _ host: Host, hears wav: URL?, hold: Key = rightOption, toggle: Key? = nil,
+        in parent: URL = FileManager.default.temporaryDirectory
+    ) throws {
+        folder = parent.appending(path: "rym-\(UUID().uuidString)")
         self.host = host
         self.wav = wav
         let settings = folder.appending(path: "settings")
@@ -408,6 +412,8 @@ final class RYM {
             withDestinationURL: URL.applicationSupportDirectory.appending(path: "rym/models"))
         try JSONEncoder().encode(["hold": hold.name, "toggle": toggle?.name])
             .write(to: settings.appending(path: "shortcuts.json"))
+        // `saved-meetings` tests what RYM explains before the first meeting.
+        try JSONEncoder().encode(["explained": true]).write(to: settings.appending(path: "archive.json"))
     }
 
     /// Returns the time from the launch until RYM is ready. Calls `meanwhile` with the time so far.
@@ -456,7 +462,9 @@ final class RYM {
         if opens {
             try waitFor("macOS to open RYM") {
                 let all = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-                pid = all.first { !others.contains($0) }?.processIdentifier ?? 0
+                // One that has just quit can still be in the list.
+                let new = all.first { !others.contains($0) && kill($0.processIdentifier, 0) == 0 }
+                pid = new?.processIdentifier ?? 0
                 return pid != 0
             }
         }

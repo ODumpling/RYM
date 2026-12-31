@@ -50,6 +50,8 @@ const LAST_PART: usize = 5 * SECOND;
 const MARGIN: usize = SECOND / 5;
 /// The most audio to add before the next look for a pause. With `LONGEST`, it limits the memory.
 const PIECE: usize = SECOND / 2;
+// A window that starts with a piece cannot end with it, so a piece has `read` called once at most.
+const _: () = assert!(PIECE < PAUSE);
 
 /// A larger difference between the clock and the number of samples is a gap.
 const MAX_DRIFT: Duration = Duration::from_millis(50);
@@ -70,6 +72,8 @@ pub struct Live {
     window: Vec<f32>,
     /// The time of its first sample.
     start: Duration,
+    /// How many samples came before it.
+    passed: u64,
     /// The power of each complete frame of the window.
     power: Vec<f32>,
     /// The power of the last frames, also of those before the window.
@@ -81,6 +85,9 @@ pub struct Live {
 }
 
 impl Live {
+    /// With no more samples than this at once, `feed` calls `read` once at most.
+    pub const PIECE: usize = PIECE * FRAME;
+
     /// Adds mono samples at [`Clip::RATE`] that were recorded from `at` on, for one source of sound.
     ///
     /// `read` returns the segments of the samples it gets, with times from their start. It runs once
@@ -99,7 +106,7 @@ impl Live {
         } else {
             self.start = (self.start + at).saturating_sub(self.end());
         }
-        for piece in samples.chunks(PIECE * FRAME) {
+        for piece in samples.chunks(Self::PIECE) {
             self.add(piece);
             self.skip_silence();
             if let Some(end) = self.pause() {
@@ -139,6 +146,17 @@ impl Live {
             stable: self.end_audio(&mut read)?,
             settled: self.start,
         })
+    }
+
+    /// As in the last [`Update`], also after an error: the audio that `read` failed on starts here.
+    pub fn settled(&self) -> Duration {
+        self.start
+    }
+
+    /// How many samples `feed` got before that time. The clock can drift, so only this number says
+    /// exactly where to go on.
+    pub fn passed(&self) -> u64 {
+        self.passed
     }
 
     fn end(&self) -> Duration {
@@ -234,6 +252,7 @@ impl Live {
     ) -> Result<Vec<Segment>> {
         let stable = self.read_stable(self.window.len(), read)?;
         self.start = self.end();
+        self.passed += self.window.len() as u64;
         self.window.clear();
         self.power.clear();
         self.provisional = Default::default();
@@ -259,6 +278,7 @@ impl Live {
         self.window.drain(..frames * FRAME);
         self.power.drain(..frames);
         self.start += time(frames * FRAME);
+        self.passed += (frames * FRAME) as u64;
         self.provisional = Default::default();
     }
 

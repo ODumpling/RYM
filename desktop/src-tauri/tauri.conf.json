@@ -30,6 +30,7 @@
     "targets": ["app"],
     "category": "Productivity",
     "icon": ["icons/icon.icns", "icons/icon.png"],
+    "resources": { "../../assets/silero-vad/LICENSE": "licenses/silero-vad.txt" },
     "macOS": {
       "entitlements": "Entitlements.plist",
       "minimumSystemVersion": "14.2",

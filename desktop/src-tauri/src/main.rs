@@ -4,6 +4,7 @@
 //! `desktop/src/sections`, and its own file in the [`store::Store`].
 
 mod apps;
+mod archive;
 mod cloud;
 mod dictation;
 mod download;
@@ -32,6 +33,7 @@ use objc2_app_kit::NSApplication;
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::apps::Apps;
+use crate::archive::SavedMeetings;
 use crate::cloud::Cloud;
 use crate::dictation::Dictation;
 use crate::formatting::LastTranscript;
@@ -85,6 +87,11 @@ fn main() -> Result<()> {
             library::download_model,
             library::cancel_download,
             library::remove_model,
+            archive::archive,
+            archive::keep_meeting_audio,
+            archive::resume_meeting,
+            archive::delete_meeting,
+            archive::delete_meeting_audio,
             meeting::meeting,
             meeting::start_meeting,
             meeting::pause_meeting,
@@ -138,6 +145,7 @@ fn main() -> Result<()> {
             overlay::create(app.handle())?;
             meeting::create(app.handle())?;
             history::create(app.handle())?;
+            archive::create(app.handle())?;
             permissions::watch(app.handle());
             dictation::start(app.handle(), true);
             Ok(())
@@ -167,6 +175,7 @@ fn main() -> Result<()> {
         // Every way out ends here: Quit in either menu, or a logout.
         RunEvent::Exit => {
             app.state::<Meetings>().release();
+            app.state::<SavedMeetings>().release();
             app.state::<Dictation>().release();
             app.state::<Library>().release();
             app.state::<LanguageModel>().release();
