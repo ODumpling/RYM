@@ -23,6 +23,8 @@ struct State {
     next: u64,
     opened: usize,
     stalled: bool,
+    /// How long the microphone takes to close.
+    closing: Duration,
 }
 
 impl Hardware {
@@ -66,6 +68,10 @@ impl Hardware {
         self.0.lock().unwrap().stalled = stalled;
     }
 
+    fn close_slowly(&self) {
+        self.0.lock().unwrap().closing = Duration::from_millis(150);
+    }
+
     fn open(&self) -> Vec<Track> {
         let mut open: Vec<_> = self.0.lock().unwrap().open.iter().map(|it| it.0).collect();
         open.sort();
@@ -85,6 +91,10 @@ struct Guard(Hardware, Track);
 
 impl Drop for Guard {
     fn drop(&mut self) {
+        let closing = self.0.0.lock().unwrap().closing;
+        if self.1 == Track::Microphone {
+            thread::sleep(closing);
+        }
         self.0.0.lock().unwrap().open.retain(|it| it.0 != self.1);
     }
 }
@@ -202,6 +212,7 @@ fn both_tracks_stay_apart_on_one_clock() {
 #[test]
 fn paused_time_has_no_sound_and_no_open_input() {
     let hardware = Hardware::new();
+    hardware.close_slowly();
     let (meeting, events) = hardware.meeting(&BOTH);
     wait(300);
     let paused = HostTime::now();
@@ -219,6 +230,26 @@ fn paused_time_has_no_sound_and_no_open_input() {
         assert!(spans[0].1 <= paused + JITTER && spans[1].0 >= resumed);
         assert_eq!(whys(&events, track), [Why::Paused, Why::Stopped]);
     }
+}
+
+#[test]
+fn a_pause_while_the_microphone_still_closes_is_exact() {
+    let hardware = Hardware::new();
+    hardware.close_slowly();
+    let (meeting, events) = hardware.meeting(&BOTH);
+    wait(300);
+    meeting.mute();
+    wait(50);
+    let paused = HostTime::now();
+    meeting.pause();
+    wait(400);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    let [(_, end)] = covered(&events, Track::System)[..] else {
+        panic!("{events:?}");
+    };
+    assert!(end <= paused + JITTER, "{:?} late", end - paused);
+    assert!(paused - end <= JITTER + Duration::from_millis(15));
 }
 
 #[test]

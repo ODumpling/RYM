@@ -314,8 +314,8 @@ struct Input {
 
 struct Mail {
     received: Receiver<Message>,
-    /// Commands that came while an input closed.
-    later: VecDeque<(Command, HostTime)>,
+    /// What came while an input closed, for the other input or from the user.
+    later: VecDeque<Message>,
 }
 
 impl Recorder {
@@ -415,11 +415,12 @@ impl Recorder {
     fn turn_off(&mut self, index: usize, at: HostTime, why: Why) {
         let mut end = at;
         if let Some(input) = &mut self.tracks[index].input {
+            let id = input.id;
             // No more sound arrives once this is gone.
             input.guard = Box::new(());
             input.timeline.end_at(at);
-            for (input, at, samples) in self.mail.sound() {
-                self.hear(input, at, &samples);
+            for (at, samples) in self.mail.sound_of(id) {
+                self.hear(id, at, &samples);
             }
         }
         if let Some(input) = &mut self.tracks[index].input {
@@ -518,19 +519,19 @@ impl Input {
 impl Mail {
     /// The next message, or `None` if none comes in this time.
     fn next(&mut self, wait: Duration) -> Option<Message> {
-        match self.later.pop_front() {
-            Some((command, at)) => Some(Message::User(command, at)),
-            None => self.received.recv_timeout(wait).ok(),
-        }
+        let later = self.later.pop_front();
+        later.or_else(|| self.received.recv_timeout(wait).ok())
     }
 
-    /// All sound that has arrived.
-    fn sound(&mut self) -> Vec<(u64, HostTime, Vec<f32>)> {
+    /// All sound of this input that has arrived. The rest stays in its order, or the sound of the
+    /// other input would get ahead of a pause.
+    fn sound_of(&mut self, id: u64) -> Vec<(HostTime, Vec<f32>)> {
         let mut sound = Vec::new();
-        for message in self.received.try_iter() {
+        self.later.extend(self.received.try_iter());
+        for message in std::mem::take(&mut self.later) {
             match message {
-                Message::Sound { input, at, samples } => sound.push((input, at, samples)),
-                Message::User(command, at) => self.later.push_back((command, at)),
+                Message::Sound { input, at, samples } if input == id => sound.push((at, samples)),
+                other => self.later.push_back(other),
             }
         }
         sound
