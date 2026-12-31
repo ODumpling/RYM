@@ -12,6 +12,7 @@ use rym::{hotkey, paste};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::history::History;
 use crate::model::{self, Model};
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
@@ -116,6 +117,7 @@ pub fn start(app: &AppHandle, show_problems: bool) {
             Ok(events) => {
                 for event in events {
                     overlay::on(&app, &event);
+                    app.state::<History>().on(&event);
                     if let Phase::Running(_, takes) = &mut *app.state::<Dictation>().phase() {
                         takes.on(event);
                     }

@@ -17,8 +17,9 @@ body {
   cursor: default;
 }
 
-/* The title bar already shows it. */
-h1 {
+/* The title bar already shows the heading. */
+h1,
+.spoken {
   position: absolute;
   clip-path: inset(50%);
   margin: 0;
@@ -96,6 +97,49 @@ h2 {
   display: flex;
   flex-shrink: 0;
   gap: 8px;
+}
+
+input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0;
+}
+
+input[type="search"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  margin: 4px 0 0;
+  font: inherit;
+}
+
+/* Lines up with the field, below its label. */
+.beside-field {
+  margin-top: 22px;
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.entries p {
+  color: inherit;
+  white-space: pre-wrap;
+}
+
+.entries time {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keeps its width while it says "Copied". */
+.copy {
+  min-width: 92px;
 }
 
 .note {
