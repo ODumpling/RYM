@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use rym::engine::{Event, TakeId};
+use rym::paste::{Delivery, Skipped};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -52,10 +53,17 @@ impl Takes {
             }
             Event::Transcribed { .. } => {}
             Event::Cancelled { take } | Event::NoSpeech { take } => self.end(take),
-            Event::Delivered { take, pasted, .. } => {
+            Event::Delivered { take, delivery, .. } => {
                 self.end(take);
-                if pasted.read_at.is_none() {
-                    self.error = Some("No app took the text.".into());
+                match delivery {
+                    // Many apps do not show their text to others, so the text has usually arrived.
+                    Delivery::Confirmed | Delivery::Unconfirmed => {}
+                    Delivery::Skipped(Skipped::FocusChanged) => {
+                        self.error = Some("RYM did not paste, because the focus changed.".into());
+                    }
+                    Delivery::Skipped(Skipped::SecureField) => {
+                        self.error = Some("RYM does not paste into password fields.".into());
+                    }
                 }
             }
             Event::Failed { take, error, .. } => {
@@ -89,11 +97,10 @@ impl Takes {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use anyhow::anyhow;
     use rym::engine::Stage;
-    use rym::paste::Pasted;
 
     use super::*;
 
@@ -113,13 +120,10 @@ mod tests {
         }
     }
 
-    fn delivered(take: u64, read: bool) -> Event {
+    fn delivered(take: u64, delivery: Delivery) -> Event {
         Event::Delivered {
             take: TakeId(take),
-            pasted: Pasted {
-                read_at: read.then(Instant::now),
-                restored: true,
-            },
+            delivery,
             latency: TIME,
         }
     }
@@ -147,7 +151,7 @@ mod tests {
             (recording(1), Status::Recording),
             (transcribing(1), Status::Processing),
             (recording(2), Status::Recording),
-            (delivered(1, true), Status::Recording),
+            (delivered(1, Delivery::Unconfirmed), Status::Recording),
             (transcribing(2), Status::Processing),
             (Event::NoSpeech { take: take(2) }, Status::Ready),
             (recording(3), Status::Recording),
@@ -157,15 +161,18 @@ mod tests {
             (recording(5), Status::Recording),
             (transcribing(5), Status::Processing),
             (recording(6), Status::Recording),
-            (delivered(5, false), Status::Recording),
+            (
+                delivered(5, Delivery::Skipped(Skipped::SecureField)),
+                Status::Recording,
+            ),
             (
                 Event::Cancelled { take: take(6) },
-                error("No app took the text."),
+                error("RYM does not paste into password fields."),
             ),
             (recording(7), Status::Recording),
             (transcribing(7), Status::Processing),
             (Event::Paused, Status::Paused),
-            (delivered(7, true), Status::Paused),
+            (delivered(7, Delivery::Confirmed), Status::Paused),
             (Event::Resumed, Status::Ready),
         ] {
             let step = format!("{event:?}");

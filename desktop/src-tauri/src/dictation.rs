@@ -62,8 +62,7 @@ impl Dictation {
     }
 
     /// Releases the microphone, the hotkey and the model before the app exits. Call it on the main
-    /// thread. It keeps the run loop going, because a paste in progress needs it to put the
-    /// clipboard back.
+    /// thread. It keeps the run loop going, because a delivery needs it.
     pub fn release(&self) {
         loop {
             match &mut *self.phase() {
@@ -152,14 +151,11 @@ fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
     }
     let source: Box<dyn Source> = match audio_file {
         Some(path) => Box::new(Clip::from_wav(path.as_ref()).map_err(problem)?),
-        None => Box::new(Microphone),
+        None => Box::new(Microphone::default()),
     };
     let mut transcriber = Transcriber::load(&model).map_err(problem)?;
-    let (engine, events) = Engine::new(
-        source,
-        move |clip| transcriber.transcribe(clip),
-        paste::paste_on_main_thread,
-    );
+    let (engine, events) =
+        Engine::new(source, move |clip| transcriber.transcribe(clip), paste::aim);
     let Saved { paused } = app.state::<Store>().load("dictation");
     if paused {
         engine.pause();
