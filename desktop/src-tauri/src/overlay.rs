@@ -130,7 +130,7 @@ fn update(app: &AppHandle) {
     let overlay = app.state::<Overlay>();
     let (take, view) = {
         let takes = overlay.takes();
-        (takes.newest().map_or(0, |take| take.0), takes.view())
+        (takes.shown().map_or(0, |take| take.0), takes.view())
     };
     let shown = {
         let mut shown = overlay.shown();

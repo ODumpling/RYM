@@ -2,10 +2,12 @@
 //!
 //! See docs/formatting.md for what the user gets in each case.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::cell::Cell;
+use std::io::{self, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind, set_hook, take_hook};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -116,10 +118,11 @@ impl Attempt {
     /// Waits for the text, a cancel or the timeout, but never for a provider that hangs.
     pub fn run(&self, provider: Provider, transcript: &str, mode: &CustomMode) -> Answer {
         let given_up = Arc::new(AtomicBool::new(false));
+        let deadline = Instant::now() + provider.timeout;
         let request = Request {
             transcript: transcript.into(),
             mode: mode.clone(),
-            deadline: Instant::now() + provider.timeout,
+            deadline,
             given_up: given_up.clone(),
         };
         let sender = self.sender.clone();
@@ -132,7 +135,8 @@ impl Attempt {
                 Ok(text.into())
             })));
         });
-        let answer = self.answers.recv_timeout(provider.timeout);
+        let time_left = deadline.saturating_duration_since(Instant::now());
+        let answer = self.answers.recv_timeout(time_left);
         given_up.store(true, Ordering::Relaxed);
         answer.unwrap_or_else(|_| Answer::Text(Err(anyhow!("The language model took too long."))))
     }
@@ -144,7 +148,25 @@ impl Drop for Attempt {
     }
 }
 
-/// Turns a panic into an error without its message, which can quote the text.
+thread_local!(static QUIET: Cell<bool> = const { Cell::new(false) });
+
+/// Turns a panic into an error. Neither the error nor the log gets its message, which can quote the
+/// text.
 pub(crate) fn quietly<T>(run: impl FnOnce() -> T) -> Result<T> {
-    catch_unwind(AssertUnwindSafe(run)).map_err(|_| anyhow!("The language model failed."))
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let usual = take_hook();
+        set_hook(Box::new(move |panic| match panic.location() {
+            Some(place) if QUIET.get() => {
+                // Not `eprintln`, whose own panic without a terminal would end RYM.
+                let _ = writeln!(io::stderr(), "formatting panicked at {place}");
+            }
+            _ if QUIET.get() => {}
+            _ => usual(panic),
+        }));
+    });
+    QUIET.set(true);
+    let result = catch_unwind(AssertUnwindSafe(run));
+    QUIET.set(false);
+    result.map_err(|_| anyhow!("The language model failed."))
 }

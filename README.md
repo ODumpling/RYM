@@ -104,7 +104,7 @@ A mode is a writing style, such as notes or a polite email. Plain is built in, c
 
 ### History
 
-RYM keeps no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If a mode changed the text, it also saves the transcript. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
+RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If a mode changed the text, it also saves the transcript. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
 
 - They are in `~/Library/Application Support/rym/history.sqlite3`, which RYM does not encrypt. Only your macOS account can read it.
 - If you turn it off, RYM saves nothing new. What it saved stays until you delete it.

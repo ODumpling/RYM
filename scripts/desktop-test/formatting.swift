@@ -132,11 +132,15 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     try waitFor("the offer") { overlay.text.hasPrefix("Could not format") }
     try expectNothing(in: page, "after a failure")
     try picture("could not format", rym, .statusBar)
+    let clips = rym.count("s clip")
     // The first take gets no answer. The second is spoken meanwhile, and takes its turn.
     try dictate(in: page)
     let asked = Date()
     let begun = rym.count("formatting")
     try hold(in: page) { pump(0.4) }
+    try waitFor("the formatting to stay in view") { rym.count("s clip") == clips + 2 }
+    pump(0.3)
+    try check("the overlay still offers Escape", overlay.text == "Formatting… Esc to cancel")
     try waitFor("the timeout", timeout: 40) { rym.count("error: The language model took too long.") == 1 }
     let waited = Date().timeIntervalSince(asked)
     try check("the timeout is about 30 s: \(waited)", (27...33).contains(waited))

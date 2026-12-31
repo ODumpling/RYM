@@ -10,7 +10,8 @@ use rym::paste::{Delivery, Skipped};
 use serde::Serialize;
 
 /// The takes that still have something to show. The newest one is shown, so an older take can never
-/// hide it.
+/// hide it. Only one that waits for its turn gives way to the formatting that it waits for, which the
+/// user can cancel.
 #[derive(Default)]
 pub struct Takes(BTreeMap<TakeId, Take>);
 
@@ -174,12 +175,24 @@ impl Takes {
         }
     }
 
-    pub fn newest(&self) -> Option<TakeId> {
-        Some(*self.0.last_key_value()?.0)
+    fn current(&self) -> Option<(&TakeId, &Take)> {
+        let newest = self.0.last_key_value()?;
+        let mut takes = self.0.iter();
+        match newest.1 {
+            Take::Transcribing => takes
+                .find(|(_, take)| matches!(take, Take::Formatting { .. }))
+                .or(Some(newest)),
+            _ => Some(newest),
+        }
+    }
+
+    /// The take of the view.
+    pub fn shown(&self) -> Option<TakeId> {
+        Some(*self.current()?.0)
     }
 
     pub fn view(&self) -> View {
-        let Some((_, take)) = self.0.last_key_value() else {
+        let Some((_, take)) = self.current() else {
             return View::Hidden;
         };
         let notice = match take {
@@ -355,7 +368,7 @@ mod tests {
             View::Pasting => "pasting",
             View::Notice { title, .. } => title,
         };
-        (view, takes.newest().unwrap().0)
+        (view, takes.shown().unwrap().0)
     }
 
     #[test]
@@ -398,6 +411,19 @@ mod tests {
             }
             takes.on(&transcribing(2));
             assert_eq!(shown(&takes), ("transcribing", 2));
+        }
+    }
+
+    #[test]
+    fn a_take_that_waits_does_not_hide_the_formatting_before_it() {
+        let mut takes = after([custom(1), formatting(1)]);
+        for (event, view) in [
+            (recording(2), ("recording", 2)),
+            (transcribing(2), ("formatting", 1)),
+            (failed(1, Stage::Formatting), ("transcribing", 2)),
+        ] {
+            takes.on(&event);
+            assert_eq!(shown(&takes), view, "after {event:?}");
         }
     }
 
