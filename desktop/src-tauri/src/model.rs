@@ -286,7 +286,7 @@ pub fn open(app: &AppHandle) -> Result<bool> {
     }
     let opened = opened.ok();
     if let (Some(message), Some(_)) = (&mut message, &opened) {
-        message.push_str(" It uses the default model instead.");
+        message.push_str(" RYM uses the default model instead.");
     }
     let failure = message.map(|message| Failure {
         path: chosen,
