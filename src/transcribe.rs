@@ -12,10 +12,7 @@ const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 const MIN_SAMPLES: usize = Clip::RATE as usize * 11 / 10;
 
 pub fn default_model() -> Result<PathBuf> {
-    Ok(std::env::home_dir()
-        .context("cannot find the home directory")?
-        .join("Library/Application Support/rym/models")
-        .join(DEFAULT_MODEL))
+    Ok(crate::data_dir()?.join("models").join(DEFAULT_MODEL))
 }
 
 pub struct Transcriber(WhisperState);

@@ -60,6 +60,9 @@ pub enum Event {
         stage: Stage,
         error: Error,
     },
+    /// The input is released and no take starts until `Resumed`.
+    Paused,
+    Resumed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +132,16 @@ impl Engine {
     /// Discards the current recording. Takes that already stopped are still delivered.
     pub fn cancel(&self) {
         self.session(Input::Cancel);
+    }
+
+    /// Discards the current recording and ignores the hotkey and `start` until `resume`. Takes that
+    /// already stopped are still delivered.
+    pub fn pause(&self) {
+        self.session(Input::Pause);
+    }
+
+    pub fn resume(&self) {
+        self.session(Input::Resume);
     }
 
     /// Cancels the current recording and every take whose delivery has not begun, then releases
@@ -211,6 +224,11 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
             Some(Action::Start) => self.start(at),
             Some(Action::Finish) => self.finish(at),
             Some(Action::Discard) => self.discard(),
+            Some(Action::Pause) => {
+                self.discard();
+                self.emit(Event::Paused);
+            }
+            Some(Action::Resume) => self.emit(Event::Resumed),
             None => {}
         }
     }

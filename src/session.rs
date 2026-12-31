@@ -13,6 +13,8 @@ pub enum Input {
     Start,
     Stop,
     Cancel,
+    Pause,
+    Resume,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +23,9 @@ pub enum Action {
     Start,
     Finish,
     Discard,
+    /// Discard any current take. No take starts until `Resume`.
+    Pause,
+    Resume,
 }
 
 #[derive(Debug, Default)]
@@ -31,11 +36,16 @@ pub enum Session {
     Held { since: Instant },
     /// Recording until told to stop. Keys do not affect it.
     HandsFree,
+    /// Ignores everything but a resume.
+    Paused,
 }
 
 impl Session {
     pub fn on(&mut self, input: Input, at: Instant) -> Option<Action> {
         let (next, action) = match (&*self, input) {
+            (Session::Paused, Input::Resume) => (Session::Idle, Action::Resume),
+            (Session::Paused, _) | (_, Input::Resume) => return None,
+            (_, Input::Pause) => (Session::Paused, Action::Pause),
             (Session::Idle | Session::Held { .. }, Input::Press) => {
                 (Session::Held { since: at }, Action::Start)
             }
