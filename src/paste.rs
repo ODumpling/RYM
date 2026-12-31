@@ -1,3 +1,4 @@
+use std::fmt;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,17 @@ pub enum Delivery {
 pub enum Skipped {
     FocusChanged,
     SecureField,
+}
+
+impl fmt::Display for Delivery {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            Self::Confirmed => "pasted",
+            Self::Unconfirmed => "sent the paste, but cannot confirm that it arrived",
+            Self::Skipped(Skipped::FocusChanged) => "not pasted: the focus changed",
+            Self::Skipped(Skipped::SecureField) => "not pasted: this is a password field",
+        })
+    }
 }
 
 /// Picks the focused field as the destination. The result pastes there, and blocks its thread for

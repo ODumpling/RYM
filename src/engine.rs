@@ -4,6 +4,7 @@
 //! transcriber and delivers one take at a time, so a new take can record while earlier ones finish.
 
 use std::any::Any;
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -65,6 +66,32 @@ pub enum Event {
     /// The input is released and no take starts until `Resumed`.
     Paused,
     Resumed,
+}
+
+/// One line for a log. It never contains the text.
+impl fmt::Display for Event {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Recording { opened_in, .. } => {
+                write!(f, "recording, open after {} ms", opened_in.as_millis())
+            }
+            Self::Transcribing { audio, .. } => write!(f, "{:.1} s clip", audio.as_secs_f32()),
+            Self::Transcribed { latency, .. } => {
+                write!(f, "release->transcript {} ms", latency.as_millis())
+            }
+            Self::Cancelled { .. } => f.write_str("discarded"),
+            Self::NoSpeech { .. } => f.write_str("no speech"),
+            Self::Delivered {
+                delivery: Delivery::Confirmed,
+                latency,
+                ..
+            } => write!(f, "release->pasted {} ms", latency.as_millis()),
+            Self::Delivered { delivery, .. } => delivery.fmt(f),
+            Self::Failed { error, .. } => write!(f, "error: {error:#}"),
+            Self::Paused => f.write_str("paused"),
+            Self::Resumed => f.write_str("resumed"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -515,6 +542,17 @@ mod tests {
         assert!(matches!(next(&events), Event::Recording { .. }));
         // The key was not seen down for the minimum hold.
         assert!(matches!(next(&events), Event::Cancelled { .. }));
+    }
+
+    #[test]
+    fn a_short_tap_delivers_nothing() {
+        let (engine, events) = engine("Right Option", Duration::ZERO);
+        press(&engine, "Right Option", Instant::now());
+        release(&engine, "Right Option");
+        assert!(matches!(next(&events), Event::Recording { .. }));
+        assert!(matches!(next(&events), Event::Cancelled { .. }));
+        drop(engine);
+        assert_eq!(events.iter().count(), 0);
     }
 
     #[test]
