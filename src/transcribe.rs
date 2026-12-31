@@ -94,11 +94,14 @@ impl Transcriber {
     /// Makes the next `read` as fast as the others. Returns how long the shortest reading takes. `stop`
     /// is as for `read`.
     pub fn prepare_live(&mut self, stop: &dyn Fn() -> bool) -> Result<Duration> {
-        // The first one can include the start of the hardware.
-        self.read(&[], Reading::Provisional, stop)?;
-        let started = Instant::now();
-        self.read(&[], Reading::Provisional, stop)?;
-        Ok(started.elapsed())
+        // The first one can include the start of the hardware, and other work can slow down any.
+        let mut fastest = Duration::MAX;
+        for _ in 0..4 {
+            let started = Instant::now();
+            self.read(&[], Reading::Provisional, stop)?;
+            fastest = fastest.min(started.elapsed());
+        }
+        Ok(fastest)
     }
 
     /// Frees the memory that only `read` needs, until it is called again.
