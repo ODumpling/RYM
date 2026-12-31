@@ -117,7 +117,7 @@ RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to
 scripts/test.sh
 ```
 
-This checks everything that can run unattended, also over SSH or with the screen locked. It needs the default model and Node, but no permission. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
+This checks everything that can run unattended. It needs the default model and Node, but no permission and no keyboard or window. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
 
 ```sh
 scripts/desktop-test.sh            # everything, about 8 min
