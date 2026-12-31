@@ -4,6 +4,7 @@ pub mod engine;
 pub mod format;
 pub mod hotkey;
 mod keyboard;
+pub mod live;
 pub mod mode;
 mod model_file;
 pub mod paste;

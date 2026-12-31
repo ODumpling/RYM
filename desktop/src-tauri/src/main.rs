@@ -15,6 +15,7 @@ mod model;
 mod modes;
 mod overlay;
 mod permissions;
+mod preview;
 mod shortcuts;
 mod status;
 mod store;
@@ -37,6 +38,7 @@ use crate::language_model::LanguageModel;
 use crate::library::Library;
 use crate::model::Model;
 use crate::modes::Modes;
+use crate::preview::Preview;
 use crate::shortcuts::ShortcutSettings;
 use crate::store::Store;
 use crate::vocabulary::Vocabulary;
@@ -57,6 +59,7 @@ fn main() -> Result<()> {
         .manage(Modes::load(&store))
         .manage(Apps::load(&store))
         .manage(Vocabulary::load(&store))
+        .manage(Preview::load(&store))
         .manage(store)
         .manage(Dictation::default())
         .manage(Library::new(rym::data_dir()?.join("models")))
@@ -92,6 +95,8 @@ fn main() -> Result<()> {
             cloud::enter_cloud_key,
             cloud::check_cloud_key,
             cloud::remove_cloud_key,
+            preview::preview,
+            preview::enable_preview,
             overlay::overlay,
             overlay::overlay_drawn,
             overlay::overlay_sound,

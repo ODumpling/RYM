@@ -22,6 +22,7 @@ enum Take {
         level: Level,
         mode: Mode,
         context: Summary,
+        preview: Preview,
     },
     Transcribing {
         context: Summary,
@@ -59,6 +60,14 @@ enum Notice {
     },
 }
 
+/// The words so far. They are nowhere but here, and go when the recording ends.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Preview {
+    stable: String,
+    /// It follows the stable text and can still change.
+    provisional: String,
+}
+
 /// What the page draws.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -67,6 +76,7 @@ pub enum View {
     /// `context` has a line for each source that the mode may read.
     Recording {
         context: Vec<&'static str>,
+        preview: Preview,
     },
     Transcribing {
         context: Vec<&'static str>,
@@ -110,6 +120,7 @@ impl Takes {
                     level,
                     mode: mode.clone(),
                     context: Summary::default(),
+                    preview: Preview::default(),
                 };
                 self.0.insert(*take, recording);
             }
@@ -213,6 +224,16 @@ impl Takes {
         }
     }
 
+    /// Late text of a take that has stopped is of no use.
+    pub fn preview(&mut self, take: TakeId, stable: &str, provisional: String) {
+        if let Some(Take::Recording { preview, .. }) = self.0.get_mut(&take) {
+            *preview = Preview {
+                stable: stable.into(),
+                provisional,
+            };
+        }
+    }
+
     fn end(&mut self, take: TakeId, notice: Notice) {
         self.0.insert(take, Take::Ended(notice));
     }
@@ -247,9 +268,11 @@ impl Takes {
             return View::Hidden;
         };
         let notice = match take {
-            Take::Recording { context, .. } => {
-                let context = describe(*context);
-                return View::Recording { context };
+            Take::Recording {
+                context, preview, ..
+            } => {
+                let (context, preview) = (describe(*context), preview.clone());
+                return View::Recording { context, preview };
             }
             Take::Transcribing { context } => {
                 let context = describe(*context);
@@ -365,6 +388,7 @@ mod tests {
     use std::time::Duration;
 
     use anyhow::anyhow;
+    use rym::audio::Sound;
     use rym::mode::CustomMode;
 
     use super::*;
@@ -377,6 +401,7 @@ mod tests {
             mode: Mode::Plain,
             opened_in: TIME,
             level: Level::default(),
+            sound: Sound::default(),
         }
     }
 
@@ -514,7 +539,7 @@ mod tests {
             read(Source::SelectedText, context.selected_text.unwrap()),
         ]);
         let context_of = |takes: &Takes| match takes.view() {
-            View::Recording { context }
+            View::Recording { context, .. }
             | View::Transcribing { context }
             | View::Formatting { context, .. } => context,
             view => panic!("{view:?}"),
@@ -546,6 +571,30 @@ mod tests {
         ]);
         assert_eq!(shown(&takes), ("Not pasted", 1));
         assert_eq!(takes.text(take), Some("formatted 1"));
+    }
+
+    #[test]
+    fn a_preview_shows_only_while_its_take_records() {
+        let mut takes = after([recording(1)]);
+        let text = |takes: &Takes| match takes.view() {
+            View::Recording { preview, .. } => Some((preview.stable, preview.provisional)),
+            _ => None,
+        };
+        takes.preview(TakeId(1), "One.", "Two".into());
+        assert_eq!(text(&takes), Some(("One.".into(), "Two".into())));
+        takes.on(&transcribing(1));
+        takes.preview(TakeId(1), "One.", "Two three".into());
+        assert_eq!(takes.view(), View::Transcribing { context: vec![] });
+        assert_eq!(takes.text(TakeId(1)), None);
+
+        // The reading of an earlier take can end late.
+        takes.on(&recording(2));
+        takes.preview(TakeId(1), "One.", "Two three".into());
+        assert_eq!(text(&takes), Some(Default::default()));
+        takes.preview(TakeId(2), "", "Four".into());
+        takes.on(&Event::Cancelled { take: TakeId(2) });
+        takes.preview(TakeId(2), "", "Four".into());
+        assert_eq!(shown(&takes), ("transcribing", 1));
     }
 
     #[test]

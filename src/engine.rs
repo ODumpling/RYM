@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Error, Result, anyhow};
 
-use crate::audio::{Clip, Level, Recording, Source};
+use crate::audio::{Clip, Level, Recording, Sound, Source};
 use crate::context::{self, Access, Outcome, Place, Reading, Sources, Summary};
 use crate::format::{Answer, Formatter, Provider, Running, quietly};
 use crate::hotkey;
@@ -38,6 +38,8 @@ pub enum Event {
         /// Time from the request to the open input.
         opened_in: Duration,
         level: Level,
+        /// For text while the take records. The clip that is transcribed has all of it anyway.
+        sound: Sound,
     },
     /// How it went to read a source that the mode of this take may use. It comes during the recording,
     /// or not at all.
@@ -498,7 +500,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         });
         match opened {
             Ok(recording) => {
-                let level = recording.level();
+                let (level, sound) = (recording.level(), recording.sound());
                 self.current = Some(Take {
                     id: take,
                     mode: mode.clone(),
@@ -511,6 +513,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
                     mode,
                     opened_in,
                     level,
+                    sound,
                 });
             }
             Err(error) => {

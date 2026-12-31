@@ -115,7 +115,7 @@ mod tests {
     use std::time::Duration;
 
     use anyhow::anyhow;
-    use rym::audio::Level;
+    use rym::audio::{Level, Sound};
     use rym::engine::Stage;
     use rym::mode::Mode;
 
@@ -129,6 +129,7 @@ mod tests {
             mode: Mode::Plain,
             opened_in: TIME,
             level: Level::default(),
+            sound: Sound::default(),
         }
     }
 

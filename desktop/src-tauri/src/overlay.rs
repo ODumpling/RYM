@@ -86,6 +86,14 @@ pub fn on(app: &AppHandle, event: &Event) {
     let _ = app.run_on_main_thread(move || update(&handle));
 }
 
+/// Shows the text of a take that still records. Does nothing after its end.
+pub fn preview(app: &AppHandle, take: TakeId, stable: &str, provisional: String) {
+    let overlay = app.state::<Overlay>();
+    overlay.takes().preview(take, stable, provisional);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || update(&handle));
+}
+
 #[tauri::command]
 pub fn overlay(overlay: State<Overlay>) -> Shown {
     overlay.shown().clone()

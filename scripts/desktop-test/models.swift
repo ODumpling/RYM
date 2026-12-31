@@ -56,7 +56,7 @@ private final class Publisher {
 }
 
 /// The memory of a process, as Activity Monitor shows it.
-private func memory(_ pid: pid_t) -> UInt64 {
+func memory(_ pid: pid_t) -> UInt64 {
     var usage = rusage_info_v4()
     _ = withUnsafeMutablePointer(to: &usage) {
         $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
