@@ -58,7 +58,7 @@ As for every website, Anthropic also sees the IP address. [What Anthropic keeps,
 - **You can change your mind until the request is sent.** If you delete the mode, choose something else for it, or remove the key during a dictation, RYM sends nothing and offers the transcript.
 - **RYM asks once.** If Anthropic refuses the key, gets too many requests, or does not answer within 30 s, RYM says so, pastes nothing and offers the transcript. It never tries again by itself, because that could cost you twice. Escape closes the connection, but Anthropic can have read the request by then.
 - **The key is in your keychain** and nowhere else: not in the settings, a log or the Settings window, which only learns whether there is one. You type it into a password field of macOS. RYM reads it for each request.
-- **The key is never part of the text.** If you still have it on the clipboard and the mode may send that, RYM sends nothing and says so.
+- **The key is never part of the text.** If the clipboard still has it, or another key of Anthropic, and the mode may send the clipboard, RYM sends nothing and says so.
 - **A new key is checked first.** RYM asks Anthropic about the model with it, which sends no text. It does not save a key that Anthropic refuses, and keeps the one before it. The key must be for a single workspace.
 - **The connection is the one of macOS**, with its certificates and its proxy settings. RYM follows no redirect, and keeps no cookies and no cache.
 

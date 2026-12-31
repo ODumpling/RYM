@@ -75,14 +75,14 @@ impl Service {
         Self::new(url.map(|url| url.to_string_lossy().into_owned()).as_deref())
     }
 
-    /// Whether the user can add this key. The stand-in must not even check a real one.
+    /// Whether the service may get this key. The stand-in must not get a real one.
     fn takes(&self, key: &Key) -> bool {
         self.url == URL || key.expose().starts_with("test-")
     }
 
     /// Reads the key each time, so that one that was removed is not used again.
     fn key(&self) -> Result<Key> {
-        let key = Item(self.item).read()?;
+        let key = Item(self.item).read()?.filter(|key| self.takes(key));
         key.context("RYM has no API key for Anthropic. Add one in Settings.")
     }
 }
@@ -97,13 +97,14 @@ pub fn provider(app: &AppHandle) -> Provider {
             Ok((service.url, key))
         },
         move |request| {
+            let has_key = Service::current().is_ok_and(|service| Item(service.item).exists());
             let modes = app.state::<Modes>();
-            modes.current().may_send(&request.mode, &request.context)
+            has_key && modes.current().may_send(&request.mode, &request.context)
         },
     )
 }
 
-/// `may_send` is asked last, because the user can change the mode at any time.
+/// `may_send` is asked last, because the user can change the mode or remove the key at any time.
 fn provider_with(
     access: impl FnOnce() -> Result<(String, Key)> + Send + 'static,
     may_send: impl FnOnce(&Request) -> bool + Send + 'static,
@@ -112,23 +113,28 @@ fn provider_with(
         let (url, key) = access()?;
         let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
         let body = message(&prompt);
-        // The user can have copied it to add it to RYM.
+        // The user can have copied one to add it to RYM.
         ensure!(
-            !body.contains(key.expose()),
-            "Your API key is in the text for this mode, so RYM sent nothing."
+            !body.contains(key.expose()) && !body.contains("sk-ant-"),
+            "An API key is in the text for this mode, so RYM sent nothing."
         );
-        ensure!(
-            may_send(request),
-            "You changed what this mode may send, so RYM sent nothing."
-        );
+        let mut allowed = true;
         let reply = send(
             &format!("{url}/v1/messages"),
             &key,
             Some(body.into_bytes()),
             request.time_left(),
+            || {
+                allowed = may_send(request);
+                allowed
+            },
             || request.is_cancelled(),
-        )?;
-        written(&reply.body)
+        );
+        ensure!(
+            allowed,
+            "You changed what this mode may send, or removed the API key, so RYM sent nothing."
+        );
+        written(&reply?.body)
     })
 }
 
@@ -191,6 +197,7 @@ fn check(url: &str, key: &Key, cancelled: impl Fn() -> bool) -> Result<(), Probl
         key,
         None,
         CHECK,
+        || true,
         cancelled,
     )
     .map(drop)
@@ -202,6 +209,7 @@ fn send(
     key: &Key,
     json: Option<Vec<u8>>,
     patience: Duration,
+    may_send: impl FnOnce() -> bool,
     cancelled: impl Fn() -> bool,
 ) -> Result<Reply, Problem> {
     let authorization = format!("Bearer {}", key.expose());
@@ -209,7 +217,7 @@ fn send(
         ("Authorization", authorization.as_str()),
         ("anthropic-version", VERSION),
     ];
-    let reply = http::send(url, &headers, json, patience, cancelled)?;
+    let reply = http::send(url, &headers, json, patience, may_send, cancelled)?;
     if reply.status == 200 {
         return Ok(reply);
     }

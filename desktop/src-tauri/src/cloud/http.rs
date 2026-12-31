@@ -38,13 +38,14 @@ pub enum Failure {
     Broken,
 }
 
-/// Sends a `POST` with the JSON, or a `GET` without one. It waits until there is a reply, but not
-/// longer than `patience` and not after `cancelled`.
+/// Sends a `POST` with the JSON, or a `GET` without one, if `may_send` says so when all is ready. It
+/// waits until there is a reply, but not longer than `patience` and not after `cancelled`.
 pub fn send(
     url: &str,
     headers: &[(&str, &str)],
     json: Option<Vec<u8>>,
     patience: Duration,
+    may_send: impl FnOnce() -> bool,
     cancelled: impl Fn() -> bool,
 ) -> Result<Reply, Failure> {
     let deadline = Instant::now() + patience;
@@ -68,7 +69,8 @@ pub fn send(
     );
     let request = request(url, headers, json).ok_or(Failure::Unreachable)?;
     let task = unsafe { session.dataTaskWithRequest_completionHandler(&request, &done) };
-    if cancelled() {
+    // The first request of an app takes macOS tens of milliseconds to prepare.
+    if cancelled() || !may_send() {
         session.invalidateAndCancel();
         return Err(Failure::Cancelled);
     }

@@ -156,6 +156,16 @@ impl Desk {
         transcribing: impl Fn(&Mutex<Current>) + Send + 'static,
         key: impl Fn(&Mutex<Current>) -> Option<Key> + Send + Sync + 'static,
     ) -> Self {
+        Self::copied("COPIED", url, settings, transcribing, key)
+    }
+
+    fn copied(
+        copied: &'static str,
+        url: &str,
+        settings: Current,
+        transcribing: impl Fn(&Mutex<Current>) + Send + 'static,
+        key: impl Fn(&Mutex<Current>) -> Option<Key> + Send + Sync + 'static,
+    ) -> Self {
         let settings = Arc::new(Mutex::new(settings));
         let (active, chosen, now) = (settings.clone(), settings.clone(), settings.clone());
         let sources = Arc::<Mutex<Vec<Source>>>::default();
@@ -184,7 +194,7 @@ impl Desk {
                 read.lock().unwrap().push(source);
                 Excerpt::new(match source {
                     Source::SelectedText => "SELECTED".into(),
-                    Source::Clipboard => "COPIED".into(),
+                    Source::Clipboard => copied.into(),
                 })
             }),
             consent: Box::new(move |mode| now.lock().unwrap().access(&mode.id)),
@@ -549,22 +559,32 @@ fn a_request_ends_with_its_time() {
     let patience = Duration::from_millis(300);
     let key = Key::parse(KEY).unwrap();
     let start = Instant::now();
-    let sent = send(&server.url, &key, Some(Vec::new()), patience, || false);
+    let sent = send(
+        &server.url,
+        &key,
+        Some(Vec::new()),
+        patience,
+        || true,
+        || false,
+    );
     let problem = sent.err().unwrap();
     assert_eq!(problem, Problem::Connection(Failure::TimedOut));
     assert!(start.elapsed() >= patience && start.elapsed() < 3 * patience);
     server.closed.recv_timeout(LIMIT).unwrap();
 }
 
+/// The user copied the key that RYM has, or another one.
 #[test]
 fn a_key_on_the_clipboard_is_not_sent_as_text() {
-    let server = Server::new(Answer::text("WRITTEN"));
-    let settings = settings("cloud", "off", "remote");
-    let desk = Desk::new(&server.url, settings, |_| {}, |_| Key::parse("COPIED"));
-    let (pasted, problem) = desk.dictate();
-    assert!(pasted.is_empty());
-    assert!(problem.unwrap().contains("sent nothing"));
-    assert!(server.asked().is_empty());
+    for (key, copied) in [("test-1", "test-1"), ("test-1", KEY)] {
+        let server = Server::new(Answer::text("WRITTEN"));
+        let settings = settings("cloud", "off", "remote");
+        let desk = Desk::copied(copied, &server.url, settings, |_| {}, |_| Key::parse(key));
+        let (pasted, problem) = desk.dictate();
+        assert!(pasted.is_empty());
+        assert!(problem.unwrap().contains("sent nothing"));
+        assert!(server.asked().is_empty());
+    }
 }
 
 #[test]
