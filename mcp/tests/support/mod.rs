@@ -120,6 +120,12 @@ impl Client {
         self.send(request(self.count, method, params).as_bytes());
         let answer = self.receive();
         assert_eq!(answer["id"], self.count);
+        // Every result of this revision has both.
+        if let Some(result) = answer.get("result") {
+            assert_eq!(result["resultType"], "complete", "{answer}");
+            let info = &result["_meta"]["io.modelcontextprotocol/serverInfo"];
+            assert_eq!(info["name"], "rym", "{answer}");
+        }
         answer
     }
 
@@ -177,18 +183,21 @@ impl Pipe {
 
     /// Fills it with empty lines, until not one byte more fits.
     pub fn fill(&mut self) {
-        let block = |on| {
-            let flags = if on { 0 } else { libc::O_NONBLOCK };
-            assert_eq!(
-                unsafe { libc::fcntl(self.writer.as_raw_fd(), libc::F_SETFL, flags) },
-                0
-            );
-        };
-        block(false);
+        self.set_flags(libc::O_NONBLOCK);
         for size in [4096, 1] {
             while (&self.writer).write(&vec![b'\n'; size]).is_ok() {}
         }
-        block(true);
+        self.set_flags(0);
+    }
+
+    /// The program has the same ones.
+    pub fn set_flags(&self, flags: i32) {
+        let result = unsafe { libc::fcntl(self.writer.as_raw_fd(), libc::F_SETFL, flags) };
+        assert_eq!(result, 0);
+    }
+
+    pub fn flags(&self) -> i32 {
+        unsafe { libc::fcntl(self.writer.as_raw_fd(), libc::F_GETFL) }
     }
 
     /// The next message, after what `fill` wrote.

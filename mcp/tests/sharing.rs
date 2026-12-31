@@ -332,6 +332,27 @@ fn no_answer_starts_after_a_share_ended_while_stdout_was_full() {
     assert!(held_up.is_empty(), "{held_up:?}");
 }
 
+#[test]
+fn the_flags_of_stdout_stay_as_the_client_set_them() {
+    let home = Home::new();
+    let broker = home.start();
+    let id = broker.share(excerpt("a", "One", &long_text())).unwrap();
+    let read = json!({ "name": "read_share", "arguments": { "share_id": id } });
+    for flags in [0, libc::O_NONBLOCK] {
+        let mut stdout = Pipe::new();
+        stdout.set_flags(flags);
+        let mut child = Client::spawn(&home, stdout.stdout());
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(stdin, "{}", request(1, "tools/call", read.clone())).unwrap();
+        // Longer than the pipe.
+        let (text, _) = tool_result(&stdout.receive());
+        assert_eq!(quoted(&text)["passages"][0]["text"], long_text());
+        assert_eq!(stdout.flags() & libc::O_NONBLOCK, flags);
+        drop(stdin);
+        child.wait().unwrap();
+    }
+}
+
 /// Stdout had space when the program asked, and none any more when the answer came.
 #[test]
 fn the_program_asks_again_if_it_cannot_start_the_answer() {
@@ -560,22 +581,26 @@ fn a_full_queue_does_not_hang_the_client() {
 fn a_client_cannot_ask_without_a_pause() {
     let home = Home::new();
     let broker = home.start();
-    broker.share(excerpt("a", "One", "Hello.")).unwrap();
+    let id = broker.share(excerpt("a", "One", SECRET)).unwrap();
+    let mut client = Client::start(&home);
     let start = Instant::now();
     let answered = (0..400)
         .filter(|_| {
-            let mut stream = UnixStream::connect(home.socket()).unwrap();
-            let _ = writeln!(stream, "\"list\"");
+            let stream = ask(&home, json!({ "read": id }));
             let mut answer = String::new();
-            let _ = BufReader::new(stream).read_line(&mut answer);
-            answer.ends_with('\n')
+            BufReader::new(stream).read_line(&mut answer).unwrap();
+            answer.contains(SECRET)
         })
         .count();
+    let (text, error) = client.read(&id);
     let seconds = start.elapsed().as_secs() as usize;
     assert!(answered >= 40, "{answered}");
     assert!(answered <= 40 * (seconds + 2), "{answered} in {seconds} s");
+    if seconds == 0 {
+        assert!(error && text.contains("Try again in a second"), "{text}");
+    }
     thread::sleep(Duration::from_secs(1));
-    assert!(!Client::start(&home).list().1);
+    assert!(!client.read(&id).1);
 }
 
 #[test]
@@ -776,6 +801,17 @@ fn speaks_the_handshake_of_older_clients() {
     );
     let hello = json!({ "protocolVersion": "2025-11-25", "capabilities": {},
         "clientInfo": { "name": "test", "version": "1" } });
+    // An incomplete one does not count.
+    for field in ["protocolVersion", "capabilities", "clientInfo"] {
+        for value in [Value::Null, json!([])] {
+            let mut hello = hello.clone();
+            hello[field] = value;
+            let answer = older(&mut client, json!(1), "initialize", hello);
+            assert_eq!(answer["error"]["code"], -32602, "{answer}");
+        }
+    }
+    let early = older(&mut client, json!(1), "tools/list", json!({}));
+    assert_eq!(early["error"]["code"], -32602);
     let result = older(&mut client, json!("first"), "initialize", hello)["result"].take();
     assert_eq!(result["protocolVersion"], "2025-11-25");
     assert_eq!(result["serverInfo"]["name"], "rym");
@@ -791,7 +827,9 @@ fn speaks_the_handshake_of_older_clients() {
     // The older revision has metadata of the same prefix.
     let read = json!({ "name": "read_share", "arguments": { "share_id": id },
         "_meta": { "io.modelcontextprotocol/related-task": { "taskId": "1" } } });
-    let (text, _) = tool_result(&older(&mut client, json!("ü"), "tools/call", read));
+    let answer = older(&mut client, json!("ü"), "tools/call", read);
+    let (text, _) = tool_result(&answer);
+    assert!(answer["result"]["resultType"].is_null() && answer["result"]["_meta"].is_null());
     assert!(text.contains("Hello."));
 
     // The handshake does not stand in for what the current revision needs in each request.
@@ -803,6 +841,9 @@ fn speaks_the_handshake_of_older_clients() {
         json!({ "io.modelcontextprotocol/logLevel": "info" }),
         json!({ version: null, capabilities: {} }),
         json!({ version: "2026-07-28" }),
+        Value::Null,
+        json!([]),
+        json!("2026-07-28"),
     ] {
         for method in ["tools/list", "ping", "initialize"] {
             let answer = older(&mut client, json!(1), method, json!({ "_meta": meta }));
