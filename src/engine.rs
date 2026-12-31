@@ -47,6 +47,8 @@ pub enum Event {
     Transcribed {
         take: TakeId,
         text: String,
+        /// The result of the recognition, before `Formatter::correct`.
+        heard: String,
         /// The mode that was active when the take started.
         mode: Mode,
         /// Time since the recording stopped.
@@ -280,10 +282,11 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     let (jobs, job_rx) = channel();
     let worker = {
         let (stopping, formatting, events) = (stopping.clone(), formatting.clone(), events.clone());
-        let provider = formatter.provider;
+        let (correct, provider) = (formatter.correct, formatter.provider);
         thread::spawn(move || {
             work(
                 transcribe,
+                correct,
                 provider,
                 job_rx,
                 &stopping,
@@ -529,6 +532,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
 
 fn work<D: FnOnce(&str) -> Result<Delivery>>(
     mut transcribe: impl FnMut(&Clip) -> Result<String>,
+    correct: impl Fn(&str) -> String,
     provider: impl Fn(&CustomMode) -> Option<Provider>,
     jobs: Receiver<Job<D>>,
     stopping: &AtomicBool,
@@ -546,14 +550,16 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
         if stopping() {
             return Event::Cancelled { take };
         }
-        let mut text = match text {
+        let heard = match text {
             Ok(text) if text.is_empty() => return Event::NoSpeech { take },
             Ok(text) => text,
             Err(error) => return failed(Stage::Transcription, error),
         };
+        let mut text = quietly(|| correct(&heard)).unwrap_or_else(|_| heard.clone());
         let _ = events.send(Event::Transcribed {
             take,
             text: text.clone(),
+            heard,
             mode: job.mode.clone(),
             latency: job.stopped.elapsed(),
         });

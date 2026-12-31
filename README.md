@@ -82,7 +82,7 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
 - While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
-- Copy Last Transcript copies your last dictation as RYM heard it. RYM keeps it in memory until the next one, or until you quit.
+- Copy Last Transcript copies your last dictation as RYM heard it, before your [vocabulary](#vocabulary) or a mode changed it. RYM keeps it in memory until the next one, or until you quit.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
 - A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu. Two quick presses of a Command key open Type to Siri, if it is on.
 - A hands-free modifier key counts when you press and release it alone. Command-C or an Option-click does not start a recording.
@@ -93,7 +93,7 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 
 ### Modes
 
-A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words as RYM hears them, without a language model. In Settings you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
+A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words without a language model. In Settings you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
 **RYM cannot apply your modes yet.** It keeps them and you can choose one, but every mode still pastes the plain transcript, and the overlay says so. [What will happen with a language model](docs/formatting.md) is already in place.
 
@@ -114,9 +114,23 @@ RYM can use another mode in some apps, such as one for email in Mail and Plain i
 - If you delete the mode of an app, that app gets the default mode until you choose another.
 - The list is in `~/Library/Application Support/rym/settings/apps.json`.
 
+### Vocabulary
+
+RYM can write names, terms and abbreviations your way, without a language model. Add them in Settings, where you can also edit, disable and delete them, and try a sentence.
+
+- With only "Write", RYM corrects the capitals and hyphens of that word: "GitHub" for every "github". A term "IT" also changes every "it", and Settings says so while you type.
+- With "When RYM hears" too, RYM replaces that phrase with exactly your text. Use it for an abbreviation, or for a name that RYM hears as another word, such as "superbase" for "Supabase".
+- Only complete words count, in any case. A space and a hyphen are the same, but a phrase does not go on after a comma or a period.
+- If several entries match, the one that starts first wins, then the longest. RYM does not look at the replaced text again.
+- It works in every mode. A mode gets the corrected text.
+- Copy Last Transcript in the menu has what RYM heard, also with the history off.
+- It is in `~/Library/Application Support/rym/settings/vocabulary.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with an empty vocabulary and keeps a copy as `vocabulary.json.unreadable`.
+
+The vocabulary does not help RYM to hear a name. [Measurements show why](docs/vocabulary.md). The command-line tool does not use it.
+
 ### History
 
-RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If a mode changed the text, it also saves the transcript. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
+RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If your vocabulary or a mode changed the text, it also saves what RYM heard. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
 
 - They are in `~/Library/Application Support/rym/history.sqlite3`, which RYM does not encrypt. Only your macOS account can read it.
 - If you turn it off, RYM saves nothing new. What it saved stays until you delete it.
@@ -127,7 +141,7 @@ RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it
 
 Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G opens a folder by its path.
 
-- `Application Support/rym` has the settings, your modes and apps, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
+- `Application Support/rym` has the settings, your modes, apps and vocabulary, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
 macOS also remembers the permissions. To make it forget them, run this while `RYM.app` is still installed:
@@ -201,6 +215,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
 | `apps` | An app picked in Settings gets its mode and the formatted text, and one dictation there Plain. An unknown app and a rule without its mode get the default |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
+| `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart, and change what is pasted. What RYM heard can still be copied |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |
 

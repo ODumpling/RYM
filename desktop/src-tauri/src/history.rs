@@ -112,21 +112,23 @@ impl History {
     pub fn on(&self, event: &Event) {
         let mut takes = self.takes.lock().unwrap();
         match event {
-            Event::Transcribed { take, text, .. } => {
-                let text = text.clone();
+            Event::Transcribed {
+                take, text, heard, ..
+            } => {
                 let entry = Entry {
                     time: now(),
-                    text,
-                    original: None,
+                    text: text.clone(),
+                    original: (heard != text).then(|| heard.clone()),
                 };
                 takes.delivering = Some((*take, entry));
             }
             Event::Formatted { take, text, .. } => {
                 if let Some((delivering, entry)) = &mut takes.delivering
                     && delivering == take
-                    && entry.text != *text
                 {
-                    entry.original = Some(std::mem::replace(&mut entry.text, text.clone()));
+                    let transcript = std::mem::replace(&mut entry.text, text.clone());
+                    let heard = entry.original.take().unwrap_or(transcript);
+                    entry.original = (heard != *text).then_some(heard);
                 }
             }
             Event::Delivered { take, .. } | Event::Failed { take, .. } => {
@@ -443,6 +445,7 @@ mod tests {
         data.history.on(&Event::Transcribed {
             take,
             text: "cancelled".into(),
+            heard: "cancelled".into(),
             mode: Mode::Plain,
             latency: Duration::ZERO,
         });
@@ -463,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_transcript_of_a_formatted_text_also_in_an_older_file() {
+    fn keeps_what_was_heard_if_the_text_is_not_the_same_also_in_an_older_file() {
         let mut data = Data::new("history-formatted");
         data.change(Change::Enable(true));
         data.dictate(&["plain"], confirmed);
@@ -475,11 +478,12 @@ mod tests {
         drop(file);
         data.restart();
 
-        let take = |number, said: &str, formatted: Option<&str>, end| {
+        let take = |number, heard: &str, said: &str, formatted: Option<&str>, end| {
             let (take, latency) = (TakeId(number), Duration::ZERO);
             data.history.on(&Event::Transcribed {
                 take,
                 text: said.into(),
+                heard: heard.into(),
                 mode: Mode::Plain,
                 latency,
             });
@@ -499,15 +503,24 @@ mod tests {
             delivery: Delivery::Confirmed,
             latency: Duration::ZERO,
         };
-        take(1, "said", Some("written"), delivered(1));
-        take(2, "same", Some("same"), delivered(2));
+        take(1, "said", "said", Some("written"), delivered(1));
+        take(2, "same", "same", Some("same"), delivered(2));
+        take(5, "github", "GitHub", None, delivered(5));
+        take(6, "rym", "RYM", Some("Dear RYM"), delivered(6));
+        take(7, "bob", "Bob", Some("bob"), delivered(7));
         let failed = Event::Failed {
             take: TakeId(3),
             stage: Stage::Formatting,
             error: anyhow!("no model"),
         };
-        take(3, "not formatted", None, failed);
-        take(4, "stopped", None, Event::Cancelled { take: TakeId(4) });
+        take(3, "not formatted", "not formatted", None, failed);
+        take(
+            4,
+            "stopped",
+            "stopped",
+            None,
+            Event::Cancelled { take: TakeId(4) },
+        );
 
         data.restart();
         let entries = data.history.shared.current().database.search("", 10);
@@ -517,6 +530,9 @@ mod tests {
             texts.collect::<Vec<_>>(),
             [
                 ("not formatted", None),
+                ("bob", None),
+                ("Dear RYM", Some("rym")),
+                ("GitHub", Some("github")),
                 ("same", None),
                 ("written", Some("said")),
                 ("plain", None)

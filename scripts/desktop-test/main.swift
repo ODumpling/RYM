@@ -19,6 +19,7 @@ let tests: KeyValuePairs = [
     "formatting": { try testFormatting(wav, expected) },
     "apps": { try testApps(wav, expected) },
     "history": { try testHistory(wav, expected) },
+    "vocabulary": { try testVocabulary(wav, expected) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
     "timings": { try measure(wav, expected, rounds: rounds) },

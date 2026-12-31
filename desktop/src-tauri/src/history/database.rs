@@ -20,8 +20,8 @@ const SCHEMA: &str = "
     COMMIT;
 ";
 
-/// What the user said, for each dictation that a language model changed. Apart from the text, so that
-/// a file from before there were modes needs no conversion.
+/// What RYM heard, for each dictation that the vocabulary or a language model changed. Apart from the
+/// text, so that a file from before there were modes needs no conversion.
 const ORIGINALS: &str =
     "CREATE TABLE IF NOT EXISTS originals (time INTEGER PRIMARY KEY, text TEXT NOT NULL)";
 
@@ -36,7 +36,7 @@ pub struct Entry {
     /// Milliseconds since 1970. No two entries have the same time.
     pub time: i64,
     pub text: String,
-    /// The transcript, if `text` is not the same.
+    /// What RYM heard, if `text` is not the same.
     pub original: Option<String>,
 }
 

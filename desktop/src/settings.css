@@ -131,7 +131,21 @@ textarea {
   resize: vertical;
 }
 
-.choice {
+form .row {
+  align-items: flex-end;
+}
+
+form .row > div:not(.actions) {
+  flex: 1;
+  min-width: 0;
+}
+
+form .note {
+  margin: 0 12px 12px;
+}
+
+.choice,
+.word {
   display: flex;
   gap: 8px;
 }
@@ -206,9 +220,18 @@ select {
   list-style: none;
 }
 
+.entries li + li,
+.entries + .row {
+  border-top: 1px solid var(--line);
+}
+
 .entries p {
   color: inherit;
   white-space: pre-wrap;
+}
+
+.word p {
+  color: var(--secondary);
 }
 
 .entries time {

@@ -23,6 +23,7 @@ use crate::model::{self, Model};
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
+use crate::vocabulary::Vocabulary;
 use crate::{overlay, permissions, show_settings, tray};
 
 /// Emitted to every window with the new [`Status`].
@@ -229,8 +230,10 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     };
     let handle = app.clone();
     let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
+    let vocabulary = app.clone();
     let formatter = Formatter {
         mode: Box::new(Picker(app.clone())),
+        correct: Box::new(move |text| vocabulary.state::<Vocabulary>().apply(text)),
         provider: Box::new(formatting::provider),
     };
     let (engine, events) = Engine::with_formatter(source, formatter, transcribe, paste::aim);
