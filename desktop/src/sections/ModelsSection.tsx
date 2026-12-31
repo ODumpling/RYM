@@ -141,7 +141,8 @@ const usages: Record<Model["usage"], (model: Model) => string | false> = {
 };
 
 /** What a download needs before it starts, and how far it is. */
-function Offer({ model: { download: offer, installed, received, size } }: { model: Model }) {
+function Offer({ model }: { model: Model }) {
+  const { download: offer, installed, usable, received, size } = model;
   const id = useId();
   if (received !== null) {
     const total = offer?.size ?? size ?? 0;
@@ -156,7 +157,8 @@ function Offer({ model: { download: offer, installed, received, size } }: { mode
   return (
     offer && (
       <p>
-        {installed && "This is not the file that RYM offers. A download replaces it. "}
+        {installed && usable && "This is not the file that RYM offers. "}
+        {installed && "A download replaces it. "}
         {`${formatSize(offer.size)}, from ${offer.page}`}
       </p>
     )

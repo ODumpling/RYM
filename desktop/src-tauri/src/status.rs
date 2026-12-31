@@ -90,6 +90,11 @@ impl Takes {
         self.recording.take_if(|recording| *recording == take);
     }
 
+    /// Whether a take is recorded or processed.
+    pub fn any(&self) -> bool {
+        self.recording.is_some() || !self.processing.is_empty()
+    }
+
     pub fn status(&self) -> Status {
         if self.recording.is_some() {
             Status::Recording
@@ -193,5 +198,13 @@ mod tests {
             takes.on(event);
             assert_eq!(takes.status(), status, "after {step}");
         }
+
+        // A pause hides a take that is still processed.
+        takes.on(transcribing(8));
+        takes.on(Event::Paused);
+        assert_eq!(takes.status(), Status::Paused);
+        assert!(takes.any());
+        takes.on(delivered(8, Delivery::Confirmed));
+        assert!(!takes.any());
     }
 }

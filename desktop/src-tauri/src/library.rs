@@ -25,7 +25,6 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use crate::dictation::Dictation;
 use crate::download::{self, Cancel, Download};
 use crate::modes::Modes;
-use crate::status::Status;
 use crate::store::Store;
 use crate::{language_model, model};
 use files::{CATALOG, Entry, Files};
@@ -107,7 +106,8 @@ impl Purpose {
         }
     }
 
-    /// Forgets the model and has `delete` take its file away, while nothing can start to use it. Waits.
+    /// Has `delete` take the file away and forgets the model, while nothing can start to use it. If
+    /// `delete` fails, nothing changes. Waits.
     fn remove(
         self,
         app: &AppHandle,
@@ -437,8 +437,11 @@ pub fn download_model(app: AppHandle, path: PathBuf) {
         if quitting || !matches!(saved, Ok(true)) {
             return;
         }
-        let in_use = entry.purpose.in_use(&app).model;
-        if in_use.is_none_or(|used| used == path || !used.exists()) {
+        let InUse { model, memory, .. } = entry.purpose.in_use(&app);
+        // A model that loads now is the choice of the user.
+        if !matches!(memory, Memory::Loading(_))
+            && model.is_none_or(|used| used == path || !used.exists())
+        {
             entry.purpose.switch(&app, path);
         }
         check_files(&app);
@@ -466,7 +469,8 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
     ensure_removable(&app, purpose, used).map_err(|error| error.to_string())?;
     let mut message = match removal {
         Removal::Delete => format!(
-            "RYM deletes the file, which frees {}. You can download it again.",
+            "RYM deletes {}, which frees {}. You can download it again.",
+            model.place,
             download::size(model.size.unwrap_or_default())
         ),
         Removal::Forget => format!("RYM only forgets it. The file stays at {}.", model.place),
@@ -495,11 +499,15 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
             if confirmed {
                 thread::spawn(move || {
                     if let Err(error) = remove(&app, purpose, &path) {
-                        app.dialog()
+                        let mut dialog = app
+                            .dialog()
                             .message(format!("{error:#}"))
                             .title("RYM could not remove the model")
-                            .kind(MessageDialogKind::Error)
-                            .show(|_| {});
+                            .kind(MessageDialogKind::Error);
+                        if let Some(settings) = app.get_webview_window("settings") {
+                            dialog = dialog.parent(&settings);
+                        }
+                        dialog.show(|_| {});
                     }
                     publish(&app);
                 });
@@ -511,17 +519,15 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
 fn remove(app: &AppHandle, purpose: Purpose, path: &Path) -> Result<()> {
     // Things can have changed while the question was open.
     let model = find(app, purpose, path).context("It is already gone.")?;
-    ensure_removable(app, purpose, model.usage != Usage::Unused)?;
     let library = app.state::<Library>();
-    match library.files.entry(path) {
-        Some(entry) => {
-            let delete = || library.files.delete(entry);
-            purpose.remove(app, path, delete)?;
-        }
-        None => {
-            purpose.remove(app, path, || Ok(()))?;
-            change_own_files(app, purpose, |files| files.retain(|file| file != path))?;
-        }
+    let entry = library.files.entry(path);
+    let download = entry.map(|entry| library.files.verify(entry)).transpose()?;
+    purpose.remove(app, path, || {
+        ensure_removable(app, purpose, model.usage != Usage::Unused)?;
+        download.map_or(Ok(()), |download| library.files.delete(download))
+    })?;
+    if entry.is_none() {
+        change_own_files(app, purpose, |files| files.retain(|file| file != path))?;
     }
     library.downloads().failures.remove(path);
     Ok(())
@@ -534,10 +540,7 @@ fn ensure_removable(app: &AppHandle, purpose: Purpose, used: bool) -> Result<()>
     }
     ensure!(purpose != Purpose::Speech, model::NEEDED);
     ensure!(
-        !matches!(
-            app.state::<Dictation>().status(),
-            Status::Recording | Status::Processing
-        ),
+        !app.state::<Dictation>().has_takes(),
         "A dictation can need this model. Remove it when the dictation has ended."
     );
     Ok(())

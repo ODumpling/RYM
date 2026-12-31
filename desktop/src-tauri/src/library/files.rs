@@ -47,6 +47,9 @@ pub const CATALOG: &[Entry] = &[
     },
 ];
 
+/// A download that has the right content, so it can be downloaded again.
+pub struct Verified<'a>(&'a Entry);
+
 /// The folder for models, and what RYM can download into it.
 #[derive(Clone)]
 pub struct Files {
@@ -73,21 +76,26 @@ impl Files {
         self.catalog.iter().find(|entry| self.path(entry) == path)
     }
 
-    /// Whether the file is what RYM downloads. A link, or a file of another size, is the user's: RYM
-    /// puts a download there only once it is complete.
+    /// Whether the file looks like what RYM downloads. A link, or a file of another size, is the user's:
+    /// RYM puts a download there only once it is complete.
     pub fn is_download(&self, entry: &Entry) -> bool {
         self.path(entry)
             .symlink_metadata()
             .is_ok_and(|file| file.is_file() && file.len() == entry.remote.size)
     }
 
-    /// Deletes a download. Nothing else in RYM deletes a model, and this takes no path, so that a
-    /// file of the user cannot get here.
-    pub fn delete(&self, entry: &Entry) -> Result<()> {
+    /// Reads the whole file to make sure that it is the download. The user can have put another model
+    /// there under the same name, and two models of one kind have the same size.
+    pub fn verify<'a>(&self, entry: &'a Entry) -> Result<Verified<'a>> {
         ensure!(
-            self.is_download(entry),
-            "it is not the file that RYM downloaded"
+            self.is_download(entry) && entry.remote.is_at(&self.path(entry))?,
+            "The file is not the one that RYM downloads, so RYM does not delete it."
         );
+        Ok(Verified(entry))
+    }
+
+    /// Nothing else in RYM deletes a model.
+    pub fn delete(&self, Verified(entry): Verified) -> Result<()> {
         fs::remove_file(self.path(entry)).context("cannot delete the file")
     }
 
@@ -115,7 +123,7 @@ mod tests {
         remote: Remote {
             url: "http://127.0.0.1/fake.bin",
             size: 4,
-            sha256: "",
+            sha256: "a18b869b2e81c0c529552a3c4fa5c92ed08b98a4e146aed778d71d27517f83ac",
         },
     };
     const FAKES: &[Entry] = &[SPEECH];
@@ -135,23 +143,25 @@ mod tests {
         let neighbour = own.join("models/mine.bin");
         fs::write(&neighbour, "mine").unwrap();
         fs::write(&path, "full").unwrap();
-        files.delete(&SPEECH).unwrap();
+        files.delete(files.verify(&SPEECH).unwrap()).unwrap();
         assert!(!path.exists());
-        assert!(files.delete(&SPEECH).is_err(), "it is gone");
+        assert!(files.verify(&SPEECH).is_err(), "it is gone");
 
-        // A file of the user under the same name.
-        fs::write(&path, "another model").unwrap();
-        assert!(files.delete(&SPEECH).is_err());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "another model");
+        // A file of the user under the same name, also with the same size.
+        for own in ["another model", "mine"] {
+            fs::write(&path, own).unwrap();
+            assert!(files.verify(&SPEECH).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), own);
+        }
         fs::remove_file(&path).unwrap();
 
-        // A link to a file of the user, which has the size of the download.
+        // A link to a file of the user, even one with the content of the download.
         let target = own.join("target.bin");
-        fs::write(&target, "mine").unwrap();
+        fs::write(&target, "full").unwrap();
         symlink(&target, &path).unwrap();
-        assert!(files.delete(&SPEECH).is_err());
+        assert!(files.verify(&SPEECH).is_err());
         assert!(path.is_symlink());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "full");
         assert_eq!(fs::read_to_string(&neighbour).unwrap(), "mine");
         assert!(files.entry(&neighbour).is_none());
         fs::remove_dir_all(own).unwrap();

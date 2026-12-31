@@ -76,6 +76,11 @@ impl Dictation {
         }
     }
 
+    /// Whether a take is not over yet, also while dictation is paused.
+    pub fn has_takes(&self) -> bool {
+        matches!(&*self.phase(), Phase::Running(_, takes) if takes.any())
+    }
+
     /// Runs `ask` if the engine runs.
     pub fn engine<T>(&self, ask: impl FnOnce(&Engine) -> T) -> Option<T> {
         match &*self.phase() {

@@ -169,13 +169,13 @@ pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce() -> Result<()>)
     let model = app.state::<LanguageModel>();
     // Nothing can start to load it while this has the lock.
     let mut current = model.settle();
+    delete()?;
     if matches!(&current.activity, Activity::Loaded(_, loaded) if loaded == path) {
         current.activity = Activity::Unloaded;
     }
     if saved(app).as_deref() == Some(path) {
         app.state::<Store>().save(SETTINGS, &Saved::default())?;
     }
-    delete()?;
     current.failure.take_if(|failure| failure.path == path);
     Ok(())
 }

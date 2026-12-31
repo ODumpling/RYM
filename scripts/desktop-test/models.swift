@@ -94,7 +94,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try files.copyItem(at: standard, to: inside)
     try files.copyItem(at: standard, to: target)
     try files.createSymbolicLink(at: link, withDestinationURL: target)
-    /// The size of a download, but not one. It takes no space.
+    /// The name and the size of a download, but not its content. It takes no space.
     let gemma = folder.appending(path: "downloads/gemma-4-E2B_q4_0-it.gguf")
     try Data("GGUF".utf8).write(to: gemma)
     try FileHandle(forWritingTo: gemma).truncate(atOffset: 3_349_516_256)
@@ -233,11 +233,17 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try check("no language model is the choice", chosen("language-model") == nil)
 
     try click("Remove…", of: "Gemma 4 E2B")
-    try waitFor("the question") { app.dialog.contains { $0.contains("deletes the file, which frees 3.35 GB") } }
+    try waitFor("the question") { app.dialog.contains { $0.contains("which frees 3.35 GB") } }
     try app.click("Remove")
-    try waitFor("the download to go") { !files.fileExists(atPath: gemma.path) }
+    // It reads the whole file first.
+    try waitFor("the refusal", timeout: 60) {
+        app.dialog.contains { $0.contains("not the one that RYM downloads") }
+    }
+    try app.click("OK")
+    try check("a file that is not the download stays", files.fileExists(atPath: gemma.path))
+    try files.removeItem(at: gemma)
     try dictate()
-    print("PASS removing deletes a download only. A file of the user stays, also in RYM's folder or behind a link")
+    print("PASS a file of the user stays, also in RYM's folder, behind a link, or in place of a download")
 
     // MARK: What a mode needs
 
@@ -268,7 +274,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
         try app.openSettings()
         try expect("elsewhere.bin", "In use. Loaded.")
         try click("Remove…", of: whisper)
-        try waitFor("the question") { app.dialog.contains { $0.contains("deletes the file, which frees 574 MB") } }
+        try waitFor("the question") { app.dialog.contains { $0.contains("which frees 574 MB") } }
         try app.click("Remove")
         try waitFor("the download to go") { !files.fileExists(atPath: standard.path) }
         publisher.next(.sends(try Data(contentsOf: installed, options: .mappedIfSafe)))

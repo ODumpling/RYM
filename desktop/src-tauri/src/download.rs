@@ -21,6 +21,28 @@ pub struct Remote {
     pub sha256: &'static str,
 }
 
+impl Remote {
+    /// Whether the file at `path` has the content of the download. Reads all of it, which can take
+    /// seconds.
+    pub fn is_at(&self, path: &Path) -> Result<bool> {
+        let mut file = File::open(path)?;
+        let mut digest = Sha256::new();
+        let mut buffer = vec![0; 1 << 20];
+        loop {
+            match file.read(&mut buffer)? {
+                0 => return Ok(self.matches(digest)),
+                length => digest.update(&buffer[..length]),
+            }
+        }
+    }
+
+    fn matches(&self, digest: Sha256) -> bool {
+        let digest = digest.finalize();
+        let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        digest == self.sha256
+    }
+}
+
 /// A running download. Dropping it stops it. It ends with RYM too, because curl writes to a pipe.
 pub struct Download {
     remote: Remote,
@@ -115,12 +137,7 @@ impl Download {
             progress(received);
         }
         self.curl.finished()?;
-        let digest: String = digest
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        ensure!(digest == self.remote.sha256, WRONG_FILE);
+        ensure!(self.remote.matches(digest), WRONG_FILE);
         Ok(file.sync_all()?)
     }
 }
