@@ -155,13 +155,13 @@ func watchForOtherKeys() {
         CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, watch, 0), .commonModes)
 }
 
-/// The process that gets what is typed. A panel such as Siri has the keyboard without being in front.
+/// The process that gets what is typed, or 0 if macOS does not say. A panel such as Siri has the keyboard without being in front.
 func keyboardOwner() -> pid_t {
     var pid: pid_t = 0
     if let focused = element(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute) {
         AXUIElementGetPid(focused, &pid)
     }
-    return pid != 0 ? pid : NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+    return pid
 }
 
 var lastCommand = Date.distantPast
@@ -377,8 +377,9 @@ final class RYM {
         try process.run()
         ours.insert(process.processIdentifier)
         try waitFor("RYM to be ready", timeout: 60) {
+            if count("ready") == 1 || !process.isRunning { return true }
             try meanwhile(Date().timeIntervalSince(launched))
-            return count("ready") == 1 || !process.isRunning
+            return false
         }
         try check("RYM runs", process.isRunning)
         return Date().timeIntervalSince(launched)

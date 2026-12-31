@@ -99,8 +99,7 @@ func testTextEdit(_ host: RYM.Host, _ wav: URL, _ expected: String) throws {
             do { try body() } catch { leftovers.append("\(error), in \(folder.path)") }
         }
         for document in documents { attempt { try document.close() } }
-        // Only the one that this check opened, because none ran before.
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit") {
+        if let app = documents.first?.app {
             app.terminate()
             attempt { try waitFor("TextEdit to quit") { app.isTerminated } }
         }
@@ -205,7 +204,12 @@ func testTextEdit(_ host: RYM.Host, _ wav: URL, _ expected: String) throws {
         paste.executableURL = host.url
         paste.arguments = ["paste", "secret"]
         paste.standardError = errors
+        try checkKeyboard(secure)
         try paste.run()
+        defer {
+            paste.terminate()
+            paste.waitUntilExit()
+        }
         try waitFor("rym paste to end") { !paste.isRunning }
         let message = String(decoding: errors.fileHandleForReading.availableData, as: UTF8.self)
         try check("rym paste refuses a password field: \(message)", message.contains("password field"))

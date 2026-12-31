@@ -33,7 +33,8 @@ final class App {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == rym.process.processIdentifier
     }
 
-    /// Waits for the element, then presses it.
+    /// Waits for the element, then presses it. macOS can report an error for a press that opens a menu,
+    /// so the caller waits for what the press does.
     func press(_ what: String, _ find: () -> AXUIElement?) throws {
         try waitFor(what) {
             guard let element = find() else { return false }
