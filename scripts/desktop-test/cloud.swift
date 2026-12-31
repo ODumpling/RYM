@@ -148,7 +148,9 @@ func testCloud(_ wav: URL, _ expected: String) throws {
 
     /// Changes the first mode in Settings.
     func edit(_ change: () throws -> Void) throws {
+        try waitFor("the end of the take") { !overlay.text.contains("Pasting…") }
         try app.openSettings()
+        pump(0.5)
         try app.click("Edit")
         try waitFor("the editor") { app.inSettings(kAXPopUpButtonRole, "Language model") != nil }
         try change()
@@ -188,8 +190,9 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         }
     }
     try waitFor("the summary of the mode") {
-        app.inSettings(kAXRadioButtonRole, "Cloud").flatMap { string($0, kAXHelpAttribute) }?
-            .hasSuffix("Sends to Anthropic: your words, instructions") ?? false
+        // WebKit has the description of an element in here, as an archive.
+        app.inSettings(kAXRadioButtonRole, "Cloud").flatMap { attribute($0, "AXCustomContent") as? Data }
+            .map { $0.range(of: Data("Sends to Anthropic: your words, instructions".utf8)) != nil } ?? false
     }
     try dictate()
     try expectOffer("RYM has no API key for Anthropic.")
