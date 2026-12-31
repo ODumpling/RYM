@@ -4,7 +4,7 @@
 //! handshake of 2025-11-25. Writes nothing to stderr.
 
 use std::env;
-use std::io::{self, BufRead, Read, stdin};
+use std::io::{self, BufRead, ErrorKind, Read, stdin};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -42,7 +42,7 @@ const NOTHING_SHARED: &str = "Nothing is shared now. Only the user can share som
 const ARGUMENTS: &str = "Wrong arguments. list_shares takes none. read_share takes only share_id, \
     a string from list_shares.";
 
-/// Ends when the client closes stdin, or no longer takes answers.
+/// Ends when the client closes stdin, no longer takes answers, or sends a message without an end.
 pub fn run() {
     let Ok(out) = Output::stdout() else {
         return;
@@ -59,18 +59,12 @@ pub fn run() {
     }
 }
 
-/// `None` at the end. A message that is too long comes back empty, and its rest is not kept.
+/// `None` at the end. A message that is too long comes back in part, and is the last one.
 fn next_message(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     let mut message = Vec::new();
     let limit = MAX_MESSAGE as u64 + 1;
     if input.take(limit).read_until(b'\n', &mut message)? == 0 {
         return Ok(None);
-    }
-    if message.len() > MAX_MESSAGE {
-        if message.last() != Some(&b'\n') {
-            input.skip_until(b'\n')?;
-        }
-        message.clear();
     }
     Ok(Some(message))
 }
@@ -97,8 +91,12 @@ fn failure(code: i32, message: &'static str) -> Failure {
 
 impl Server {
     fn handle(&mut self, message: &[u8]) -> io::Result<()> {
+        if message.len() > MAX_MESSAGE {
+            self.fail(None, failure(INVALID_REQUEST, "Too long"))?;
+            return Err(ErrorKind::InvalidData.into());
+        }
         let Ok(message) = serde_json::from_slice::<Value>(message) else {
-            return self.fail(None, failure(PARSE_ERROR, "Not JSON, or too long"));
+            return self.fail(None, failure(PARSE_ERROR, "Not JSON"));
         };
         let id = message.get("id");
         let valid = id.is_none_or(|id| id.is_string() || id.is_i64() || id.is_u64());
@@ -314,7 +312,10 @@ fn ask(request: &Request) -> Result<(Answer, UnixStream), &'static str> {
     }
     let until = Instant::now() + APP_LIMIT;
     let path = socket::path(&data_dir().ok_or(OFF)?);
-    let connection = UnixStream::connect(path).map_err(|_| OFF)?;
+    let connection = socket::connect(&path).map_err(|error| match error.kind() {
+        ErrorKind::WouldBlock => NO_ANSWER,
+        _ => OFF,
+    })?;
     if !socket::same_user(&connection) {
         return Err(OFF);
     }
