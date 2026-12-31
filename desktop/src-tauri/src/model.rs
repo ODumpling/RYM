@@ -288,11 +288,15 @@ fn choose(app: &AppHandle, path: &Path) -> Result<()> {
 }
 
 /// See [`Purpose::remove`].
-pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce(bool) -> Result<()>) -> Result<()> {
+pub fn remove(
+    app: &AppHandle,
+    path: &Path,
+    delete: impl FnOnce(&[&Path]) -> Result<()>,
+) -> Result<()> {
     let model = app.state::<Model>();
     // Nothing can start to load it while this has the lock.
     let mut current = model.settle();
-    delete(current.path.as_deref() == Some(path))?;
+    delete(current.path.as_deref().as_slice())?;
     if saved(app).as_deref() == Some(path) {
         app.state::<Store>().save(SETTINGS, &Saved::default())?;
     }

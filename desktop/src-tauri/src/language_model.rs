@@ -167,17 +167,25 @@ fn choose(app: &AppHandle, path: &Path) -> Result<()> {
 }
 
 /// See [`Purpose::remove`].
-pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce(bool) -> Result<()>) -> Result<()> {
+pub fn remove(
+    app: &AppHandle,
+    path: &Path,
+    delete: impl FnOnce(&[&Path]) -> Result<()>,
+) -> Result<()> {
     let model = app.state::<LanguageModel>();
     // Nothing can start to load it while this has the lock.
     let mut current = model.settle();
-    let chosen = saved(app).as_deref() == Some(path);
-    let loaded = matches!(&current.activity, Activity::Loaded(_, loaded) if loaded == path);
-    delete(chosen || loaded)?;
-    if loaded {
+    let chosen = saved(app);
+    let loaded = match &current.activity {
+        Activity::Loaded(_, loaded) => Some(loaded.clone()),
+        _ => None,
+    };
+    let used = [&chosen, &loaded].into_iter().flatten();
+    delete(&used.map(PathBuf::as_path).collect::<Vec<_>>())?;
+    if loaded.is_some_and(|loaded| loaded == path || !loaded.exists()) {
         current.activity = Activity::Unloaded;
     }
-    if chosen {
+    if chosen.as_deref() == Some(path) {
         app.state::<Store>().save(SETTINGS, &Saved::default())?;
     }
     current.failure.take_if(|failure| failure.path == path);

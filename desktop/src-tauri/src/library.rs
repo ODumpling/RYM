@@ -129,12 +129,12 @@ impl Purpose {
     }
 
     /// Has `delete` take the file away and forgets the model, while nothing can start to use it. If
-    /// `delete` fails, nothing changes. It gets whether the model is in use. Waits.
+    /// `delete` fails, nothing changes. It gets the paths in use. Waits.
     fn remove(
         self,
         app: &AppHandle,
         path: &Path,
-        delete: impl FnOnce(bool) -> Result<()>,
+        delete: impl FnOnce(&[&Path]) -> Result<()>,
     ) -> Result<()> {
         match self {
             Self::Speech => model::remove(app, path, delete),
@@ -294,6 +294,15 @@ enum Usage {
 enum Removal {
     Delete,
     Forget,
+}
+
+impl Removal {
+    /// Whether it takes the model at `used` away. That can be a link to the file that RYM deletes.
+    fn affects(self, path: &Path, used: &Path) -> bool {
+        let target = |path: &Path| path.canonicalize().ok();
+        let same_file = || target(path).is_some_and(|path| target(used) == Some(path));
+        path == used || self == Self::Delete && same_file()
+    }
 }
 
 impl Library {
@@ -490,7 +499,9 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
     let Some(removal) = model.removal else {
         return Ok(());
     };
-    let used = model.usage != Usage::Unused;
+    let chosen = purpose.in_use(&app).model;
+    let used = model.usage != Usage::Unused
+        || chosen.is_some_and(|chosen| removal.affects(&path, &chosen));
     ensure_removable(&app, purpose, used).map_err(|error| error.to_string())?;
     let mut message = match removal {
         Removal::Delete => format!(
@@ -552,6 +563,7 @@ fn remove(app: &AppHandle, purpose: Purpose, path: &Path, removal: Removal) -> R
     let download = download.map(|entry| library.files.verify(entry));
     let download = download.transpose()?;
     purpose.remove(app, path, |used| {
+        let used = used.iter().any(|used| removal.affects(path, used));
         ensure_removable(app, purpose, used)?;
         download.map_or(Ok(()), |download| library.files.delete(download))
     })?;

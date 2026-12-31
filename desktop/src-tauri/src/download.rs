@@ -11,7 +11,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Error, Result, anyhow, bail, ensure};
 use objc2_foundation::{
     NSNumber, NSURL, NSURLResourceKey, NSURLVolumeAvailableCapacityForImportantUsageKey,
     NSURLVolumeAvailableCapacityKey,
@@ -143,17 +143,24 @@ impl Download {
             received += chunk.len() as u64;
             ensure!(received <= self.remote.size, WRONG_FILE);
             digest.update(chunk);
-            file.write_all(chunk).map_err(|error| match error.kind() {
-                ErrorKind::StorageFull => anyhow!("the disk is full"),
-                _ => error.into(),
-            })?;
+            file.write_all(chunk).map_err(explain)?;
             progress(received);
         }
         self.curl.finished()?;
         ensure!(self.remote.matches(digest), WRONG_FILE);
-        // Without the mark, on a disk that has none, the file works, but counts as the user's.
-        let _ = set_mark(&file, self.remote.sha256);
-        Ok(file.sync_all()?)
+        match set_mark(&file, self.remote.sha256) {
+            // On such a disk, the file works, but counts as the user's.
+            Err(error) if error.raw_os_error() == Some(libc::ENOTSUP) => {}
+            marked => marked.map_err(explain)?,
+        }
+        file.sync_all().map_err(explain)
+    }
+}
+
+fn explain(error: io::Error) -> Error {
+    match error.kind() {
+        ErrorKind::StorageFull => anyhow!("the disk is full"),
+        _ => error.into(),
     }
 }
 
