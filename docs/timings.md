@@ -10,11 +10,11 @@ scripts/desktop-test.sh first-launch timings
 
 | | App | Tool | Runs each |
 | --- | --- | --- | --- |
-| Transcript ready, by RYM's own clock | 664 ms (657–715) | 685 ms (655–703) | 10 |
-| Clipboard read by the target app | 690 ms (662–725) | 690 ms (660–712) | 10 |
-| Text verified in the target field | 697 ms (662–726) | 691 ms (661–713) | 10 |
+| Transcript ready, by RYM's own clock | 700 ms (696–719) | 693 ms (687–706) | 10 |
+| Clipboard read by the target app | 709 ms (706–744) | 708 ms (698–724) | 10 |
+| Text verified in the target field | 710 ms (706–745) | 709 ms (699–725) | 10 |
 
-- There is no measurable difference between the two. An earlier set of 10 had 688 and 677 ms for the verified text, which is also within the spread of this one.
+- There is no measurable difference between the two. Two earlier sets of 10 had 688 and 677 ms, then 697 and 691 ms, for the verified text.
 - Transcription is nearly all of the time, and both run the same code for it.
 - The target is a text view of the test, which notes the time of each step. It polls every 2 ms.
 - The clipboard is read before the text is in the field, so a time from the clipboard does not prove that the text arrived.
@@ -24,10 +24,11 @@ scripts/desktop-test.sh first-launch timings
 
 | | App | Tool | Runs each |
 | --- | --- | --- | --- |
-| First launch | 8.1 s (8.1–8.2) | 7.9 s (7.9–8.0) | 3 |
-| Later launches | 1.08 s (1.03–1.16) | 0.89 s (0.85–0.92) | 5 |
+| First launch | 12.1 s (12.0–12.3) | 9.3 s (9.3–9.5) | 3 |
+| Later launches | 1.25 s (1.23–1.26) | 0.93 s (0.93–0.97) | 5 |
 
 - At the first launch, macOS compiles the GPU code of whisper.cpp. It keeps the result for that app, so later launches skip this. `first-launch` repeats it with a copy of RYM under a new bundle ID.
+- The first launch varies between runs of the test. An earlier one, before the app checked its permissions at launch, had 8.1 and 7.9 s. The cause of the difference was not measured.
 - A new build does not always need this again. One started in 1.1 s, while two others took 10.6 and 13.2 s next to other work on the Mac.
 - A hold during "Starting…" records nothing. The first hold after "Ready" always did, in each of these 6 first launches.
 - The model file was in the disk cache. The first launch after a restart of the Mac also has to read its 574 MB, which was not measured.
