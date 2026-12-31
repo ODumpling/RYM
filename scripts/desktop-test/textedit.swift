@@ -18,7 +18,7 @@ final class Document: Target {
         NSWorkspace.shared.open(
             [url], withApplicationAt: textEdit, configuration: .init()
         ) { app, _ in DispatchQueue.main.async { opened = app } }
-        try waitFor("TextEdit to launch") { opened != nil }
+        try waitFor("TextEdit to launch", timeout: 30) { opened != nil }
         app = opened!
         ours.insert(app.processIdentifier)
     }
@@ -207,7 +207,8 @@ func testTextEdit(_ host: RYM.Host, _ wav: URL, _ expected: String) throws {
         try checkKeyboard(secure)
         try paste.run()
         defer {
-            paste.terminate()
+            // It ignores SIGTERM until the paste ends.
+            if paste.isRunning { kill(paste.processIdentifier, SIGKILL) }
             paste.waitUntilExit()
         }
         try waitFor("rym paste to end") { !paste.isRunning }

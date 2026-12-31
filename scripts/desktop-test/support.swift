@@ -87,6 +87,15 @@ func children(_ element: AXUIElement) -> [AXUIElement] {
 /// The element and everything in it.
 func tree(_ element: AXUIElement) -> [AXUIElement] { [element] + children(element).flatMap(tree) }
 
+/// The first match in the element. Stops there, because each question to another app takes time.
+func find(_ element: AXUIElement, _ matches: (AXUIElement) -> Bool) -> AXUIElement? {
+    if matches(element) { return element }
+    for child in children(element) {
+        if let found = find(child, matches) { return found }
+    }
+    return nil
+}
+
 func texts(_ elements: [AXUIElement]) -> [String] {
     elements.filter { string($0, kAXRoleAttribute) == kAXStaticTextRole }
         .compactMap { string($0, kAXValueAttribute) }
@@ -213,7 +222,9 @@ var whoHasTheKeyboard: String {
 }
 
 func checkKeyboard(_ target: Target) throws {
-    try check("\(target.name) has the keyboard; \(whoHasTheKeyboard)", target.hasKeyboard)
+    try check(
+        "\(target.name) has the keyboard; \(whoHasTheKeyboard)",
+        target.hasKeyboard && ours.contains(keyboardOwner()))
 }
 
 /// Returns the time of the release.

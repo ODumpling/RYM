@@ -46,24 +46,26 @@ final class App {
     func openSettings() throws {
         try press("the menu bar item") { tray }
         try press("Settings… in the menu") {
-            tray.flatMap { tree($0).first { isNamed("Settings…", $0) } }
+            tray.flatMap { find($0) { isNamed("Settings…", $0) } }
         }
-        try waitFor("Settings") { isInFront && !row("Hands-free").isEmpty }
+        try waitFor("Settings") { isInFront && row("Hands-free") != nil }
     }
 
-    /// The elements of one shortcut.
-    func row(_ title: String) -> [AXUIElement] {
-        window.map(tree)?.first {
-            string($0, kAXRoleAttribute) == kAXGroupRole && isNamed(title, $0)
-        }.map(tree) ?? []
+    /// The part of Settings about one shortcut.
+    func row(_ title: String) -> AXUIElement? {
+        window.flatMap {
+            find($0) { string($0, kAXRoleAttribute) == kAXGroupRole && isNamed(title, $0) }
+        }
     }
 
-    func says(_ title: String) -> [String] { texts(row(title)) }
+    func says(_ title: String) -> [String] { row(title).map { texts(tree($0)) } ?? [] }
 
     func button(_ title: String, _ label: String) -> AXUIElement? {
-        row(title).first {
-            string($0, kAXRoleAttribute) == kAXButtonRole
-                && string($0, kAXTitleAttribute) == label
+        row(title).flatMap {
+            find($0) {
+                string($0, kAXRoleAttribute) == kAXButtonRole
+                    && string($0, kAXTitleAttribute) == label
+            }
         }
     }
 
@@ -261,6 +263,7 @@ func testShortcuts() throws {
     }
     try app.pick(free, leftOption)
     try app.click(talk, "Reset")
+    try app.expect(talk, "Right Option")
     try app.pick(talk, f13)
     try app.pick(free, rightOption)
     try app.click(free, "Change")
