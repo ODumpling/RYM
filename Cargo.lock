@@ -3115,6 +3115,7 @@ dependencies = [
  "block2",
  "core-foundation",
  "dispatch2",
+ "libc",
  "llama-cpp-2",
  "llama-cpp-sys-2",
  "minijinja",

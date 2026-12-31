@@ -1,19 +1,19 @@
 //! The model files on the disk: which ones RYM can download, and which ones it may delete.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 
 use super::Purpose;
-use crate::download::{self, Remote};
+use crate::download::{self, Identity, Remote};
 
 /// A model that RYM can download.
 pub struct Entry {
     pub purpose: Purpose,
     pub title: &'static str,
     /// Inside the folder for models. Everything but the default speech model, which the command-line
-    /// tool shares, goes to `downloads`, where only RYM puts files.
+    /// tool shares, goes to `downloads`, away from the files of the user.
     pub file: &'static str,
     /// What Settings shows as the source of the download.
     pub page: &'static str,
@@ -47,8 +47,11 @@ pub const CATALOG: &[Entry] = &[
     },
 ];
 
-/// A download that has the right content, so it can be downloaded again.
-pub struct Verified<'a>(&'a Entry);
+/// A file that RYM downloaded, with the right content, so it can be downloaded again.
+pub struct Verified<'a> {
+    entry: &'a Entry,
+    file: Identity,
+}
 
 /// The folder for models, and what RYM can download into it.
 #[derive(Clone)]
@@ -76,27 +79,34 @@ impl Files {
         self.catalog.iter().find(|entry| self.path(entry) == path)
     }
 
-    /// Whether the file looks like what RYM downloads. A link, or a file of another size, is the user's:
-    /// RYM puts a download there only once it is complete.
+    /// Whether RYM downloaded the file. Any other one is the user's, also a copy of the same model.
     pub fn is_download(&self, entry: &Entry) -> bool {
-        self.path(entry)
-            .symlink_metadata()
-            .is_ok_and(|file| file.is_file() && file.len() == entry.remote.size)
+        entry.remote.is_at(&self.path(entry))
     }
 
-    /// Reads the whole file to make sure that it is the download. The user can have put another model
-    /// there under the same name, and two models of one kind have the same size.
+    /// Reads the whole file to make sure that it is still the download, because another program can have
+    /// written to it.
     pub fn verify<'a>(&self, entry: &'a Entry) -> Result<Verified<'a>> {
+        let mut file = File::open(self.path(entry)).context("cannot read the file")?;
+        let identity = Identity::new(&file.metadata()?);
         ensure!(
-            self.is_download(entry) && entry.remote.is_at(&self.path(entry))?,
-            "The file is not the one that RYM downloads, so RYM does not delete it."
+            self.is_download(entry) && entry.remote.is_in(&mut file)?,
+            "The file is not the one that RYM downloaded, so RYM does not delete it."
         );
-        Ok(Verified(entry))
+        Ok(Verified {
+            entry,
+            file: identity,
+        })
     }
 
     /// Nothing else in RYM deletes a model.
-    pub fn delete(&self, Verified(entry): Verified) -> Result<()> {
-        fs::remove_file(self.path(entry)).context("cannot delete the file")
+    pub fn delete(&self, Verified { entry, file }: Verified) -> Result<()> {
+        let path = self.path(entry);
+        ensure!(
+            self.is_download(entry) && Identity::new(&path.symlink_metadata()?) == file,
+            "The file has just changed, so RYM does not delete it."
+        );
+        fs::remove_file(path).context("cannot delete the file")
     }
 
     /// Removes what downloads left behind if RYM ended during them. Not while one runs.
@@ -114,6 +124,7 @@ mod tests {
     use rym::transcribe;
 
     use super::*;
+    use crate::download::tests::pretend_download;
 
     const SPEECH: Entry = Entry {
         purpose: Purpose::Speech,
@@ -142,22 +153,51 @@ mod tests {
         let path = files.path(&SPEECH);
         let neighbour = own.join("models/mine.bin");
         fs::write(&neighbour, "mine").unwrap();
-        fs::write(&path, "full").unwrap();
+        let download = || {
+            fs::write(&path, "full").unwrap();
+            pretend_download(&path, SPEECH.remote);
+        };
+        download();
         files.delete(files.verify(&SPEECH).unwrap()).unwrap();
         assert!(!path.exists());
         assert!(files.verify(&SPEECH).is_err(), "it is gone");
 
-        // A file of the user under the same name, also with the same size.
-        for own in ["another model", "mine"] {
+        // A file of the user under the same name, also with the same size or the same content.
+        for own in ["another model", "mine", "full"] {
             fs::write(&path, own).unwrap();
+            assert!(!files.is_download(&SPEECH));
             assert!(files.verify(&SPEECH).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), own);
         }
+
+        // The user replaces the download, or writes to it, while RYM reads it or after that.
+        let mine = own.join("models/new.bin");
+        let replace: [&dyn Fn(); 3] = [
+            &|| fs::write(&path, "mine").unwrap(),
+            &|| {
+                fs::write(&mine, "mine").unwrap();
+                fs::rename(&mine, &path).unwrap();
+            },
+            &|| {
+                fs::write(&mine, "mine").unwrap();
+                pretend_download(&mine, SPEECH.remote);
+                fs::rename(&mine, &path).unwrap();
+            },
+        ];
+        for replace in replace {
+            download();
+            let verified = files.verify(&SPEECH).unwrap();
+            replace();
+            assert!(files.delete(verified).is_err());
+            assert!(files.verify(&SPEECH).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+        }
         fs::remove_file(&path).unwrap();
 
-        // A link to a file of the user, even one with the content of the download.
+        // A link to a file of the user, even to a download.
         let target = own.join("target.bin");
         fs::write(&target, "full").unwrap();
+        pretend_download(&target, SPEECH.remote);
         symlink(&target, &path).unwrap();
         assert!(files.verify(&SPEECH).is_err());
         assert!(path.is_symlink());

@@ -12,6 +12,7 @@ export type Model = {
   installed: boolean;
   usable: boolean;
   usage: "unused" | "chosen" | "loading" | "loaded";
+  cancellable: boolean;
   download: { page: string; size: number } | null;
   received: number | null;
   removal: "delete" | "forget" | null;

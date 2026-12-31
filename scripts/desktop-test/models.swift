@@ -66,6 +66,12 @@ private func memory(_ pid: pid_t) -> UInt64 {
     return usage.ri_phys_footprint
 }
 
+/// Marks a file as RYM does it with its downloads.
+private func pretendDownload(_ file: URL, _ sha256: String) throws {
+    let result = setxattr(file.path, "io.github.odumpling.rym.download", sha256, sha256.utf8.count, 0, 0)
+    try check("the file has the mark", result == 0)
+}
+
 /// Switches, unloads and removes models in Settings, also during a take, and downloads one from a server
 /// on this Mac that fails. All files are copies. Needs the default model.
 func testModels(_ wav: URL, _ expected: String) throws {
@@ -94,10 +100,11 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try files.copyItem(at: standard, to: inside)
     try files.copyItem(at: standard, to: target)
     try files.createSymbolicLink(at: link, withDestinationURL: target)
-    /// The name and the size of a download, but not its content. It takes no space.
+    /// A download that another program wrote to: only its content is wrong. It takes no space.
     let gemma = folder.appending(path: "downloads/gemma-4-E2B_q4_0-it.gguf")
     try Data("GGUF".utf8).write(to: gemma)
     try FileHandle(forWritingTo: gemma).truncate(atOffset: 3_349_516_256)
+    try pretendDownload(gemma, "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634")
     let letters = rym.folder.appending(path: "letters.gguf")
     try Data("not a model".utf8).write(to: letters)
 
@@ -152,6 +159,9 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try app.openSettings()
     try expect("mine.bin", "your own file · works with RYM")
     try expect("mine.bin", "In use. Loaded.")
+    // Also the real model, if RYM did not download it.
+    try expect(whisper, "your own file · works with RYM")
+    try check("RYM does not offer to delete it", button("Remove…", of: whisper) == nil)
     try expect("letters.gguf", "RYM cannot use letters.gguf: the file is not a GGUF model.")
     try expect("Gemma 4 E2B", "3.35 GB · downloaded by RYM · does not work with RYM")
     try shot("models", "Speech model")
@@ -237,7 +247,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try app.click("Remove")
     // It reads the whole file first.
     try waitFor("the refusal", timeout: 60) {
-        app.dialog.contains { $0.contains("not the one that RYM downloads") }
+        app.dialog.contains { $0.contains("not the one that RYM downloaded") }
     }
     try app.click("OK")
     try check("a file that is not the download stays", files.fileExists(atPath: gemma.path))
@@ -267,16 +277,13 @@ func testModels(_ wav: URL, _ expected: String) throws {
     let partial = URL(filePath: standard.path + ".part")
     let size = 574_041_195
     guard try files.attributesOfItem(atPath: standard.path)[.size] as? Int != size else {
-        // The copy is a real download, so delete it and get it again.
+        // The published model, so this can download it.
         try rym.quit()
         try JSONEncoder().encode(["path": target.path]).write(to: settings("model"))
+        try files.removeItem(at: standard)
         try rym.start()
         try app.openSettings()
         try expect("elsewhere.bin", "In use. Loaded.")
-        try click("Remove…", of: whisper)
-        try waitFor("the question") { app.dialog.contains { $0.contains("which frees 574 MB") } }
-        try app.click("Remove")
-        try waitFor("the download to go") { !files.fileExists(atPath: standard.path) }
         publisher.next(.sends(try Data(contentsOf: installed, options: .mappedIfSafe)))
         try click("Download", of: whisper)
         try expect(whisper, "574 MB · downloaded by RYM · works with RYM")
@@ -285,7 +292,14 @@ func testModels(_ wav: URL, _ expected: String) throws {
         try click("Use", of: whisper)
         try expect(whisper, "In use. Loaded.")
         try dictate()
-        return print("PASS a deleted download can be downloaded again, and only then used")
+        try click("Use", of: "elsewhere.bin")
+        try expect("elsewhere.bin", "In use. Loaded.")
+        try click("Remove…", of: whisper)
+        try waitFor("the question") { app.dialog.contains { $0.contains("which frees 574 MB") } }
+        try app.click("Remove")
+        try waitFor("the download to go") { !files.fileExists(atPath: standard.path) }
+        try check("the user's files stay", files.contentsEqual(atPath: inside.path, andPath: target.path))
+        return print("PASS a download is used only when the user says so, and Remove deletes it")
     }
     let old = try Data(contentsOf: standard, options: .mappedIfSafe)
     func unchanged(_ when: String) throws {

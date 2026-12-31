@@ -159,6 +159,7 @@ func testLanguageModel() throws {
     try dictate()
     try waitFor("the helper") { try !helpers().isEmpty }
     try check("the model still loads", app.window.map { texts(tree($0)).contains("Loading…") } ?? false)
+    try check("only Escape ends that", button("Cancel") == nil)
     let escaped = Date()
     try rym.logs("discarded") { tap(escape) }
     try waitFor("the offer") { overlay.text.hasPrefix("Formatting cancelled") }

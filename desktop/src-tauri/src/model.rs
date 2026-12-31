@@ -11,15 +11,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::dictation;
-use crate::library::{self, Failure, InUse, Memory, Purpose, name, publish};
+use crate::library::{self, Asker, Failure, InUse, Memory, Purpose, name, publish};
 use crate::store::Store;
 
 /// The name of the settings file.
 const SETTINGS: &str = "model";
-
-/// Why the model in use cannot be removed.
-pub const NEEDED: &str =
-    "Dictation needs this model. Use another speech model before you remove this one.";
 
 #[derive(Default)]
 pub struct Model {
@@ -159,13 +155,16 @@ pub fn load_now(app: &AppHandle) {
 }
 
 /// Changes to the model at `path`, in a worker.
-pub fn change(app: &AppHandle, path: PathBuf) {
+pub fn change(app: &AppHandle, path: PathBuf, asker: Asker) {
     let app = app.clone();
     thread::spawn(move || {
         {
             let model = app.state::<Model>();
             let mut current = model.settle();
             if let Activity::Quitting = current.activity {
+                return;
+            }
+            if !asker.may_replace(current.path.as_deref(), &path) {
                 return;
             }
             current.failure = None;
@@ -267,7 +266,10 @@ pub fn in_use(app: &AppHandle) -> InUse {
     InUse {
         model: current.path.clone(),
         memory: match &current.activity {
-            Activity::Loading(path) => Memory::Loading(path.clone()),
+            Activity::Loading(path) => Memory::Loading {
+                path: path.clone(),
+                cancellable: false,
+            },
             _ => loaded().map_or(Memory::Empty, Memory::Loaded),
         },
         failure: current.failure.clone(),
@@ -285,13 +287,12 @@ fn choose(app: &AppHandle, path: &Path) -> Result<()> {
     app.state::<Store>().save(SETTINGS, &Saved { path })
 }
 
-/// Has `delete` take the file away and forgets the model, unless dictation uses it.
-pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce() -> Result<()>) -> Result<()> {
+/// See [`Purpose::remove`].
+pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce(bool) -> Result<()>) -> Result<()> {
     let model = app.state::<Model>();
     // Nothing can start to load it while this has the lock.
     let mut current = model.settle();
-    ensure!(current.path.as_deref() != Some(path), NEEDED);
-    delete()?;
+    delete(current.path.as_deref() == Some(path))?;
     if saved(app).as_deref() == Some(path) {
         app.state::<Store>().save(SETTINGS, &Saved::default())?;
     }

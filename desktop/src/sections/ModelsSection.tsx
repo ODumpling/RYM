@@ -111,7 +111,7 @@ function ModelRow(props: { purpose: Purpose; model: Model; busy: boolean; remove
           </button>
         )}
         {usage === "loaded" && <button onClick={act("unload_model")}>Unload</button>}
-        {usage === "loading" && purpose === "formatting" && (
+        {model.cancellable && (
           <button onClick={() => invoke("unload_model", { purpose })}>Cancel</button>
         )}
         {removal && usage !== "loading" && (

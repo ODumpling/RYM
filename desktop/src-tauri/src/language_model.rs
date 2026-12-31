@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::formatting::Prompt;
-use crate::library::{self, InUse, Memory, Purpose, name, publish};
+use crate::library::{self, Asker, InUse, Memory, Purpose, name, publish};
 use crate::store::Store;
 use helper::{Failure, Helper};
 use protocol::Problem;
@@ -56,7 +56,9 @@ enum Activity {
     Busy {
         path: PathBuf,
         loading: bool,
-        /// Asks that thread to unload the model when it is done, or to give up loading it.
+        /// For a take, which goes on until it is done.
+        take: bool,
+        /// Asks that thread to unload the model when it is done. If no take needs it, ends the loading.
         unload: Arc<AtomicBool>,
     },
 }
@@ -80,7 +82,7 @@ impl LanguageModel {
             .unwrap()
     }
 
-    /// Frees the memory of the model, once a take that uses it is done. Ends the loading. Does not wait.
+    /// Frees the memory of the model, once a take that needs it is done. Does not wait.
     fn unload(&self) {
         let mut current = self.current();
         current.failure = None;
@@ -102,7 +104,7 @@ impl LanguageModel {
 /// Loads the chosen model, in a worker.
 pub fn load_now(app: &AppHandle) {
     let app = app.clone();
-    thread::spawn(move || with_helper(&app, None, &|| false, |_| Ok(())));
+    thread::spawn(move || with_helper(&app, Need::Chosen, |_| Ok(())));
 }
 
 pub fn unload(app: &AppHandle) {
@@ -123,7 +125,7 @@ fn format(app: &AppHandle, request: &Request) -> Result<String> {
     let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
     let texts = request.transcript.len() + request.context.quoted().len();
     let cancelled = || request.is_cancelled();
-    with_helper(app, None, &cancelled, |attempt| {
+    with_helper(app, Need::Take(&cancelled), |attempt| {
         let messages = helper::messages(prompt.task, prompt.examples, prompt.request);
         let Attempt { helper, give_up } = attempt;
         helper.generate(
@@ -138,11 +140,11 @@ fn format(app: &AppHandle, request: &Request) -> Result<String> {
 /// Loads the model at `path` and uses it from then on, in a worker. The previous model stays the choice
 /// until that has worked, but leaves the memory first, because two can be too much for this Mac. A take
 /// that uses the previous model finishes before that.
-pub fn change(app: &AppHandle, path: PathBuf) {
+pub fn change(app: &AppHandle, path: PathBuf, asker: Asker) {
     let app = app.clone();
     thread::spawn(move || {
         let model = app.state::<LanguageModel>();
-        let saved = with_helper(&app, Some(&path), &|| false, |_| {
+        let saved = with_helper(&app, Need::New(&path, asker), |_| {
             // Before anyone else has a turn, who would load the previous model again.
             let saved = choose(&app, &path);
             if saved.is_err() {
@@ -164,16 +166,18 @@ fn choose(app: &AppHandle, path: &Path) -> Result<()> {
     app.state::<Store>().save(SETTINGS, &Saved { path })
 }
 
-/// Has `delete` take the file away and forgets the model, once no take uses it.
-pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce() -> Result<()>) -> Result<()> {
+/// See [`Purpose::remove`].
+pub fn remove(app: &AppHandle, path: &Path, delete: impl FnOnce(bool) -> Result<()>) -> Result<()> {
     let model = app.state::<LanguageModel>();
     // Nothing can start to load it while this has the lock.
     let mut current = model.settle();
-    delete()?;
-    if matches!(&current.activity, Activity::Loaded(_, loaded) if loaded == path) {
+    let chosen = saved(app).as_deref() == Some(path);
+    let loaded = matches!(&current.activity, Activity::Loaded(_, loaded) if loaded == path);
+    delete(chosen || loaded)?;
+    if loaded {
         current.activity = Activity::Unloaded;
     }
-    if saved(app).as_deref() == Some(path) {
+    if chosen {
         app.state::<Store>().save(SETTINGS, &Saved::default())?;
     }
     current.failure.take_if(|failure| failure.path == path);
@@ -186,26 +190,42 @@ struct Attempt<'a> {
     give_up: &'a dyn Fn() -> bool,
 }
 
-/// Gives `work` the model at `path`, which it loads anew, or else the chosen one, which it loads if
-/// necessary. It waits for whoever has the model now, so do not call it on the main thread. `cancelled`
-/// tells that nobody waits for the result any more, which also ends the loading. The error is fit for
-/// the user.
+/// Who needs a model, and which one.
+#[derive(Clone, Copy)]
+enum Need<'a> {
+    /// A take, until this says that nobody waits for it any more.
+    Take(&'a dyn Fn() -> bool),
+    /// Settings, the chosen model.
+    Chosen,
+    /// Settings, this model, which is loaded anew.
+    New(&'a Path, Asker),
+}
+
+/// Gives `work` the model, which it loads if necessary. It waits for whoever has the model now, so do
+/// not call it on the main thread. The error is fit for the user.
 fn with_helper<T>(
     app: &AppHandle,
-    path: Option<&Path>,
-    cancelled: &dyn Fn() -> bool,
+    need: Need,
     work: impl FnOnce(Attempt) -> Result<T, Failure>,
 ) -> Result<T> {
     let model = app.state::<LanguageModel>();
     let unload = Arc::new(AtomicBool::new(false));
     let unloading = || unload.load(Ordering::Relaxed);
+    let take = matches!(need, Need::Take(_));
+    let cancelled = || matches!(need, Need::Take(cancelled) if cancelled());
     let give_up = || cancelled() || model.current().quitting;
     let (path, loaded) = {
         let mut current = model.settle();
         ensure!(!cancelled() && !current.quitting, STOPPED);
-        let anew = path.is_some();
         // The choice can have changed during the wait.
-        let path = path.map(Path::to_owned).or_else(|| saved(app));
+        let chosen = saved(app);
+        let (path, anew) = match need {
+            Need::New(path, asker) => {
+                ensure!(asker.may_replace(chosen.as_deref(), path), STOPPED);
+                (Some(path.to_owned()), true)
+            }
+            Need::Take(_) | Need::Chosen => (chosen, false),
+        };
         let path = path.context("Choose a language model in Settings.")?;
         let loaded = match std::mem::take(&mut current.activity) {
             // macOS can end the helper to get its memory back.
@@ -216,12 +236,13 @@ fn with_helper<T>(
         current.activity = Activity::Busy {
             path: path.clone(),
             loading: loaded.is_none(),
+            take,
             unload: unload.clone(),
         };
         (path, loaded)
     };
     publish(app);
-    let stop_loading = || unloading() || give_up();
+    let stop_loading = || (!take && unloading()) || give_up();
     let (helper, result) = match loaded.map_or_else(|| load(&path, stop_loading), Ok) {
         Ok(mut helper) => {
             if let Activity::Busy { loading, .. } = &mut model.current().activity {
@@ -320,7 +341,15 @@ pub fn in_use(app: &AppHandle) -> InUse {
         model: saved(app),
         memory: match &current.activity {
             Activity::Unloaded => Memory::Empty,
-            Activity::Busy { path, loading, .. } if *loading => Memory::Loading(path.clone()),
+            Activity::Busy {
+                path,
+                loading: true,
+                take,
+                ..
+            } => Memory::Loading {
+                path: path.clone(),
+                cancellable: !take,
+            },
             Activity::Busy { path, .. } | Activity::Loaded(_, path) => Memory::Loaded(path.clone()),
         },
         failure: current.failure.clone(),

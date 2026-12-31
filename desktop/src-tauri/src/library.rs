@@ -16,7 +16,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use rym::mode::ModelChoice;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -53,7 +53,11 @@ pub struct InUse {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Memory {
     Empty,
-    Loading(PathBuf),
+    Loading {
+        path: PathBuf,
+        /// Unloading ends it. Otherwise something waits for the model.
+        cancellable: bool,
+    },
     Loaded(PathBuf),
 }
 
@@ -62,6 +66,24 @@ pub enum Memory {
 pub struct Failure {
     pub path: PathBuf,
     pub message: String,
+}
+
+/// Who asks for another model.
+#[derive(Clone, Copy)]
+pub enum Asker {
+    User,
+    /// A download that is complete.
+    Download,
+}
+
+impl Asker {
+    /// A download is used only if there is no model in use, or if it replaces its file.
+    pub fn may_replace(self, used: Option<&Path>, new: &Path) -> bool {
+        match self {
+            Self::User => true,
+            Self::Download => used.is_none_or(|used| used == new || !used.exists()),
+        }
+    }
 }
 
 impl Purpose {
@@ -84,10 +106,10 @@ impl Purpose {
 
     /// Loads the model and uses it from then on. Until that has worked, the previous one stays the
     /// choice. A dictation that already needs the previous one gets it. Does not wait.
-    fn switch(self, app: &AppHandle, path: PathBuf) {
+    fn switch(self, app: &AppHandle, path: PathBuf, asker: Asker) {
         match self {
-            Self::Speech => model::change(app, path),
-            Self::Formatting => language_model::change(app, path),
+            Self::Speech => model::change(app, path, asker),
+            Self::Formatting => language_model::change(app, path, asker),
         }
     }
 
@@ -107,12 +129,12 @@ impl Purpose {
     }
 
     /// Has `delete` take the file away and forgets the model, while nothing can start to use it. If
-    /// `delete` fails, nothing changes. Waits.
+    /// `delete` fails, nothing changes. It gets whether the model is in use. Waits.
     fn remove(
         self,
         app: &AppHandle,
         path: &Path,
-        delete: impl FnOnce() -> Result<()>,
+        delete: impl FnOnce(bool) -> Result<()>,
     ) -> Result<()> {
         match self {
             Self::Speech => model::remove(app, path, delete),
@@ -125,6 +147,14 @@ impl Purpose {
         match self {
             Self::Speech => model::check(path),
             Self::Formatting => language_model::check(path),
+        }
+    }
+
+    /// Whether RYM always needs a model for this, so that the one in use cannot be removed.
+    fn is_vital(self) -> bool {
+        match self {
+            Self::Speech => true,
+            Self::Formatting => false,
         }
     }
 
@@ -221,6 +251,8 @@ struct ModelView {
     /// It is there, and nothing in it says that it cannot work.
     usable: bool,
     usage: Usage,
+    /// It loads, and Unload ends that.
+    cancellable: bool,
     download: Option<Offer>,
     /// The bytes so far of a download that runs.
     received: Option<u64>,
@@ -233,7 +265,7 @@ struct ModelView {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Source {
-    /// RYM downloads it.
+    /// RYM downloaded it, or offers to.
     Download,
     /// The user's own file.
     File,
@@ -257,7 +289,7 @@ enum Usage {
 }
 
 /// What Remove does.
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Removal {
     Delete,
@@ -368,7 +400,7 @@ pub fn choose_model(window: WebviewWindow, purpose: Purpose) {
         .add_filter(name, &[extension])
         .pick_file(move |file| {
             if let Some(path) = file.and_then(|file| file.into_path().ok()) {
-                purpose.switch(&app, path);
+                purpose.switch(&app, path, Asker::User);
             }
         });
 }
@@ -376,7 +408,7 @@ pub fn choose_model(window: WebviewWindow, purpose: Purpose) {
 #[tauri::command]
 pub fn use_model(app: AppHandle, purpose: Purpose, path: PathBuf) {
     if find(&app, purpose, &path).is_some() {
-        purpose.switch(&app, path);
+        purpose.switch(&app, path, Asker::User);
     }
 }
 
@@ -390,8 +422,7 @@ pub fn unload_model(app: AppHandle, purpose: Purpose) {
     purpose.unload(&app);
 }
 
-/// Downloads a model of the catalog. Uses it only if its purpose has no other, or if it replaces the
-/// file of the one in use.
+/// Downloads a model of the catalog. See [`Asker::may_replace`] for whether RYM then uses it.
 #[tauri::command]
 pub fn download_model(app: AppHandle, path: PathBuf) {
     thread::spawn(move || {
@@ -437,13 +468,7 @@ pub fn download_model(app: AppHandle, path: PathBuf) {
         if quitting || !matches!(saved, Ok(true)) {
             return;
         }
-        let InUse { model, memory, .. } = entry.purpose.in_use(&app);
-        // A model that loads now is the choice of the user.
-        if !matches!(memory, Memory::Loading(_))
-            && model.is_none_or(|used| used == path || !used.exists())
-        {
-            entry.purpose.switch(&app, path);
-        }
+        entry.purpose.switch(&app, path, Asker::Download);
         check_files(&app);
     });
 }
@@ -473,7 +498,10 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
             model.place,
             download::size(model.size.unwrap_or_default())
         ),
-        Removal::Forget => format!("RYM only forgets it. The file stays at {}.", model.place),
+        Removal::Forget if model.installed => {
+            format!("RYM only forgets it. The file stays at {}.", model.place)
+        }
+        Removal::Forget => "RYM forgets it. The file is already gone.".into(),
     };
     let modes = purpose.modes(&app);
     if used && !modes.is_empty() {
@@ -498,7 +526,7 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
         .show(move |confirmed| {
             if confirmed {
                 thread::spawn(move || {
-                    if let Err(error) = remove(&app, purpose, &path) {
+                    if let Err(error) = remove(&app, purpose, &path, removal) {
                         let mut dialog = app
                             .dialog()
                             .message(format!("{error:#}"))
@@ -516,14 +544,15 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
     Ok(())
 }
 
-fn remove(app: &AppHandle, purpose: Purpose, path: &Path) -> Result<()> {
-    // Things can have changed while the question was open.
-    let model = find(app, purpose, path).context("It is already gone.")?;
+/// Does what the user confirmed, and no more.
+fn remove(app: &AppHandle, purpose: Purpose, path: &Path, removal: Removal) -> Result<()> {
     let library = app.state::<Library>();
     let entry = library.files.entry(path);
-    let download = entry.map(|entry| library.files.verify(entry)).transpose()?;
-    purpose.remove(app, path, || {
-        ensure_removable(app, purpose, model.usage != Usage::Unused)?;
+    let download = entry.filter(|_| removal == Removal::Delete);
+    let download = download.map(|entry| library.files.verify(entry));
+    let download = download.transpose()?;
+    purpose.remove(app, path, |used| {
+        ensure_removable(app, purpose, used)?;
         download.map_or(Ok(()), |download| library.files.delete(download))
     })?;
     if entry.is_none() {
@@ -538,7 +567,10 @@ fn ensure_removable(app: &AppHandle, purpose: Purpose, used: bool) -> Result<()>
     if !used {
         return Ok(());
     }
-    ensure!(purpose != Purpose::Speech, model::NEEDED);
+    ensure!(
+        !purpose.is_vital(),
+        "Dictation needs this model. Use another speech model before you remove this one."
+    );
     ensure!(
         !app.state::<Dictation>().has_takes(),
         "A dictation can need this model. Remove it when the dictation has ended."
@@ -563,30 +595,33 @@ fn group(app: &AppHandle, purpose: Purpose) -> Group {
     let own = own_files(app, purpose).into_iter().map(|path| (path, None));
     let models: Vec<_> = downloads
         .chain(own)
-        .map(|(path, entry)| describe(&library, &in_use, path, entry))
+        .map(|(path, entry)| describe(&library, purpose, &in_use, path, entry))
         .collect();
     let failure = in_use.failure;
     let failure = failure.filter(|failure| models.iter().all(|model| model.path != failure.path));
     Group {
         purpose,
         models,
-        busy: matches!(in_use.memory, Memory::Loading(_)),
+        busy: matches!(in_use.memory, Memory::Loading { .. }),
         failure: failure.map(|failure| failure.message),
     }
 }
 
 fn describe(
     library: &Library,
+    purpose: Purpose,
     in_use: &InUse,
     path: PathBuf,
     entry: Option<&'static Entry>,
 ) -> ModelView {
     let usage = match &in_use.memory {
-        Memory::Loading(loading) if *loading == path => Usage::Loading,
+        Memory::Loading { path: loading, .. } if *loading == path => Usage::Loading,
         Memory::Loaded(loaded) if *loaded == path => Usage::Loaded,
         _ if in_use.model.as_ref() == Some(&path) => Usage::Chosen,
         _ => Usage::Unused,
     };
+    let cancellable = usage == Usage::Loading
+        && matches!(in_use.memory, Memory::Loading { cancellable, .. } if cancellable);
     let file = stamp(&path);
     let installed = file.is_some();
     let checked = library.problem(&path);
@@ -618,14 +653,17 @@ fn describe(
         installed,
         usable,
         usage,
+        cancellable,
         download: wanted.map(|entry| Offer {
             page: entry.page,
             size: entry.remote.size,
         }),
         received,
         removal: match entry {
-            Some(_) => ours.then_some(Removal::Delete),
-            None => Some(Removal::Forget),
+            Some(_) if ours => Some(Removal::Delete),
+            // It stays in the list, so there is something to forget only while it is in use.
+            Some(_) if purpose.is_vital() || usage == Usage::Unused => None,
+            _ => Some(Removal::Forget),
         },
         checked: checked.is_some(),
         problem,

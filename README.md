@@ -66,7 +66,7 @@ Models in Settings lists the speech and the language models with their size, whe
 - **Download** shows the size and the source first. RYM installs a file only if its size and SHA-256 match the ones Hugging Face publishes. Until then, or if the download fails, a file that is already there stays. An interrupted download starts from the beginning. RYM needs enough free disk space before it starts.
 - **Use** switches to another model. A dictation that you already began still arrives.
 - **Unload** frees the memory, after the dictation that uses the model. RYM loads it again for the next one, which takes longer then.
-- **Remove…** deletes a model that RYM downloaded, after a look at its SHA-256. It only forgets a file of your own, wherever it is, and never deletes it. RYM names the modes that need the model. The speech model in use can only be removed once you use another one.
+- **Remove…** deletes a model that RYM downloaded, if its SHA-256 is still right. It only forgets a file of your own, wherever it is, and never deletes it. That includes a model that you put in the place of a download yourself, for example with `curl`. RYM names the modes that need the model. The speech model in use can only be removed once you use another one.
 
 RYM uses the network only for these downloads and for [Anthropic](#anthropic).
 

@@ -1,7 +1,11 @@
 //! Downloads a file and keeps it only if its digest is right.
 
-use std::fs::{self, File};
-use std::io::{ErrorKind, Read, Write};
+use std::ffi::{CStr, CString};
+use std::fs::{self, File, Metadata};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +18,10 @@ use objc2_foundation::{
 };
 use sha2::{Digest, Sha256};
 
+/// The attribute of a file that RYM downloaded, with the SHA-256 of the download. It stays with the file in
+/// a backup or a move. A file that takes its place does not have it.
+const MARK: &CStr = c"io.github.odumpling.rym.download";
+
 #[derive(Clone, Copy)]
 pub struct Remote {
     pub url: &'static str,
@@ -22,10 +30,15 @@ pub struct Remote {
 }
 
 impl Remote {
-    /// Whether the file at `path` has the content of the download. Reads all of it, which can take
-    /// seconds.
-    pub fn is_at(&self, path: &Path) -> Result<bool> {
-        let mut file = File::open(path)?;
+    /// Whether RYM downloaded the file at `path`. Someone else can have written to it since then.
+    pub fn is_at(&self, path: &Path) -> bool {
+        let file = path.symlink_metadata();
+        file.is_ok_and(|file| file.is_file() && file.len() == self.size)
+            && mark(path).is_some_and(|mark| mark == self.sha256.as_bytes())
+    }
+
+    /// Whether the file has the content of the download. Reads all of it, which can take seconds.
+    pub fn is_in(&self, file: &mut File) -> Result<bool> {
         let mut digest = Sha256::new();
         let mut buffer = vec![0; 1 << 20];
         loop {
@@ -138,7 +151,41 @@ impl Download {
         }
         self.curl.finished()?;
         ensure!(self.remote.matches(digest), WRONG_FILE);
+        // Without the mark, on a disk that has none, the file works, but counts as the user's.
+        let _ = set_mark(&file, self.remote.sha256);
         Ok(file.sync_all()?)
+    }
+}
+
+fn set_mark(file: &File, sha256: &str) -> io::Result<()> {
+    let (value, size) = (sha256.as_ptr().cast(), sha256.len());
+    // SAFETY: the name ends with a zero, and `value` has `size` bytes.
+    match unsafe { libc::fsetxattr(file.as_raw_fd(), MARK.as_ptr(), value, size, 0, 0) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Does not follow a link.
+fn mark(path: &Path) -> Option<Vec<u8>> {
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut value = vec![0; 64];
+    let (buffer, size) = (value.as_mut_ptr().cast(), value.len());
+    let options = libc::XATTR_NOFOLLOW;
+    // SAFETY: both strings end with a zero, and `buffer` has `size` bytes.
+    let size = unsafe { libc::getxattr(path.as_ptr(), MARK.as_ptr(), buffer, size, 0, options) };
+    value.truncate(usize::try_from(size).ok()?);
+    Some(value)
+}
+
+/// Tells whether a path still has the same file, and whether someone wrote to it.
+#[derive(PartialEq, Eq)]
+pub struct Identity([i64; 5]);
+
+impl Identity {
+    pub fn new(file: &Metadata) -> Self {
+        let (device, inode, size) = (file.dev() as i64, file.ino() as i64, file.size() as i64);
+        Self([device, inode, size, file.mtime(), file.mtime_nsec()])
     }
 }
 
@@ -214,13 +261,18 @@ fn partial(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
     use std::sync::mpsc::channel;
     use std::thread;
 
     use super::*;
+
+    /// As if RYM had downloaded the file.
+    pub fn pretend_download(path: &Path, remote: Remote) {
+        set_mark(&File::open(path).unwrap(), remote.sha256).unwrap();
+    }
 
     const BODY: &[u8] = b"a very small speech model";
     const SHA256: &str = "86a2b6962d7b1fa94d6bd30e8cac2e9180e7be344e3d793c9d85b97c96c70240";
@@ -302,6 +354,7 @@ mod tests {
         }
         assert_eq!(download(serve("200 OK", 25, BODY, false)), Ok(true));
         assert_eq!(only_file(&path), BODY);
+        assert!(mark(&path).is_some_and(|mark| mark == SHA256.as_bytes()));
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
