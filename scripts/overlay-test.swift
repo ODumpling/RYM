@@ -149,7 +149,7 @@ final class Page {
     }
 }
 
-let rightOption: CGKeyCode = 61
+let (rightOption, f13, escape): (CGKeyCode, CGKeyCode, CGKeyCode) = (61, 105, 53)
 let rightOptionFlags = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x40)
 
 func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
@@ -157,6 +157,12 @@ func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
     let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)!
     event.flags = flags
     event.post(tap: .cghidEventTap)
+}
+
+func press(_ key: CGKeyCode, in page: Page) throws {
+    try check("\(page.window.title) has the keyboard", page.hasKeyboard)
+    post(key, down: true, flags: [])
+    post(key, down: false, flags: [])
 }
 
 func hold<T>(in page: Page, while body: () throws -> T) throws -> T {
@@ -187,6 +193,10 @@ func test(_ rym: URL, _ wav: String, _ expected: String, _ shots: String?) throw
     try FileManager.default.createSymbolicLink(
         at: models,
         withDestinationURL: URL.applicationSupportDirectory.appending(path: "rym/models"))
+    let settings = folder.appending(path: "settings")
+    try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+    try Data(#"{"hold": "Right Option", "toggle": "F13"}"#.utf8)
+        .write(to: settings.appending(path: "shortcuts.json"))
 
     let process = Process()
     process.executableURL = rym
@@ -260,6 +270,18 @@ func test(_ rym: URL, _ wav: String, _ expected: String, _ shots: String?) throw
     try page.checkFocus("after a cancelled take")
     print("PASS a cancelled take leaves nothing on the screen")
 
+    try press(f13, in: page)
+    try waitFor("a hands-free take") { overlay.text == "Recording 0:01" }
+    try press(escape, in: page)
+    try waitFor("the overlay to go after Escape", timeout: 3) { overlay.frame == nil }
+    try press(f13, in: page)
+    try waitFor("another hands-free take") { overlay.text == "Recording 0:01" }
+    try press(f13, in: page)
+    try waitFor("the text of a hands-free take") { page.view.string == expected }
+    try waitFor("the overlay to go after it", timeout: 3) { overlay.frame == nil }
+    try page.checkFocus("during hands-free takes")
+    print("PASS a hands-free take shows until it ends or Escape cancels it")
+
     let normal = try dictate("window", in: page)
     page.window.toggleFullScreen(nil)
     try waitFor("full screen") { page.window.styleMask.contains(.fullScreen) }
@@ -283,9 +305,9 @@ func test(_ rym: URL, _ wav: String, _ expected: String, _ shots: String?) throw
         try other.focus()
     }
     try hold(in: other) {
-        try waitFor("the second take on the display in use", timeout: 3) {
-            overlay.text == "Recording 0:00" && overlay.frame.map(other.shares) == true
-        }
+        try waitFor("the second take", timeout: 3) { overlay.text == "Recording 0:00" }
+        try check(
+            "the overlay is on the second display: \(overlay.frame!)", other.shares(overlay.frame!))
         // Longer than the first take needs to fail.
         try pump(3.5) {
             try check("the newer recording stays: \(overlay.text)", overlay.text.hasPrefix("Recording"))
