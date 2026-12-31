@@ -59,11 +59,26 @@ impl Gguf {
         Ok(Self { bytes, tensors })
     }
 
-    /// Fails unless there is such a tensor with this shape, where the length of a row comes first.
+    /// Fails unless there is such a tensor with this shape, where the length of a row comes first, and
+    /// all its values are numbers. The network would turn some others into silence.
     pub fn check(&self, name: &str, shape: &[usize]) -> Result<()> {
         let tensor = self.tensors.get(name);
         let tensor = tensor.with_context(|| format!("the model has no {name}"))?;
         ensure!(tensor.shape == shape, "{name} has the wrong size");
+        let bytes = &self.bytes[tensor.start..tensor.end];
+        let halves = |bytes: &[[u8; 2]]| bytes.iter().all(|bytes| half(*bytes).is_finite());
+        let is_good = match tensor.encoding {
+            Encoding::F32 => {
+                let mut values = bytes.as_chunks().0.iter();
+                values.all(|bytes| f32::from_le_bytes(*bytes).is_finite())
+            }
+            Encoding::F16 => halves(bytes.as_chunks().0),
+            Encoding::Q8 => {
+                let mut blocks = bytes.as_chunks::<{ BLOCK + 2 }>().0.iter();
+                blocks.all(|block| half([block[0], block[1]]).is_finite())
+            }
+        };
+        ensure!(is_good, "{name} is damaged");
         Ok(())
     }
 
@@ -263,6 +278,20 @@ mod tests {
         assert_eq!(file.read("b"), expected);
         assert!(file.check("a", &[3]).is_err());
         assert!(file.check("c", &[2]).is_err());
+    }
+
+    #[test]
+    fn a_weight_that_is_no_number_is_an_error() {
+        let good = file();
+        // `a` begins 32 bytes before `b`, which has 34.
+        let (a, b) = (good.len() - 66, good.len() - 34);
+        for (at, bytes, bad) in [(a, &f32::NAN.to_le_bytes()[..], "a"), (b, &[0, 0x7c], "b")] {
+            let mut file = good.clone();
+            file[at..at + bytes.len()].copy_from_slice(bytes);
+            let file = open("weight", &file).unwrap();
+            assert_eq!(file.check("a", &[2]).is_err(), bad == "a");
+            assert_eq!(file.check("b", &[32]).is_err(), bad == "b");
+        }
     }
 
     #[test]

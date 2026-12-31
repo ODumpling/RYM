@@ -169,10 +169,15 @@ impl<'a> Analyzer<'a> {
     }
 
     /// The speakers get the numbers from 1.
-    pub fn finish(mut self) -> Analysis {
-        let heard = self.listener.finish();
+    pub fn finish(self) -> Analysis {
+        self.finish_while(&mut || true).unwrap_or_default()
+    }
+
+    /// The same, but asks `go_on` before each part of the rest, and stops with `None` if it says no.
+    pub fn finish_while(mut self, go_on: &mut dyn FnMut() -> bool) -> Option<Analysis> {
+        let heard = self.listener.finish(go_on)?;
         self.add(&heard);
-        self.turns.finish()
+        Some(self.turns.finish())
     }
 }
 

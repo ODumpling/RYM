@@ -83,8 +83,10 @@ impl Edits {
     /// Everybody in the meeting, in the order of their numbers.
     pub fn people(&self, analysis: &Analysis) -> Vec<Person> {
         let mut places = BTreeMap::new();
-        // Also those of segments, who may be gone from the analysis.
-        for id in self.added.iter().chain(self.assigned.values()) {
+        // Also those who are gone from the analysis, so that the user can say who they are now.
+        let named = self.names.iter().filter(|(_, name)| !name.is_empty());
+        let named = named.map(|(id, _)| id);
+        for id in named.chain(&self.added).chain(self.assigned.values()) {
             places.entry(self.resolve(*id)).or_insert(None);
         }
         for speaker in &analysis.speakers {
@@ -101,17 +103,18 @@ impl Edits {
     }
 
     pub fn name(&self, speaker: SpeakerId) -> Option<&str> {
-        let speaker = self.resolve(speaker);
-        let names = self.names.iter();
-        let mut merged = names.filter(|(id, _)| self.resolve(**id) == speaker);
-        let own = self.names.get(&speaker);
-        own.or_else(|| {
-            merged
-                .find(|(_, name)| !name.is_empty())
-                .map(|(_, name)| name)
-        })
-        .map(String::as_str)
-        .filter(|name| !name.is_empty())
+        self.name_from(self.resolve(speaker), self.merged.len())
+    }
+
+    /// The name of the speaker, or else of one who was merged into them. An empty one also hides those
+    /// behind it. The circle of a damaged file is at most `depth` long.
+    fn name_from(&self, speaker: SpeakerId, depth: usize) -> Option<&str> {
+        if let Some(name) = self.names.get(&speaker) {
+            return Some(name.as_str()).filter(|name| !name.is_empty());
+        }
+        let depth = depth.checked_sub(1)?;
+        let mut merged = self.merged.iter().filter(|(_, into)| **into == speaker);
+        merged.find_map(|(from, _)| self.name_from(*from, depth))
     }
 
     /// The person that this speaker was merged into, or the speaker.
@@ -210,9 +213,27 @@ mod tests {
         edits.merge(TWO, THREE);
         edits.rename(THREE, "");
         assert_eq!(people(&edits, &analysis), [(3, None)]);
+        // Also behind one more person.
+        let four = SpeakerId(4);
+        edits.merge(THREE, four);
+        assert_eq!(edits.name(four), None);
+        edits.separate(THREE);
         edits.separate(TWO);
         let expected = [(2, Some("Anna".into())), (3, None)];
         assert_eq!(people(&edits, &analysis), expected);
+    }
+
+    #[test]
+    fn who_has_a_name_stays_when_an_analysis_misses_them() {
+        let mut edits = Edits::default();
+        edits.rename(ONE, "Anna");
+        let missed = found(&[TWO]);
+        assert_eq!(
+            people(&edits, &missed),
+            [(1, Some("Anna".into())), (2, None)]
+        );
+        edits.merge(TWO, ONE);
+        assert_eq!(people(&edits, &missed), [(1, Some("Anna".into()))]);
     }
 
     #[test]
@@ -236,6 +257,6 @@ mod tests {
         let json = serde_json::to_string(&edits).unwrap();
         assert_eq!(serde_json::from_str::<Edits>(&json).unwrap(), edits);
         let circle: Edits = serde_json::from_str(r#"{"merged":{"1":2,"2":1}}"#).unwrap();
-        circle.resolve(ONE);
+        assert_eq!(circle.name(ONE), None);
     }
 }

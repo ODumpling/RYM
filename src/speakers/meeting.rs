@@ -63,7 +63,8 @@ impl Found {
 }
 
 /// Finds the speakers in the audio of a meeting that does not record any more. `go_on` is asked for
-/// each second of sound, with how much was heard. If it says no, there is no result.
+/// each second of sound and before the network hears the rest, with how much was heard. If it says
+/// no, there is no result.
 pub fn find(
     record: &Record,
     network: &Network,
@@ -80,8 +81,11 @@ pub fn find(
     if !all {
         return Ok(None);
     }
-    let analysis = analyzer.finish();
-    // The weights of a model file can be damaged. JSON has no such numbers, so nobody could read it.
+    let length = record.meeting()?.length;
+    let Some(analysis) = analyzer.finish_while(&mut || go_on(length)) else {
+        return Ok(None);
+    };
+    // With a damaged model. JSON has no such numbers, so nobody could read the result.
     let mut turns = analysis.turns.iter();
     ensure!(
         turns.all(|turn| turn.certainty.is_finite()),

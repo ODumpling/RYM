@@ -67,14 +67,18 @@ impl<'a> Listener<'a> {
         heard
     }
 
-    /// The rest of the frames. No sound can come after this.
-    pub fn finish(&mut self) -> Vec<Activity> {
+    /// The rest of the frames. No sound can come after this. `None` if `go_on` says no, which is asked
+    /// each time that the network hears something.
+    pub fn finish(&mut self, go_on: &mut dyn FnMut() -> bool) -> Option<Vec<Activity>> {
         self.mel.finish(&mut self.frames);
         let mut heard = Vec::new();
         while !self.frames.is_empty() {
+            if !go_on() {
+                return None;
+            }
             heard.extend(self.hear(CHUNK * STACK));
         }
-        heard
+        Some(heard)
     }
 
     /// Hears the next frames, up to so many.
