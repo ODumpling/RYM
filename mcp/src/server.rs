@@ -7,7 +7,7 @@ use std::env;
 use std::io::{self, BufRead, ErrorKind, Read, stdin};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -19,6 +19,8 @@ use crate::socket;
 const VERSION: &str = "2026-07-28";
 const HANDSHAKE_VERSION: &str = "2025-11-25";
 const MAX_MESSAGE: usize = 64 * 1024;
+/// For the client to take a message that has started.
+const OUTPUT_LIMIT: Duration = Duration::from_secs(30);
 
 const PARSE_ERROR: i32 = -32700;
 const INVALID_REQUEST: i32 = -32600;
@@ -40,9 +42,9 @@ const NOTHING_SHARED: &str = "Nothing is shared now. Only the user can share som
 const ARGUMENTS: &str = "Wrong arguments. list_shares takes none. read_share takes only share_id, \
     a string from list_shares.";
 
-/// Ends when the client closes stdin, no longer takes answers, or sends a message without an end.
+/// Ends when the client closes stdin, stops in the middle of an answer, or sends a message without an end.
 pub fn run() {
-    let Ok(out) = Output::stdout() else {
+    let Ok(out) = Output::stdout(OUTPUT_LIMIT) else {
         return;
     };
     let mut server = Server {
@@ -363,8 +365,6 @@ fn data_dir() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]
