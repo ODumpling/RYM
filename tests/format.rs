@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::bail;
+use anyhow::{Context, anyhow};
 use rym::audio::Clip;
 use rym::engine::{Engine, Event};
 use rym::format::{Formatter, Provider, Request, TIMEOUT};
@@ -220,7 +220,9 @@ fn a_failed_provider_pastes_nothing_and_the_next_take_works() {
         let name = mode.name.clone();
         assert_ne!(name, "no choice");
         Some(Provider::new(move |request| match name.as_str() {
-            "unavailable" => bail!("The model is missing."),
+            "unavailable" => {
+                Err(anyhow!("cannot send {}", request.transcript)).context("The model is missing.")
+            }
             "blank" => Ok(" \n".into()),
             "panics" => panic!("cannot format {}", request.transcript),
             name => Ok(name.into()),
@@ -229,7 +231,7 @@ fn a_failed_provider_pastes_nothing_and_the_next_take_works() {
     for (take, (mode, outcome)) in [
         ("unavailable", "Formatting: The model is missing."),
         ("blank", "Formatting: The language model returned no text."),
-        // The message of a panic can quote the text.
+        // A cause and the message of a panic can quote the text.
         ("panics", "Formatting: The language model failed."),
         ("no choice", "Formatting: The language model failed."),
         ("works", "formatted works"),

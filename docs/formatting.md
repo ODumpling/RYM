@@ -28,7 +28,7 @@ The engine (`src/format.rs`) asks for a `Provider` with the mode that was active
 - gets a `Request` with the transcript, the mode, `time_left()` and `is_cancelled()`,
 - runs on a thread of its own and may block. The engine does not wait for one that hangs, and drops a late answer,
 - returns the whole text. The engine trims it, and takes an empty one as a failure,
-- returns an error that is a sentence for the user. RYM also logs it, so it must not quote the text, the prompt or a key. The engine leaves out the message of a panic for the same reason.
+- returns an error that is a sentence for the user. RYM also logs it, so it must not quote the text, the prompt or a key. The engine leaves out the causes of an error and the message of a panic for the same reason.
 
 Each take has one paste function, which is used up by its call. So no order of events can paste a take twice.
 

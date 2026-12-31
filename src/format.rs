@@ -44,7 +44,8 @@ pub struct Provider {
     /// Counts from the finished transcript. Then the engine gives up, even if `format` goes on.
     pub timeout: Duration,
     /// Returns the whole text. It has its own thread, so it may wait. Its error is shown to the user
-    /// and logged, so it must be a sentence without any of the text, the prompt or a key.
+    /// and logged, so it must be a sentence without any of the text, the prompt or a key. Only the
+    /// outermost message counts, because a cause can quote them.
     pub format: Box<Format>,
 }
 
@@ -127,7 +128,8 @@ impl Attempt {
         };
         let sender = self.sender.clone();
         thread::spawn(move || {
-            let text = quietly(|| (provider.format)(&request)).and_then(|text| text);
+            let text = quietly(|| (provider.format)(&request))
+                .and_then(|text| text.map_err(|error| anyhow!("{error}")));
             let _ = sender.send(Answer::Text(text.and_then(|text| {
                 // Also because a line break at the end can run a command in a terminal.
                 let text = text.trim();
