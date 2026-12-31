@@ -39,9 +39,11 @@ func measureFirstLaunch(_ wav: URL) throws {
             let info = NSMutableDictionary(contentsOf: plist)!
             info["CFBundleIdentifier"] = id
             try info.write(to: plist)
-            let sign = try Process.run(
-                URL(filePath: "/usr/bin/codesign"),
-                arguments: ["--force", "--sign", "-", copy.path])
+            let sign = Process()
+            sign.executableURL = URL(filePath: "/usr/bin/codesign")
+            sign.arguments = ["--force", "--sign", "-", copy.path]
+            sign.standardError = FileHandle.nullDevice
+            try sign.run()
             sign.waitUntilExit()
             try check("the copy is signed", sign.terminationStatus == 0)
 
@@ -79,7 +81,7 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
     }
     defer { for side in sides { side.rym.stop() } }
 
-    print("launch->ready, with the model file in the disk cache")
+    print("later launch->ready")
     var starts: [[Double]] = [[], []]
     for start in 0..<5 {
         for (i, side) in sides.enumerated() {
@@ -95,7 +97,7 @@ func measure(_ wav: URL, _ expected: String, rounds: Int) throws {
         }
     }
     for (i, side) in sides.enumerated() {
-        print("  \(side.rym.host)  first \(Int(starts[i][0] * 1000)) ms; later \(summary(Array(starts[i][1...])))")
+        print("  \(side.rym.host)  \(summary(starts[i]))")
     }
 
     var times: [[[Double]]] = [[[], [], []], [[], [], []]]

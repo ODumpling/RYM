@@ -25,8 +25,10 @@ func pump(_ seconds: Double, until done: () throws -> Bool) rethrows -> Bool {
 
 func pump(_ seconds: Double) { pump(seconds) { false } }
 
-func waitFor(_ what: String, timeout: Double = 10, _ done: () throws -> Bool) throws {
-    if try !pump(timeout, until: done) { throw Failure("timed out waiting for \(what)") }
+func waitFor(
+    _ what: @autoclosure () -> String, timeout: Double = 10, _ done: () throws -> Bool
+) throws {
+    if try !pump(timeout, until: done) { throw Failure("timed out waiting for \(what())") }
 }
 
 func check(_ what: String, _ holds: Bool) throws {
@@ -182,9 +184,10 @@ protocol Target {
     var hasKeyboard: Bool { get }
 }
 
+var inFront: String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing" }
+
 func checkKeyboard(_ target: Target) throws {
-    let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"
-    try check("\(target.name) has the keyboard; in front: \(front)", target.hasKeyboard)
+    try check("\(target.name) has the keyboard; in front: \(inFront)", target.hasKeyboard)
 }
 
 /// Returns the time of the release.
@@ -258,7 +261,10 @@ final class Page: Target {
         // It must keep the keyboard for a moment. macOS picks another app just after one quits, and
         // other apps see a change up to 100 ms later.
         var checks = 0
-        try waitFor("\(name) to keep the keyboard") {
+        try waitFor(
+            "\(name) to keep the keyboard; in front: \(inFront), active: \(app.isActive), "
+                + "key window: \(window.isKeyWindow), typing into: \(window.firstResponder as Any)"
+        ) {
             if hasKeyboard {
                 checks += 1
             } else {

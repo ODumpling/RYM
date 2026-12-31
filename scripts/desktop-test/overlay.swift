@@ -52,7 +52,11 @@ struct Overlay {
 func testOverlay(_ wav: URL, _ expected: String) throws {
     let rym = try RYM(.app, hears: wav, toggle: f13)
     defer { rym.stop() }
+    let page = Page("first page")
+    defer { page.window.close() }
+    try page.focus()
     try rym.start()
+    try page.checkFocus("when RYM starts")
     let overlay = Overlay(pid: rym.process.processIdentifier)
     let shots = ProcessInfo.processInfo.environment["RYM_SCREENSHOTS"]
 
@@ -65,10 +69,6 @@ func testOverlay(_ wav: URL, _ expected: String) throws {
         try capture.run()
         while capture.isRunning { pump(0.01) }
     }
-
-    let page = Page("first page")
-    defer { page.window.close() }
-    try page.focus()
 
     func tap(_ key: Key) throws {
         try checkKeyboard(page)
