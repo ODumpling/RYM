@@ -200,14 +200,14 @@ protocol Target {
 }
 
 /// For a failure.
-var focus: String {
+var whoHasTheKeyboard: String {
     let owner = NSRunningApplication(processIdentifier: keyboardOwner())?.localizedName ?? "nothing"
     let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"
     return "in front: \(front), with the keyboard: \(owner)"
 }
 
 func checkKeyboard(_ target: Target) throws {
-    try check("\(target.name) has the keyboard; \(focus)", target.hasKeyboard)
+    try check("\(target.name) has the keyboard; \(whoHasTheKeyboard)", target.hasKeyboard)
 }
 
 /// Returns the time of the release.
@@ -281,7 +281,7 @@ final class Page: Target {
         // It must keep the keyboard for a moment. macOS picks another app just after one quits, and
         // other apps see a change up to 100 ms later.
         var checks = 0
-        try waitFor("\(name) to keep the keyboard; \(focus)") {
+        try waitFor("\(name) to keep the keyboard; \(whoHasTheKeyboard)") {
             if hasKeyboard {
                 checks += 1
             } else {
