@@ -33,6 +33,9 @@ const PERMISSIONS_EVENT: &str = "permissions";
 
 const SYSTEM_SETTINGS: &str = "com.apple.systempreferences";
 
+/// The parent of a process whose own parent has ended.
+const LAUNCHD: u32 = 1;
+
 const POST_EVENTS: u32 = 0;
 const LISTEN_TO_EVENTS: u32 = 1;
 
@@ -159,6 +162,13 @@ fn system_audio_access() -> Access {
 
 /// The part of the new process. Requests a permission if one is given, then prints every grant.
 pub fn answer(request: Option<String>) -> Result<()> {
+    // A prompt can stay open for long, and the system audio with it. Neither may outlive RYM.
+    thread::spawn(|| {
+        while std::os::unix::process::parent_id() != LAUNCHD {
+            thread::sleep(Duration::from_millis(100));
+        }
+        std::process::exit(1);
+    });
     if let Some(permission) = request {
         serde_json::from_str::<Permission>(&permission)?.request();
     }
