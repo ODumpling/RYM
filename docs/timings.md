@@ -17,6 +17,7 @@ scripts/desktop-test.sh first-launch timings
 - Transcription is nearly all of it, and both run the same code for it.
 - The target is a text view of the test, which notes the time of each step. It polls every 2 ms.
 - The clipboard is read about 1 ms before the text is in the field, so a time from the clipboard alone does not prove that the text arrived.
+- Other work on the GPU slows a take down. With six other transcriptions at once, as `scripts/test.sh` runs them, a transcript took 4.4 s (4.2–4.6) in both, 10 runs each. So do not run the two at the same time.
 
 ## From the launch until RYM is ready
 
