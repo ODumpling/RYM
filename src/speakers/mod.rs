@@ -1,27 +1,32 @@
 //! Who speaks when in a recording, and which parts of its transcript are from whom.
 //!
-//! [`Analyzer`] hears the audio and finds the speakers. [`Analysis::label`] gives the segments of a
-//! transcript to them, with the [`Edits`] of the user. `docs/speakers.md` has the measurements behind
-//! this.
+//! [`find`] hears a saved meeting, [`Found`] keeps the result with it, [`edit`] keeps what the user
+//! corrects, and [`labels`] gives the transcript with both. They use [`Analyzer`], which finds the
+//! speakers in any audio, and [`Analysis::label`]. `docs/speakers.md` has the measurements behind this.
 
 mod edits;
 mod gguf;
 mod listener;
 mod math;
+mod meeting;
 mod mel;
 mod network;
 mod turns;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt;
 use std::time::Duration;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 pub use edits::{Edits, Person};
+pub use meeting::{Edit, Found, Labels, edit, find, labels};
 pub use network::Network;
 
+use crate::archive::SegmentId;
+use crate::meeting::Track;
 use listener::Listener;
 use network::Activity;
 use turns::Turns;
@@ -30,16 +35,28 @@ use turns::Turns;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SpeakerId(pub u32);
 
-/// A segment of the transcript. It must never mean another one later.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct SegmentId(pub u64);
+impl fmt::Display for SpeakerId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Speaker {}", self.0)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Place {
     /// At this Mac: only the microphone hears them. That is usually the user, but nobody knows.
     Here,
     /// In what this Mac plays, such as a call. The microphone may hear their echo.
     There,
+}
+
+impl From<Track> for Place {
+    fn from(track: Track) -> Self {
+        match track {
+            Track::Microphone => Self::Here,
+            Track::System => Self::There,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +88,7 @@ pub struct Analysis {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
     pub segment: SegmentId,
-    /// The track of its text: `Here` for the microphone.
+    /// The track of its text.
     pub place: Place,
     pub start: Duration,
     pub end: Duration,

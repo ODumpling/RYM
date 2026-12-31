@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Analysis, Place, SegmentId, SpeakerId};
+use super::{Analysis, Place, SpeakerId};
+use crate::archive::SegmentId;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -26,6 +27,15 @@ pub struct Person {
     pub name: Option<String>,
     /// None if the analysis did not find them.
     pub place: Option<Place>,
+    /// The speakers that the user says are this person too, see [`Edits::separate`].
+    pub merged: Vec<SpeakerId>,
+}
+
+impl Person {
+    /// The name, or the number.
+    pub fn title(&self) -> String {
+        self.name.clone().unwrap_or_else(|| self.id.to_string())
+    }
 }
 
 impl Edits {
@@ -83,6 +93,7 @@ impl Edits {
             id,
             name: self.name(id).map(Into::into),
             place,
+            merged: self.merged_into(id),
         });
         people.collect()
     }
@@ -106,6 +117,13 @@ impl Edits {
             }
         }
         speaker
+    }
+
+    fn merged_into(&self, person: SpeakerId) -> Vec<SpeakerId> {
+        let speakers = self.merged.keys().copied();
+        speakers
+            .filter(|speaker| *speaker != person && self.resolve(*speaker) == person)
+            .collect()
     }
 
     pub(super) fn assigned(&self, segment: SegmentId) -> Option<SpeakerId> {
@@ -176,6 +194,7 @@ mod tests {
         assert_eq!(people(&edits, &analysis), [(3, Some("Anna".into()))]);
         edits.rename(ONE, "Bea");
         assert_eq!(edits.name(TWO), Some("Bea"));
+        assert_eq!(edits.people(&analysis)[0].merged, [ONE, TWO]);
         edits.separate(TWO);
         let expected = [(2, Some("Anna".into())), (3, Some("Bea".into()))];
         assert_eq!(people(&edits, &analysis), expected);

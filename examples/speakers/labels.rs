@@ -6,7 +6,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rym::speakers::{Analysis, Edits, Label, Place, SegmentId, Span, SpeakerId};
+use rym::archive::SegmentId;
+use rym::speakers::{Analysis, Edits, Label, Place, Span, SpeakerId};
 
 use super::score::best_match;
 
