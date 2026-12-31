@@ -8,6 +8,7 @@
 #![deny(clippy::print_stdout, clippy::print_stderr, clippy::dbg_macro)]
 
 mod broker;
+mod output;
 mod protocol;
 mod server;
 mod socket;

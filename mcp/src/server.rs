@@ -4,7 +4,7 @@
 //! handshake of 2025-11-25. Writes nothing to stderr.
 
 use std::env;
-use std::io::{self, BufRead, Read, Write, stdin, stdout};
+use std::io::{self, BufRead, Read, stdin};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::output::Output;
 use crate::protocol::{Answer, MAX_ANSWER, Request, line};
 use crate::socket;
 
@@ -43,8 +44,11 @@ const ARGUMENTS: &str = "Wrong arguments. list_shares takes none. read_share tak
 
 /// Ends when the client closes stdin, or no longer takes answers.
 pub fn run() {
+    let Ok(out) = Output::stdout() else {
+        return;
+    };
     let mut server = Server {
-        out: stdout().lock(),
+        out,
         shook_hands: false,
     };
     let mut input = stdin().lock();
@@ -71,8 +75,8 @@ fn next_message(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(message))
 }
 
-struct Server<W> {
-    out: W,
+struct Server {
+    out: Output,
     /// The client opened with `initialize`.
     shook_hands: bool,
 }
@@ -91,7 +95,7 @@ fn failure(code: i32, message: &'static str) -> Failure {
     }
 }
 
-impl<W: Write> Server<W> {
+impl Server {
     fn handle(&mut self, message: &[u8]) -> io::Result<()> {
         let Ok(message) = serde_json::from_slice::<Value>(message) else {
             return self.fail(None, failure(PARSE_ERROR, "Not JSON, or too long"));
@@ -166,26 +170,32 @@ impl<W: Write> Server<W> {
     }
 
     fn call(&mut self, id: &Value, request: &Result<Request, &'static str>) -> io::Result<()> {
-        let asked = request.as_ref().map_err(|error| *error).and_then(ask);
-        let (answer, connection) = match asked {
-            Ok(asked) => asked,
-            Err(error) => return self.refuse(id, error),
-        };
-        let quoted = match answer {
-            Answer::NotShared => return self.refuse(id, NOT_SHARED),
-            Answer::Shares(shares) if shares.is_empty() => {
-                return self.succeed(id, content(NOTHING_SHARED, false));
+        loop {
+            // Before asking, so that no share waits in here for a client that does not read.
+            self.out.wait();
+            let asked = request.as_ref().map_err(|error| *error).and_then(ask);
+            let (answer, connection) = match asked {
+                Ok(asked) => asked,
+                Err(error) => return self.refuse(id, error),
+            };
+            let quoted = match answer {
+                Answer::NotShared => return self.refuse(id, NOT_SHARED),
+                Answer::Shares(shares) if shares.is_empty() => {
+                    return self.succeed(id, content(NOTHING_SHARED, false));
+                }
+                Answer::Shares(shares) => quoted(&json!({ "shares": shares })),
+                Answer::Share(share) => quoted(&share),
+            };
+            let answer = line(&response(id, content(&quoted, false)));
+            // RYM closes its side when a share ends. From here until the connection is dropped, it
+            // waits for this answer before it tells the user that the share has ended.
+            if !socket::is_open(&connection) {
+                return self.refuse(id, NOT_SHARED);
             }
-            Answer::Shares(shares) => quoted(&json!({ "shares": shares })),
-            Answer::Share(share) => quoted(&share),
-        };
-        let answer = line(&response(id, content(&quoted, false)));
-        // RYM closes its side when a share ends. From here until the connection is dropped, it
-        // waits for this answer before it tells the user that the share has ended.
-        if !socket::is_open(&connection) {
-            return self.refuse(id, NOT_SHARED);
+            if self.out.write_now(&answer)? {
+                return Ok(());
+            }
         }
-        self.write(&answer)
     }
 
     fn refuse(&mut self, id: &Value, error: &str) -> io::Result<()> {
@@ -193,7 +203,7 @@ impl<W: Write> Server<W> {
     }
 
     fn succeed(&mut self, id: &Value, result: Value) -> io::Result<()> {
-        self.write(&line(&response(id, result)))
+        self.out.write(&line(&response(id, result)))
     }
 
     fn fail(&mut self, id: Option<&Value>, failure: Failure) -> io::Result<()> {
@@ -205,12 +215,7 @@ impl<W: Write> Server<W> {
         if let Some(id) = id {
             message["id"] = id.clone();
         }
-        self.write(&line(&message))
-    }
-
-    fn write(&mut self, message: &[u8]) -> io::Result<()> {
-        self.out.write_all(message)?;
-        self.out.flush()
+        self.out.write(&line(&message))
     }
 }
 
