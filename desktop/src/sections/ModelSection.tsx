@@ -11,7 +11,7 @@ type Model = {
   failure: { message: string; ofDefault: boolean } | null;
   default: {
     name: string;
-    path: string;
+    folder: string;
     source: string;
     size: number;
     state: "missing" | "installed" | "chosen";
@@ -76,10 +76,10 @@ function DefaultModel({ activity, failure, default: model }: Model) {
             <p>
               {model.name}, {size} MB, from {model.source}
             </p>
-            <p>Saves to {model.path}</p>
+            <p>Saves to {model.folder}</p>
           </>
         ) : (
-          <p>{model.path}</p>
+          <p>{model.name}</p>
         )}
         <div role="status">{failure?.ofDefault && <p>{failure.message}</p>}</div>
       </div>

@@ -106,7 +106,7 @@ enum ActivityView {
 #[derive(Clone, Serialize)]
 struct DefaultView {
     name: String,
-    path: String,
+    folder: String,
     source: &'static str,
     size: u64,
     state: DefaultState,
@@ -410,7 +410,7 @@ fn view(app: &AppHandle) -> Result<View> {
         }),
         default: DefaultView {
             name: name(&default),
-            path: display(&default),
+            folder: display(default.parent().unwrap_or(&default)),
             source: SOURCE,
             size: DEFAULT.size,
             state,

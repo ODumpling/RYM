@@ -30,13 +30,22 @@ The app is signed ad hoc, so macOS asks for the permissions again after each bui
 
 ## Get a model
 
+In the app, open Settings and choose one:
+
+- Download gets the default model, `ggml-large-v3-turbo-q5_0.bin` (574 MB), from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). RYM installs it only if its SHA-256 matches the one Hugging Face publishes. An interrupted download starts from the beginning.
+- Choose File uses a whisper.cpp model that you already have, from where it is. This works offline.
+
+RYM loads and tests a new model before it lets go of the old one. If the file is missing or damaged, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed. The download is the only thing RYM uses the network for.
+
+For the command-line tool, use the default model that the app downloaded, or get it yourself:
+
 ```sh
 curl -L --fail --create-dirs \
   -o "$HOME/Library/Application Support/rym/models/ggml-large-v3-turbo-q5_0.bin" \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
 ```
 
-Any whisper.cpp model works with `--model PATH`. On an M3 Pro, for a 4.8 s clip:
+`rym` takes any whisper.cpp model with `--model PATH`. It does not use the choice made in the app. On an M3 Pro, for a 4.8 s clip:
 
 | Model | Median of 9 | Range | Fixture text exact |
 | --- | --- | --- | --- |
@@ -98,6 +107,7 @@ scripts/capture.sh        # plays sounds, records and changes the input for 2 mi
 ## Known limits
 
 - English only.
+- RYM finds a cut-off model file, but not one whose weights changed. Only the download has a checksum to compare.
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
