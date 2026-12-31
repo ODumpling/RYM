@@ -31,16 +31,18 @@ A session is the life of one `Broker`. It begins when the user turns sharing on,
 | What happens | What ends |
 | --- | --- |
 | The user stops one share, or all | Those shares |
-| A meeting is deleted | All its shares |
+| A meeting is deleted | All its shares. It cannot be shared again in this session |
 | Sharing is turned off, RYM quits or crashes | All shares. Nothing listens any more |
 
 **Once `revoke` returns, no answer with the text or the title of that share starts.** This is how:
 
 1. RYM removes the share, so no new request finds it, and closes its side of each connection that carries it. An answer in the middle breaks off, and `rym-mcp` throws an incomplete one away.
-2. `rym-mcp` looks at the connection right before it passes a complete answer on. If RYM closed its side, or is gone, the client gets "not shared" instead.
-3. `rym-mcp` keeps the connection until the answer is written to the client. `revoke` waits for that, so an answer that passed the check has started before `revoke` returns.
+2. `rym-mcp` waits until the client can take data, and only then asks RYM. So no answer waits in there for a client that does not read.
+3. `rym-mcp` looks at the connection right before it passes a complete answer on. If RYM closed its side, or is gone, the client gets "not shared" instead.
+4. It starts to write only if that is possible at once. If not, it drops the answer and begins again at step 2. An answer that has started is finished, also if the share ends in the meantime.
+5. It keeps the connection until the answer is written. `revoke` waits for that, so an answer that passed the check has started before `revoke` returns.
 
-A client that stalls can hold `revoke` up for half a second at most. That leaves one gap: if `rym-mcp` is suspended just between the check and the write, and for longer than that, it can still write that one answer when it goes on.
+A client that stalls can hold `revoke` up for half a second at most. That leaves one gap: if `rym-mcp` is suspended just between the check and the write, and for longer than that, it can still write that one answer when it goes on. To close it, RYM itself would have to write to the client.
 
 Revoking takes nothing back. **What the client has read, it keeps**, and may have sent to its provider.
 
@@ -49,18 +51,19 @@ Revoking takes nothing back. **What the client has read, it keeps**, and may hav
 It is `mcp/socket` in RYM's data folder.
 
 - The folder has mode 0700, and RYM tightens it if it is looser. RYM refuses a link or a folder of another user. The socket has mode 0600. Both sides also check the user id of the other one.
-- RYM locks the folder while it shares. A second RYM gets an error and does not take the socket over. After a crash the system releases the lock, and the next RYM replaces the socket that is left. It does not delete anything that is not a socket.
+- RYM locks the folder while it shares. A second RYM gets an error and does not take the socket over. After a crash the system releases the lock, and the next RYM replaces the socket that is left. It does not delete anything that is not a socket. At the end it removes the socket only if it is still its own.
 
 | Limit | |
 | --- | --- |
 | Shares | 32, each up to 256 KiB as JSON, about four hours of speech. A title has up to 200 characters |
 | Clients at once | 8. The next one is turned away |
+| Requests | 40 in a second, for all clients together. More are turned away. MCP asks servers for such a limit |
 | A client says what it wants | Within 1 s, up to 1 KiB |
 | A client takes the answer | Within 5 s |
-| `rym-mcp` waits for RYM | 3 s |
-| A message from the MCP client | 64 KiB. The rest of a longer one is skipped and not kept |
+| `rym-mcp` waits for RYM | 3 s. If too many others wait already, not at all |
+| A message from the MCP client | 64 KiB. After a longer one, `rym-mcp` says so and ends |
 
-The path of a socket can only have 103 bytes on macOS. With RYM's usual data folder, that is enough for a home folder of up to 60. Else sharing does not start, and says why.
+The path of a socket can only have 103 bytes on macOS. With RYM's usual data folder, that is enough for a home folder of up to 60. Else sharing does not start, and the error says why.
 
 ## What it does not protect against
 
@@ -79,7 +82,7 @@ One cheap measure is left for a decision: RYM could show how often and when a sh
 
 `rym-mcp` speaks revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) of MCP, the current one on 2026-12-31. It has no handshake: each request names its version. For clients that still begin with `initialize`, it also speaks 2025-11-25. Claude Code can fall back to that.
 
-It answers one request after the other, each within the limits above. So it ignores a cancellation: the request is done before the cancellation is read. It has no other limit on how often a client asks.
+It answers one request after the other, each within the limits above. So it ignores a cancellation: the request is done before the cancellation is read.
 
 **No SDK.** The official Rust SDK, `rmcp` 3.17, speaks the same revisions. With only its server and stdio, it needs 54 crates, among them an async runtime. RYM uses none so far. `mcp/` needs 12, all of which RYM already has. What it uses of MCP are five methods over lines of JSON, in `mcp/src/server.rs`. This would change if RYM needed subscriptions, HTTP or tasks.
 
@@ -113,10 +116,11 @@ Add `rym-mcp` as a dependency (`rym_mcp` in code) and hold an `Option<Broker>`, 
 | The user approves the preview | `share(material)` with exactly the `Material` that the preview showed. It returns the id |
 | The list of active shares | `active()` |
 | The user stops one, or all | `revoke(&id)`, `revoke_all()` |
-| A meeting is deleted, or its retention ends | `meeting_deleted(&meeting)`, **before** its data is deleted. Allow no new share of it from then on |
+| A meeting is deleted, or its retention ends | `meeting_deleted(&meeting)`, **before** its data is deleted. The broker then refuses an approval that comes late |
 | The user turns sharing off, or quits | Drop the `Broker` |
 
 - `revoke`, `revoke_all`, `meeting_deleted` and the drop can take half a second. Do not call them on the main thread. Show a share as stopped when the call has returned.
+- The broker knows a meeting only by its id. Do not use the id of a deleted meeting again for a new one, as SQLite can do without `AUTOINCREMENT`.
 - `rym-mcp` finds the data folder like `rym::data_dir`, also with `RYM_DATA_DIR`. If one changes, change both.
 - The text of a passage is all that a client gets of it. If it should know who speaks, put the label in the text, and show it in the preview.
 
@@ -137,10 +141,12 @@ While something is shared, RYM should show that without the user opening a windo
 
 - An allowed read, also of the longest text, and text that tries to end the quotation
 - An unshared meeting, asked for by its id, by a path and with extra arguments
-- A revoked share: for a connected client, in the middle of an answer, while an answer is on its way, and 600 times at a different moment of a request
-- A deleted meeting, sharing off and on again, RYM quitting, crashing and freezing
-- Malformed input, a message of 32 MB, eight clients that stall, and one that sends a byte now and then
-- Modes of the files, a link, a foreign file and a second RYM
+- A revoked share: for a connected client, in the middle of an answer, and while an answer is on its way
+- Every way to end a share while the client does not read, so that the program cannot write
+- A deleted meeting, also with an approval that comes late, sharing off and on again, RYM quitting, crashing and freezing
+- Malformed input, a message without an end, eight clients that stall, one that sends a byte now and then, too many waiting, and too many requests
+- Modes of the files, a link, a foreign file or socket, a second RYM and a path that is too long
+- Both revisions of MCP
 - No shared text in the output of the app's process, of the program or in an error
 
 By hand, on 2026-12-31: the client of the official TypeScript SDK 2.6.0 listed and read a share with both revisions. Claude Code 2.1.358 added and removed the program with the commands above.
