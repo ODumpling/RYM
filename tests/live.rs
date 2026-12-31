@@ -6,14 +6,28 @@ use rym::live::{Live, Segment};
 
 const RATE: usize = Clip::RATE as usize;
 
-/// Sound in which each word is a level of its own, with room noise between the words.
-#[derive(Default)]
+/// Sound in which each word is a level of its own, with noise between the words.
 struct Speech {
     samples: Vec<f32>,
     words: usize,
+    noise: f32,
+}
+
+impl Default for Speech {
+    fn default() -> Self {
+        Self::over(0.001)
+    }
 }
 
 impl Speech {
+    fn over(noise: f32) -> Self {
+        Self {
+            samples: Vec::new(),
+            words: 0,
+            noise,
+        }
+    }
+
     fn say(mut self, words: usize) -> Self {
         for _ in 0..words {
             let level = level(self.words);
@@ -25,7 +39,7 @@ impl Speech {
     }
 
     fn pause(mut self, seconds: f32) -> Self {
-        let noise = (0..(seconds * RATE as f32) as usize).map(|i| [0.001, -0.001][i % 2]);
+        let noise = (0..(seconds * RATE as f32) as usize).map(|i| [self.noise, -self.noise][i % 2]);
         self.samples.extend(noise);
         self
     }
@@ -40,10 +54,10 @@ fn hear(samples: &[f32]) -> Vec<Segment> {
     let time = |samples: usize| Duration::from_secs_f64(samples as f64 / RATE as f64);
     let mut end = 0;
     let mut heard = Vec::new();
-    for run in samples.chunk_by(|a, b| a == b || a.abs() < 0.01 && b.abs() < 0.01) {
+    for run in samples.chunk_by(|a, b| a == b || a.abs() < 0.09 && b.abs() < 0.09) {
         let start = end;
         end += run.len();
-        if run[0] > 0.01 {
+        if run[0] > 0.09 {
             heard.push(Segment {
                 start: time(start),
                 end: time(end),
@@ -101,6 +115,8 @@ fn every_word_comes_once_and_in_order() {
         pauses.say(9).pause(0.3).say(30).pause(2.0),
         // No pause to end a window, for more than 30 s.
         Speech::default().say(200),
+        // The words are only 6 dB louder than the noise, so there seems to be no speech at all.
+        Speech::over(0.05).say(100).pause(3.0).say(20),
     ] {
         for piece in [RATE / 100, RATE / 2 + 7, RATE, 7 * RATE, 100 * RATE] {
             follow(&speech, piece);
@@ -145,6 +161,25 @@ fn silence_is_never_read() {
         assert!(live.provisional(read).unwrap().is_empty());
         live.finish(read).unwrap();
     }
+}
+
+/// The loud voice leaves no pause, so it seems to be the background.
+#[test]
+fn a_soft_voice_after_a_loud_one_is_read() {
+    let loud = vec![0.3; 40 * RATE];
+    let soft: Vec<f32> = Speech::default().say(20).samples;
+    let soft: Vec<f32> = soft.iter().map(|sample| sample * 0.05).collect();
+    let mut read = 0;
+    let mut count = |samples: &[f32]| {
+        read += samples.iter().filter(|sample| sample.abs() < 0.1).count();
+        Ok(Vec::new())
+    };
+    let mut live = Live::default();
+    for (i, samples) in [&loud[..], &soft].concat().chunks(RATE / 2).enumerate() {
+        live.feed(at(i * RATE / 2), samples, &mut count).unwrap();
+    }
+    live.finish(&mut count).unwrap();
+    assert!(read > soft.len() - RATE / 10, "{read} of {}", soft.len());
 }
 
 #[test]

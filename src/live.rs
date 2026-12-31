@@ -4,6 +4,9 @@
 //! read all of it again whenever it has grown, which gives the text that can still change. The window
 //! ends at a pause. Its last reading is stable, and the next window starts in that pause, so no word is
 //! in two windows and none is cut in half. `docs/live.md` has the measurements behind this.
+//!
+//! Audio is dropped unread only if it is soft and even, which speech never is. Whether there are words
+//! in the rest is for Whisper to say.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -43,7 +46,7 @@ const SHORT_PAUSE: usize = SECOND / 4;
 /// At this length the window ends where it is quietest, but only in its last part.
 const LONGEST: usize = 15 * SECOND;
 const LAST_PART: usize = 5 * SECOND;
-/// How much of a pause stays with the speech next to it.
+/// How much of a pause stays with the speech before it.
 const MARGIN: usize = SECOND / 5;
 /// The most audio to add before the next look for a pause. With `LONGEST`, it limits the memory.
 const PIECE: usize = SECOND / 2;
@@ -51,8 +54,11 @@ const PIECE: usize = SECOND / 2;
 /// A larger difference between the clock and the number of samples is a gap.
 const MAX_DRIFT: Duration = Duration::from_millis(50);
 
-/// The power of a frame of speech, compared to the background: 10 dB.
-const RISE: f32 = 10.0;
+/// The power of a frame of speech, compared to the background: 6 dB. A pause is below it.
+const RISE: f32 = 4.0;
+/// From -40 dB of full scale on, it can be speech whatever the background is. Speech from a video call
+/// can be so even that it seems to be background itself.
+const LOUD: f32 = 1e-4;
 /// A click or a thump is shorter.
 const MIN_LOUD_FRAMES: usize = 6;
 /// Knows the background from the last 30 s, because a short window can be all speech.
@@ -96,9 +102,9 @@ impl Live {
         for piece in samples.chunks(PIECE * FRAME) {
             self.add(piece);
             self.skip_silence();
-            if let Some((end, next)) = self.pause() {
+            if let Some(end) = self.pause() {
                 stable.extend(self.read_stable(end * FRAME, &mut read)?);
-                self.drop_first(next);
+                self.drop_first(end);
                 self.skip_silence();
             }
         }
@@ -115,7 +121,7 @@ impl Live {
         &mut self,
         read: impl FnOnce(&[f32]) -> Result<Vec<Segment>>,
     ) -> Result<&[Segment]> {
-        let threshold = self.threshold();
+        let threshold = self.silence();
         let new = &self.power[self.provisional.0..];
         if self.has_speech() && new.iter().any(|&power| power > threshold) {
             let text = read(&self.window)?;
@@ -152,32 +158,29 @@ impl Live {
         }
     }
 
-    /// Speech is louder than this. A muted input has no power at all, which says nothing about the
-    /// background.
+    /// A pause is not louder than this. Speech is, but with noise only in part.
     fn threshold(&self) -> f32 {
-        let mut power: Vec<f32> = self
-            .background
-            .iter()
-            .copied()
-            .filter(|&p| p > 0.0)
-            .collect();
-        let tenth = power.len() / 10;
-        if power.is_empty() {
-            return 0.0;
-        }
-        *power.select_nth_unstable_by(tenth, f32::total_cmp).1 * RISE
+        // After a loud voice without pauses, only the window shows how quiet it is behind a soft one.
+        let before = background(self.background.iter().copied());
+        before.min(background(self.power.iter().copied())) * RISE
+    }
+
+    /// There is no speech that is not louder than this.
+    fn silence(&self) -> f32 {
+        self.threshold().min(LOUD)
     }
 
     fn has_speech(&self) -> bool {
-        let threshold = self.threshold();
-        let loud = self.power.iter().filter(|&&power| power > threshold);
+        let silence = self.silence();
+        let loud = self.power.iter().filter(|&&power| power > silence);
         loud.count() >= MIN_LOUD_FRAMES
     }
 
-    /// Moves the start of the window to shortly before the first sound in it.
+    /// Moves the start of the window to shortly before the first sound in it. Nothing else is dropped
+    /// unread, so no word is lost if a pause was soft speech after all.
     fn skip_silence(&mut self) {
-        let threshold = self.threshold();
-        let quiet = self.power.iter().take_while(|&&power| power <= threshold);
+        let silence = self.silence();
+        let quiet = self.power.iter().take_while(|&&power| power <= silence);
         let silent = quiet.count();
         // Without a background to compare with, the soft start of a word looks silent too.
         if silent > SECOND {
@@ -185,11 +188,11 @@ impl Live {
         }
     }
 
-    /// The frame at which the window can end now, and the one at which the next window starts.
-    fn pause(&self) -> Option<(usize, usize)> {
+    /// The frame at which the window can end now, and the next one can start.
+    fn pause(&self) -> Option<usize> {
         if !self.has_speech() {
             // A lone click must not hold the window open.
-            return (self.power.len() >= LONG).then_some((0, self.power.len() - MARGIN));
+            return (self.power.len() >= LONG).then_some(self.power.len() - MARGIN);
         }
         let threshold = self.threshold();
         let long = self.power.len() >= LONG;
@@ -207,8 +210,7 @@ impl Live {
             }
         }
         if let Some((start, end)) = last {
-            let margin = MARGIN.min((end - start) / 2);
-            return Some((start + margin, end - margin));
+            return Some(start + MARGIN.min((end - start) / 2));
         }
         if self.power.len() < LONGEST {
             return None;
@@ -222,8 +224,7 @@ impl Live {
                 .sum::<f32>()
         };
         let frames = self.power.len() - LAST_PART..self.power.len() - 3;
-        let quietest = frames.min_by(|&a, &b| around(a).total_cmp(&around(b)))?;
-        Some((quietest, quietest))
+        frames.min_by(|&a, &b| around(a).total_cmp(&around(b)))
     }
 
     /// Ends the window where the audio ends.
@@ -278,6 +279,17 @@ impl Live {
         };
         segments.into_iter().map(place).collect()
     }
+}
+
+/// The power that a tenth of the frames do not reach. A muted input has none at all, which says
+/// nothing about the background.
+fn background(power: impl Iterator<Item = f32>) -> f32 {
+    let mut power: Vec<f32> = power.filter(|&power| power > 0.0).collect();
+    let tenth = power.len() / 10;
+    if power.is_empty() {
+        return 0.0;
+    }
+    *power.select_nth_unstable_by(tenth, f32::total_cmp).1
 }
 
 fn time(samples: usize) -> Duration {

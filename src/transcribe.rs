@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use whisper_rs::{
@@ -15,6 +15,10 @@ use crate::model_file;
 const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
 const MIN_SAMPLES: usize = Clip::RATE as usize * 11 / 10;
+
+/// Some models invent words for noise, but doubt then that anybody speaks. In `docs/live.md`, the
+/// doubt was at least 0.44 for noise, and at most 0.13 for soft, noisy and compressed speech.
+const NO_SPEECH: f32 = 0.4;
 
 pub fn default_model() -> Result<PathBuf> {
     Ok(crate::data_dir()?.join("models").join(DEFAULT_MODEL))
@@ -87,6 +91,20 @@ impl Transcriber {
         }
     }
 
+    /// Makes the next `read` as fast as the others. Returns how long the shortest reading takes.
+    pub fn prepare_live(&mut self) -> Result<Duration> {
+        // The first one can include the start of the hardware.
+        self.read(&[], Reading::Provisional, &|| false)?;
+        let started = Instant::now();
+        self.read(&[], Reading::Provisional, &|| false)?;
+        Ok(started.elapsed())
+    }
+
+    /// Frees the memory that only `read` needs, until it is called again.
+    pub fn release_live(&mut self) {
+        self.live = None;
+    }
+
     /// Reads one window of a [`Live`](crate::live::Live), at most 20 s. It is faster than
     /// [`transcribe`](Self::transcribe), because it looks only at the window and not at 30 s.
     ///
@@ -131,7 +149,8 @@ impl Transcriber {
         let mut segments = Vec::new();
         for segment in state.as_iter() {
             let text = segment.to_str_lossy()?.trim().to_owned();
-            if text.contains(char::is_alphanumeric) {
+            let speech = segment.no_speech_probability() < NO_SPEECH;
+            if speech && text.contains(char::is_alphanumeric) {
                 segments.push(Segment {
                     start: time(segment.start_timestamp()),
                     end: time(segment.end_timestamp()),
