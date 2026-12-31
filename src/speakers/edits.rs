@@ -13,8 +13,8 @@ use crate::archive::SegmentId;
 pub struct Edits {
     /// An empty one hides those of the speakers who were merged into this one.
     names: BTreeMap<SpeakerId, String>,
-    /// Who is in truth whom.
-    merged: BTreeMap<SpeakerId, SpeakerId>,
+    /// Who is in truth whom, in the order in which the user said so.
+    merged: Vec<(SpeakerId, SpeakerId)>,
     /// People whom the analysis did not find.
     added: BTreeSet<SpeakerId>,
     assigned: BTreeMap<SegmentId, SpeakerId>,
@@ -54,13 +54,13 @@ impl Edits {
     pub fn merge(&mut self, speaker: SpeakerId, into: SpeakerId) {
         let (speaker, into) = (self.resolve(speaker), self.resolve(into));
         if speaker != into {
-            self.merged.insert(speaker, into);
+            self.merged.push((speaker, into));
         }
     }
 
     /// Takes back the merge of this speaker into another.
     pub fn separate(&mut self, speaker: SpeakerId) {
-        self.merged.remove(&speaker);
+        self.merged.retain(|(from, _)| *from != speaker);
     }
 
     /// The segment is from this speaker, whatever any analysis says.
@@ -106,14 +106,14 @@ impl Edits {
         self.name_from(self.resolve(speaker), self.merged.len())
     }
 
-    /// The name of the speaker, or else of one who was merged into them. An empty one also hides those
-    /// behind it. The circle of a damaged file is at most `depth` long.
+    /// The name of the speaker, or else of the first one who was merged into them, so that a later
+    /// merge does not change it. An empty one also hides those behind it. The circle of a damaged file is at most `depth` long.
     fn name_from(&self, speaker: SpeakerId, depth: usize) -> Option<&str> {
         if let Some(name) = self.names.get(&speaker) {
             return Some(name.as_str()).filter(|name| !name.is_empty());
         }
         let depth = depth.checked_sub(1)?;
-        let mut merged = self.merged.iter().filter(|(_, into)| **into == speaker);
+        let mut merged = self.merged.iter().filter(|(_, into)| *into == speaker);
         merged.find_map(|(from, _)| self.name_from(*from, depth))
     }
 
@@ -121,8 +121,8 @@ impl Edits {
     pub fn resolve(&self, mut speaker: SpeakerId) -> SpeakerId {
         // It ends even if a damaged file has a circle.
         for _ in 0..self.merged.len() {
-            match self.merged.get(&speaker) {
-                Some(into) => speaker = *into,
+            match self.merged.iter().find(|(from, _)| *from == speaker) {
+                Some((_, into)) => speaker = *into,
                 None => break,
             }
         }
@@ -130,7 +130,7 @@ impl Edits {
     }
 
     fn merged_into(&self, person: SpeakerId) -> Vec<SpeakerId> {
-        let speakers = self.merged.keys().copied();
+        let speakers = self.merged.iter().map(|(from, _)| *from);
         speakers
             .filter(|speaker| *speaker != person && self.resolve(*speaker) == person)
             .collect()
@@ -237,6 +237,22 @@ mod tests {
     }
 
     #[test]
+    fn a_later_merge_does_not_change_the_name() {
+        const FOUR: SpeakerId = SpeakerId(4);
+        for [first, second] in [[ONE, TWO], [TWO, ONE]] {
+            let mut edits = Edits::default();
+            edits.rename(first, "Anna");
+            edits.rename(second, "Bert");
+            edits.merge(first, THREE);
+            edits.merge(THREE, FOUR);
+            edits.merge(second, FOUR);
+            assert_eq!(edits.name(FOUR), Some("Anna"));
+            edits.separate(first);
+            assert_eq!(edits.name(FOUR), Some("Bert"));
+        }
+    }
+
+    #[test]
     fn a_new_person_gets_a_number_that_was_never_used() {
         let mut edits = Edits::default();
         edits.assign(SegmentId(7), THREE);
@@ -256,7 +272,7 @@ mod tests {
         edits.assign(SegmentId(7), TWO);
         let json = serde_json::to_string(&edits).unwrap();
         assert_eq!(serde_json::from_str::<Edits>(&json).unwrap(), edits);
-        let circle: Edits = serde_json::from_str(r#"{"merged":{"1":2,"2":1}}"#).unwrap();
+        let circle: Edits = serde_json::from_str(r#"{"merged":[[1,2],[2,1]]}"#).unwrap();
         assert_eq!(circle.name(ONE), None);
     }
 }

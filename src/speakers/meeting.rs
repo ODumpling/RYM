@@ -23,6 +23,9 @@ pub struct Found {
     pub analysis: Option<Analysis>,
     /// Why the last try failed.
     pub problem: Option<String>,
+    /// Who was in an earlier analysis but not in the last one. If a later one finds them again, they
+    /// are the same people, with what the user corrected.
+    missed: Analysis,
 }
 
 /// Who says what in a transcript.
@@ -42,14 +45,25 @@ impl Found {
     /// [`edit`] the same meeting meanwhile.
     pub fn save(record: &Record, mut analysis: Analysis) -> Result<()> {
         // One that cannot be read must not stop the new one.
-        let before = Self::of(record).unwrap_or_default();
-        let before = before.analysis.unwrap_or_default();
-        analysis.keep_speakers(&before, &edits(record)?);
+        let mut missed = Self::of(record).unwrap_or_default().everybody();
+        analysis.keep_speakers(&missed, &edits(record)?);
+        let is_missed = |id| analysis.speakers.iter().all(|speaker| speaker.id != id);
+        missed.speakers.retain(|speaker| is_missed(speaker.id));
+        missed.turns.retain(|turn| is_missed(turn.speaker));
         let found = Self {
             analysis: Some(analysis),
             problem: None,
+            missed,
         };
         record.set_note(FOUND, &found)
+    }
+
+    /// Everybody whom an analysis ever found, each with their turns in the last one that did.
+    fn everybody(self) -> Analysis {
+        let mut all = self.analysis.unwrap_or_default();
+        all.speakers.extend(self.missed.speakers);
+        all.turns.extend(self.missed.turns);
+        all
     }
 
     /// Keeps why it failed, next to what an earlier try found.
@@ -116,8 +130,9 @@ pub enum Edit {
 
 /// Saves a correction. Only one thread at a time may do that for a meeting.
 pub fn edit(record: &Record, edit: Edit) -> Result<()> {
-    let analysis = Found::of(record)?.analysis.unwrap_or_default();
+    let found = Found::of(record)?;
     let mut edits = edits(record)?;
+    let analysis = found.analysis.clone().unwrap_or_default();
     let labels = label(record.segments()?, &analysis, &edits);
     // The window can be older than the last analysis.
     let person = |speaker: SpeakerId| {
@@ -137,7 +152,7 @@ pub fn edit(record: &Record, edit: Edit) -> Result<()> {
             );
             let speaker = match speaker {
                 Some(speaker) => person(speaker)?,
-                None => edits.add(&analysis),
+                None => edits.add(&found.everybody()),
             };
             edits.assign(segment, speaker);
         }
@@ -541,5 +556,35 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn who_is_missed_by_one_analysis_is_the_same_person_in_a_later_one() {
+        let folder = Folder::new("missed");
+        let record = transcribed(&folder);
+        const THREE: SpeakerId = SpeakerId(3);
+        Found::save(&record, analysis(&[ONE, TWO, THREE])).unwrap();
+        let name = "Anna".into();
+        edit(&record, Edit::Rename { speaker: TWO, name }).unwrap();
+
+        // Twice, because the second one has nothing of them to compare with either.
+        for _ in 0..2 {
+            Found::save(&record, analysis(&[ONE])).unwrap();
+            assert_eq!(numbers(&labels(&record).unwrap()), [1, 2]);
+        }
+        // Nobody else gets the number of Speaker 3, who can come back too.
+        let assign = Edit::Assign {
+            segment: record.segments().unwrap()[0].id,
+            speaker: None,
+        };
+        edit(&record, assign).unwrap();
+        assert_eq!(numbers(&labels(&record).unwrap()), [1, 2, 4]);
+
+        Found::save(&record, analysis(&[THREE, ONE, TWO])).unwrap();
+        let found = Found::of(&record).unwrap();
+        assert_eq!(found.analysis, Some(analysis(&[ONE, TWO, THREE])));
+        assert_eq!(found.missed, Analysis::default());
+        let people = labels(&record).unwrap().people;
+        assert_eq!(people[1].name.as_deref(), Some("Anna"));
     }
 }
