@@ -82,7 +82,7 @@ pub fn sentences(answer: &str, notes: &Range<usize>) -> Vec<(String, BTreeSet<us
     }
     let found = found.into_iter();
     let found = found.map(|(text, sources)| (clean(&text), sources));
-    found.filter(|(text, _)| !text.is_empty()).collect()
+    found.filter(|(text, _)| said(text).is_some()).collect()
 }
 
 /// The text before this field, and what it says.

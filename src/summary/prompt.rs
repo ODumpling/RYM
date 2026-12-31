@@ -114,7 +114,7 @@ fn notes_request<'a>(
     )
 }
 
-pub fn overview(notes: &[Note], instructions: &str) -> Prompt {
+pub fn overview(notes: &[Note], instructions: &str, most_lines: usize) -> Prompt {
     let mut lines = String::new();
     for (index, note) in notes.iter().enumerate() {
         let kind = match note.kind {
@@ -127,7 +127,7 @@ pub fn overview(notes: &[Note], instructions: &str) -> Prompt {
     let request = format!(
         "{}\n\n\
          {instructions}\n\n\
-         Write at most ten lines, each with one or two sentences. End each line with the numbers of the \
+         Write at most {most_lines} lines, each with one or two sentences. End each line with the numbers of the \
          notes that it is from, such as [3, 4]. What they decided counts more than what was said before. \
          No title and no other remarks.",
         quoted("notes", lines.trim_end())

@@ -256,7 +256,8 @@ fn the_overview_of_a_very_long_meeting_is_written_in_steps() {
         overviews: 0,
     };
     let summary = Job::new(talk, TEMPLATE).run(&mut writer, |_| {}).unwrap();
-    assert!(writer.overviews > 2);
+    assert!(writer.overviews > 5);
+    // Each group of notes says the same here.
     assert_eq!(summary.overview.len(), 1);
     // The sources of the first and the last note are still there.
     let sources = ids(&summary.overview[0].sources);

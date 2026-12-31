@@ -156,6 +156,14 @@ const ANSWER: usize = 1024;
 /// The most text of one part, in bytes. A small model overlooks more in a longer one, even if it fits.
 const PART: usize = 4000;
 
+/// The most lines of an overview.
+const LINES: usize = 10;
+
+/// The notes that are summed up at once: these, or a share of all of them if there are many. With more, a
+/// small model writes about the first topics only, or the same line again and again.
+const GROUP: usize = 15;
+const MOST_GROUPS: usize = 5;
+
 /// One summary in the making. After a failure or a cancellation, `run` goes on where it stopped, with the
 /// same writer or another one.
 pub struct Job {
@@ -216,11 +224,7 @@ impl Job {
         }
         progress(1.0);
         let notes = repeats::merge(&self.notes);
-        let overview = if notes.is_empty() {
-            Vec::new()
-        } else {
-            self.overview(&notes, writer)?
-        };
+        let overview = self.overview(&notes, writer)?;
         Ok(self.finish(&notes, &overview))
     }
 
@@ -245,17 +249,35 @@ impl Job {
         prompt::notes(&self.transcript.segments[part], &self.instructions)
     }
 
-    /// Each sentence has the segments of the notes that it names. If the notes of a long meeting do not
-    /// fit, it sums up each half first.
+    /// Goes through the meeting in its order, some notes at a time, so that the end counts as much as the
+    /// start.
     fn overview(&self, notes: &[Note], writer: &mut dyn Writer) -> Result<Vec<Note>, Failure> {
-        let prompt = prompt::overview(notes, &self.instructions);
+        let size = notes.len().div_ceil(MOST_GROUPS).max(GROUP);
+        let groups = notes.chunks(size);
+        let lines = LINES / groups.len().max(1);
+        let mut overview = Vec::new();
+        for group in groups {
+            overview.extend(self.sum_up(group, lines, writer)?);
+        }
+        Ok(repeats::merge(&overview))
+    }
+
+    /// Each sentence has the segments of the notes that it names. If the notes do not fit, it sums up each
+    /// half first.
+    fn sum_up(
+        &self,
+        notes: &[Note],
+        lines: usize,
+        writer: &mut dyn Writer,
+    ) -> Result<Vec<Note>, Failure> {
+        let prompt = prompt::overview(notes, &self.instructions, lines);
         if notes.len() > 1 && writer.room(&prompt)? < ANSWER {
             let (first, second) = notes.split_at(notes.len() / 2);
-            let mut both = self.overview(first, writer)?;
-            both.extend(self.overview(second, writer)?);
+            let mut both = self.sum_up(first, lines, writer)?;
+            both.extend(self.sum_up(second, lines, writer)?);
             let shorter = both.len() < notes.len();
             return if shorter {
-                self.overview(&both, writer)
+                self.sum_up(&both, lines, writer)
             } else {
                 Ok(both)
             };

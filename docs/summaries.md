@@ -19,11 +19,11 @@ So far this is only the engine. The app does not offer it yet.
 | `Summary.tasks` | One claim each, with an owner and a due date if somebody said them |
 | `Summary.missing` | The missing times of the transcript, and those of the segments that the model could not read. If there are any, the summary is incomplete |
 
-A claim has its text, the IDs of its segments, the names, dates and numbers that these segments do not have, and whether all of these segments are unclear. All of `Summary` can be stored as JSON.
+A claim has its text, the IDs of its segments, how far they can be trusted, and the names, dates and numbers that they do not have. The ID is the one of the [saved meeting](meetings.md). All of `Summary` can be stored as JSON.
 
 ## How it works
 
-1. **Notes.** The model gets one part of the transcript after another, at most PARTSIZE bytes and always whole segments. It writes decisions, tasks and points, one in each line, with the numbers of the lines that say it. If the part, the instructions and an answer of 1024 tokens do not fit into the context of the model, the part gets shorter. The model itself counts the tokens.
+1. **Notes.** The model gets one part of the transcript after another, at most 4,000 bytes and always whole segments. It writes decisions, tasks and points, one in each line, with the numbers of the lines that say it. If the part, the instructions and an answer of 1024 tokens do not fit into the context of the model, the part gets shorter. The model itself counts the tokens.
 2. **Repeats.** Notes that say the same become one, with the segments of both. This compares words and asks no model, so it cannot lose a decision that has another name or number.
 3. **Overview.** The model gets all the notes with new numbers, and the instructions. Each sentence that it writes names notes, and gets the segments of those notes. The model never sees an ID, so it cannot get one wrong on the way. If the notes of a very long meeting do not fit, it sums up each half first.
 
@@ -31,15 +31,17 @@ The decisions and the tasks come from the notes, not from the overview. So the l
 
 ## What it does not believe
 
-- **A reference** counts only if the part had a line with that number. A claim without any is shown as one without a source, never with a link.
+- **A reference** counts only if the part had a line with that number. A claim without any is `Missing` its support, and has no link.
+- **A segment about something else** makes a claim `Unrelated`: no word that says something, such as "supplier" or "June", is in both.
 - **Names, dates and numbers** must be in the segments that the claim names. If not, they are in `unsupported`. "Forty thousand" and "40,000" are the same.
 - **An owner** must be named in these segments, or say something about themselves there, such as "I'll do it". Who only says that something must be done does not become its owner. Otherwise the owner is there, but marked as not supported.
 - **A due date** must be there in the same words.
 - **Nothing said** is no owner and no date. The model writes "none" for it.
-- **An unclear segment** may be something that the speech recognition made up from noise, such as "Thank you.", or somebody far away. The model gets it, because it can be real. But it is no evidence for a name or a date, and a claim that rests only on such segments is marked as unclear. None is left out.
+- **An unclear segment** may be something that the speech recognition made up from noise, such as "Thank you.", or somebody far away. The model gets it, because it can be real. But it is no evidence for a name or a date, and a claim that rests only on such segments is `Unclear`. None is left out.
+- **The example in the prompt** is about a garden. A small model wrote parts of it as notes of the meeting, with links. A note with a word such as "fence" is dropped if nobody in the meeting said that word.
 - **What is said is not an order.** Each segment is one numbered line between tags that it cannot close. The task comes after the transcript, because small models forget the start of a long text.
 
-The check compares words. It does not find a wrong statement in the right words, nor a link to a segment about something else. A person has to read it, and that is what the links are for.
+The check compares words. It does not find a wrong statement in the right words, a made-up word that is no name, date or number, or a segment that has only one word in common with the claim. It knows English only: in another language it says less, or warns too much. A person has to read it, and that is what the links are for.
 
 ## Stopping, going on and dictation
 
