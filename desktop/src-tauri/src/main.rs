@@ -4,6 +4,7 @@
 //! `desktop/src/sections`, and its own file in the [`store::Store`].
 
 mod apps;
+mod cloud;
 mod dictation;
 mod download;
 mod formatting;
@@ -27,6 +28,7 @@ use objc2_app_kit::NSApplication;
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::apps::Apps;
+use crate::cloud::Cloud;
 use crate::dictation::Dictation;
 use crate::formatting::LastTranscript;
 use crate::history::History;
@@ -58,6 +60,7 @@ fn main() -> Result<()> {
         .manage(Model::default())
         .manage(LastTranscript::default())
         .manage(LanguageModel::default())
+        .manage(Cloud::default())
         // Without a window at launch, the activation would wait for the overlay and take the keyboard.
         .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
@@ -83,6 +86,10 @@ fn main() -> Result<()> {
             language_model::choose_language_model,
             language_model::load_language_model,
             language_model::unload_language_model,
+            cloud::cloud,
+            cloud::enter_cloud_key,
+            cloud::check_cloud_key,
+            cloud::remove_cloud_key,
             overlay::overlay,
             overlay::overlay_drawn,
             overlay::overlay_sound,

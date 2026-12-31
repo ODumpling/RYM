@@ -44,6 +44,13 @@ impl<T> Sources<T> {
         }
     }
 
+    pub fn as_ref(&self) -> Sources<&T> {
+        Sources {
+            selected_text: &self.selected_text,
+            clipboard: &self.clipboard,
+        }
+    }
+
     pub fn get_mut(&mut self, source: Source) -> &mut T {
         match source {
             Source::SelectedText => &mut self.selected_text,

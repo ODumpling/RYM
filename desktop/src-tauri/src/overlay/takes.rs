@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use rym::audio::Level;
-use rym::context::{Outcome, Source, Summary, Unavailable};
+use rym::context::{Outcome, Place, Source, Summary, Unavailable};
 use rym::engine::{Event, Stage, TakeId};
 use rym::mode::Mode;
 use rym::paste::{Delivery, Skipped};
@@ -29,6 +29,7 @@ enum Take {
     /// The text is the transcript.
     Formatting {
         text: String,
+        place: Place,
         context: Summary,
     },
     Pasting {
@@ -71,6 +72,8 @@ pub enum View {
         context: Vec<&'static str>,
     },
     Formatting {
+        /// Another service gets the text.
+        remote: bool,
         context: Vec<&'static str>,
     },
     Pasting,
@@ -133,10 +136,19 @@ impl Takes {
                 let unformatted = *mode != Mode::Plain;
                 self.0.insert(*take, Take::Pasting { text, unformatted });
             }
-            Event::Formatting { take, context } => {
+            Event::Formatting {
+                take,
+                place,
+                context,
+            } => {
                 let (text, _) = self.take_text(*take);
-                let context = *context;
-                self.0.insert(*take, Take::Formatting { text, context });
+                let (place, context) = (*place, *context);
+                let formatting = Take::Formatting {
+                    text,
+                    place,
+                    context,
+                };
+                self.0.insert(*take, formatting);
             }
             Event::Formatted { take, text, .. } => {
                 let text = text.clone();
@@ -243,9 +255,9 @@ impl Takes {
                 let context = describe(*context);
                 return View::Transcribing { context };
             }
-            Take::Formatting { context, .. } => {
-                let context = describe(*context);
-                return View::Formatting { context };
+            Take::Formatting { place, context, .. } => {
+                let (remote, context) = (*place == Place::Remote, describe(*context));
+                return View::Formatting { remote, context };
             }
             Take::Pasting { .. } => return View::Pasting,
             Take::Ended(notice) => notice,
@@ -406,6 +418,7 @@ mod tests {
     fn formatting(take: u64) -> Event {
         Event::Formatting {
             take: TakeId(take),
+            place: Place::Local,
             context: Summary::default(),
         }
     }
@@ -503,15 +516,23 @@ mod tests {
         let context_of = |takes: &Takes| match takes.view() {
             View::Recording { context }
             | View::Transcribing { context }
-            | View::Formatting { context } => context,
+            | View::Formatting { context, .. } => context,
             view => panic!("{view:?}"),
         };
         assert_eq!(context_of(&takes), lines);
         takes.on(&transcribing(1));
         assert_eq!(context_of(&takes), lines);
         takes.on(&custom(1));
-        takes.on(&Event::Formatting { take, context });
-        assert_eq!(context_of(&takes), lines);
+        for (place, elsewhere) in [(Place::Local, false), (Place::Remote, true)] {
+            takes.on(&custom(1));
+            takes.on(&Event::Formatting {
+                take,
+                place,
+                context,
+            });
+            assert_eq!(context_of(&takes), lines);
+            assert!(matches!(takes.view(), View::Formatting { remote, .. } if remote == elsewhere));
+        }
         // The next take starts without it.
         takes.on(&recording(2));
         assert_eq!(context_of(&takes), Vec::<&str>::new());

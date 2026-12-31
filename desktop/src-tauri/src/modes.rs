@@ -3,7 +3,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use objc2_foundation::NSUUID;
-use rym::context::{Access, Sources};
+use rym::context::{Access, Context, Place, Sources};
 use rym::mode::{CustomMode, Example, Mode, ModelChoice};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -73,6 +73,24 @@ impl Current {
     /// The name to show for the mode of a take, or `None` while Plain is the only mode.
     pub fn label<'a>(&self, mode: &'a Mode) -> Option<&'a str> {
         (!self.custom.is_empty()).then_some(name(mode))
+    }
+
+    /// What the mode may read at this moment. Nothing, if it was deleted.
+    pub fn access(&self, id: &str) -> Sources<Access> {
+        self.find(id).map(|mode| mode.context).unwrap_or_default()
+    }
+
+    /// Whether the user still agrees to send this to the service. The mode is from the start of a take,
+    /// and they can have changed or deleted it since.
+    pub fn may_send(&self, taken: &CustomMode, context: &Context) -> bool {
+        self.find(&taken.id).is_some_and(|mode| {
+            let mut access = mode.context;
+            let mut allowed = mode.model == ModelChoice::Cloud;
+            context.as_ref().map(|source, found| {
+                allowed &= found.is_none() || access.get_mut(source).allows(Place::Remote);
+            });
+            allowed
+        })
     }
 
     /// Whether a mode other than `except` has the name. Case does not count.
@@ -230,13 +248,9 @@ impl Modes {
         self.current.lock().unwrap()
     }
 
-    /// What the mode may read at this moment. Nothing, if it was deleted.
+    /// See [`Current::access`].
     pub fn access(&self, id: &str) -> Sources<Access> {
-        let current = self.current();
-        current
-            .find(id)
-            .map(|mode| mode.context)
-            .unwrap_or_default()
+        self.current().access(id)
     }
 
     /// Saves the change, or keeps everything as it was and says why.

@@ -489,6 +489,7 @@ mod tests {
             });
             data.history.on(&Event::Formatting {
                 take,
+                place: rym::context::Place::Local,
                 context: Default::default(),
             });
             if let Some(text) = formatted {
