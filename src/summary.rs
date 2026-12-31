@@ -72,13 +72,25 @@ impl Summary {
 #[serde(default)]
 pub struct Claim {
     pub text: String,
-    /// Segments of the transcript, in its order. They exist, but only a reader can tell whether they say the
-    /// same. Empty if the model named none that exists.
+    /// Segments of the transcript, in its order. They all exist.
     pub sources: Vec<SegmentId>,
-    /// All of the sources are unclear segments, so perhaps nobody said it.
-    pub unclear: bool,
+    pub support: Support,
     /// Names, dates and numbers in the text that no clear source has.
     pub unsupported: Vec<String>,
+}
+
+/// How far the sources of a claim can be trusted. Only [`Support::Related`] needs no warning, but also there
+/// only a reader can tell whether they say the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Support {
+    /// The model named no segment that exists.
+    #[default]
+    Missing,
+    /// The segments are about something else: they share no word with the claim.
+    Unrelated,
+    /// All of them are unclear, so perhaps nobody said it.
+    Unclear,
+    Related,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +125,7 @@ macro_rules! debug_without_text {
 debug_without_text! {
     Segment { id: |s: &Segment| s.id },
     Transcript { segments: |t: &Transcript| t.segments.len() },
-    Claim { sources: |c: &Claim| c.sources.clone() },
+    Claim { sources: |c: &Claim| c.sources.clone(), support: |c: &Claim| c.support },
     Task { what: |t: &Task| t.what.clone() },
     Detail { supported: |d: &Detail| d.supported },
     Summary {
@@ -188,11 +200,12 @@ impl Job {
             progress(self.read as f32 / self.transcript.segments.len() as f32);
             let part = self.next_part(writer, most)?;
             let prompt = self.notes_prompt(part.clone());
-            let notes = match writer.write(&prompt, ANSWER) {
+            let mut notes = match writer.write(&prompt, ANSWER) {
                 Ok(answer) => notes::parse(&answer, &part),
                 Err(Failure::Endless) => Vec::new(),
                 Err(failure) => return Err(failure),
             };
+            notes.retain(|note| !prompt::is_from_example(&note.text, &self.common));
             // The model would do the same again with the same text, but not with less of it.
             if notes.is_empty() && part.len() > 1 {
                 most = part.len() / 2;
@@ -279,10 +292,21 @@ impl Job {
 
     fn claim(&self, text: &str, sources: &BTreeSet<usize>) -> Claim {
         let sources = self.sources(sources);
+        let about = words::content(text);
+        let related = |segment: &&Segment| !about.is_disjoint(&words::content(&segment.text));
+        let support = if sources.is_empty() {
+            Support::Missing
+        } else if !sources.iter().any(related) {
+            Support::Unrelated
+        } else if sources.iter().all(|segment| segment.unclear) {
+            Support::Unclear
+        } else {
+            Support::Related
+        };
         Claim {
             text: text.into(),
             sources: sources.iter().map(|segment| segment.id).collect(),
-            unclear: !sources.is_empty() && sources.iter().all(|segment| segment.unclear),
+            support,
             unsupported: Evidence::new(sources, &self.common).unsupported(text),
         }
     }

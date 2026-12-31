@@ -127,6 +127,20 @@ pub fn known(text: &str) -> impl Iterator<Item = String> {
     words.into_iter().chain(numbers)
 }
 
+/// The words that say what a text is about, and its numbers. Only their starts, so that "translate" is like
+/// "translation".
+pub fn content(text: &str) -> HashSet<String> {
+    const START: usize = 5;
+    const SMALL: &str = " the a an of to in on for and or is are be will with it that this by at from was \
+        has have had do does did not no they we i you he she but as if can could should would there what \
+        who which so all up out about after before one them their us me my our your his her its been than \
+        then when how just only also any some more ";
+    let words = known(text).filter(|word| !SMALL.contains(&format!(" {word} ")));
+    words
+        .map(|word| word.chars().take(START).collect())
+        .collect()
+}
+
 /// The number at the start, as digits, and how many words it has: "40,000", "12th", "forty thousand".
 pub fn number(words: &[Word]) -> Option<(String, usize)> {
     let digits = words.first()?.lower.replace(',', "");

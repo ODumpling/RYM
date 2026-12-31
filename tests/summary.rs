@@ -4,7 +4,8 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use rym::summary::{
-    Detail, Failure, Job, Prompt, Segment, SegmentId, Summary, TEMPLATE, Transcript, Writer,
+    Detail, Failure, Job, Prompt, Segment, SegmentId, Summary, Support, TEMPLATE, Transcript,
+    Writer,
 };
 
 /// Answers with these, one after the other, and remembers what it was asked.
@@ -113,14 +114,20 @@ fn what_the_model_makes_up_is_not_a_link_or_is_flagged() {
     ]);
     let mut script = Script::new([
         "DECISION: Buy a boat [7, 0, 99999999999999999999]\n\
+         DECISION: Go to the seaside in autumn [1]\n\
+         DECISION: Build no fence this year, because it costs too much [1]\n\
          TASK: Call the supplier | OWNER: Anna | DUE: Friday [1]\n\
          TASK: Sarah to clean the kitchen with Daniel before 5 June | OWNER: Clara | DUE: none [2, 3]\n\
          POINT: Anna wants [sic] a boat [1-900]",
         "They want a boat [12].",
     ]);
     let summary = run(talk, &mut script);
+    // The fence is from the example in the prompt.
+    assert_eq!(summary.decisions.len(), 2);
     assert!(summary.decisions[0].sources.is_empty());
     assert!(summary.overview[0].sources.is_empty());
+    assert_eq!(summary.decisions[0].support, Support::Missing);
+    assert_eq!(summary.decisions[1].support, Support::Unrelated);
 
     let [call, clean] = &summary.tasks[..] else {
         panic!("{summary:?}");
@@ -333,16 +340,12 @@ fn what_nobody_may_have_said_is_marked() {
         "They need a boat [1]. They thank everybody [2].",
     ]);
     let summary = run(talk, &mut script);
-    assert!(summary.decisions[0].unclear && !summary.tasks[0].what.unclear);
+    assert_eq!(summary.decisions[0].support, Support::Unclear);
+    assert_eq!(summary.tasks[0].what.support, Support::Related);
     assert!(!summary.tasks[0].due.as_ref().unwrap().supported);
-    assert_eq!(
-        summary
-            .overview
-            .iter()
-            .map(|c| c.unclear)
-            .collect::<Vec<_>>(),
-        [false, true]
-    );
+    let support = summary.overview.iter().map(|claim| claim.support);
+    let expected = [Support::Related, Support::Unclear];
+    assert_eq!(support.collect::<Vec<_>>(), expected);
 }
 
 #[test]

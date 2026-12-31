@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::notes::{Kind, Note};
-use super::words::{number, words};
+use super::words::{content, number, words};
 
 /// In the order of the notes. What is in two of them has the sources of both.
 pub fn merge(notes: &[Note]) -> Vec<Note> {
@@ -53,18 +53,15 @@ fn agrees(note: &Note, other: &Note) -> bool {
 }
 
 struct Content {
-    /// The starts of the words that say something, so that "translate" is like "translation".
     words: HashSet<String>,
     names: HashSet<String>,
+    /// "Build no fence" is not like "Build a fence".
+    negative: bool,
 }
 
 impl Content {
     fn new(text: &str) -> Self {
-        const START: usize = 5;
-        const SMALL: [&str; 24] = [
-            "the", "a", "an", "of", "to", "in", "on", "for", "and", "or", "is", "are", "be",
-            "will", "with", "it", "that", "this", "by", "at", "from", "was", "has", "have",
-        ];
+        const NOT: [&str; 4] = ["not", "no", "never", "without"];
         let words = words(text);
         let mut names = HashSet::new();
         let mut index = 0;
@@ -83,20 +80,19 @@ impl Content {
             };
             index += length;
         }
-        let words = words.into_iter().map(|word| word.lower);
-        let words = words.filter(|word| !SMALL.contains(&word.as_str()));
         Self {
-            words: words
-                .map(|word| word.chars().take(START).collect())
-                .collect(),
+            words: content(text),
             names,
+            negative: words.iter().any(|word| NOT.contains(&&*word.lower)),
         }
     }
 
     /// Whether the shorter one says nothing that the longer one does not.
     fn is_like(&self, other: &Self, note: &Note, of_other: &Note) -> bool {
         let differ = |a: &HashSet<String>, b: &HashSet<String>| a.difference(b).next().is_some();
-        if differ(&self.names, &other.names) && differ(&other.names, &self.names) {
+        if differ(&self.names, &other.names) && differ(&other.names, &self.names)
+            || self.negative != other.negative
+        {
             return false;
         }
         let both = self.words.intersection(&other.words).count();
@@ -164,6 +160,8 @@ mod tests {
                 &[1],
             ),
             note(Kind::Decision, "The price for teams is 9 euros", "", &[2]),
+            note(Kind::Decision, "Build a fence this year", "", &[2]),
+            note(Kind::Decision, "Build no fence this year", "", &[2]),
             note(Kind::Task, "Test the app on an iPhone", "", &[3]),
             note(Kind::Task, "Test the app on an iPad", "", &[3]),
             note(Kind::Task, "Read the contract", "Ben", &[4]),

@@ -16,7 +16,8 @@ use anyhow::anyhow;
 use helper::Helper;
 use protocol::{Message, Problem};
 use rym::summary::{
-    Claim, Detail, Failure, Job, Prompt, Segment, SegmentId, Summary, TEMPLATE, Transcript, Writer,
+    Claim, Detail, Failure, Job, Prompt, Segment, SegmentId, Summary, Support, TEMPLATE,
+    Transcript, Writer,
 };
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_rym-language-model");
@@ -170,8 +171,11 @@ fn report(meeting: &Meeting, summary: &Summary) {
             [] => String::new(),
             _ => format!(" UNSUPPORTED {:?}", claim.unsupported),
         };
-        let unclear = if claim.unclear { " UNCLEAR" } else { "" };
-        format!("{} {lines:?}{unclear}{doubt}", claim.text)
+        let support = match claim.support {
+            Support::Related => String::new(),
+            other => format!(" {other:?}").to_uppercase(),
+        };
+        format!("{} {lines:?}{support}{doubt}", claim.text)
     };
     println!("\n=== Overview");
     summary

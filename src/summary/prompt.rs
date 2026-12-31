@@ -1,9 +1,11 @@
 //! What the language model is asked.
 
+use std::collections::HashSet;
 use std::fmt::Write;
 
 use super::Segment;
 use super::notes::{Kind, Note};
+use super::words::words;
 use crate::context::quoted;
 
 /// The instructions of the built-in summary.
@@ -59,6 +61,14 @@ DECISION: Build no fence this year, because it costs too much [4, 5]
 TASK: Order the brushes | OWNER: Olaf | DUE: before Sunday [6]
 TASK: Oil the gate | OWNER: none | DUE: none [7]
 POINT: The tomatoes are doing well because of the rain [9]";
+
+/// Whether a small model took this from the example, although nobody in the meeting said such a word.
+pub fn is_from_example(note: &str, common: &HashSet<String>) -> bool {
+    const THINGS: [&str; 5] = ["shed", "fence", "brushes", "gate", "tomatoes"];
+    let words = words(note).into_iter().map(|word| word.lower);
+    let mut things = words.filter(|word| THINGS.contains(&word.as_str()));
+    things.any(|thing| !common.contains(&thing))
+}
 
 pub fn notes(segments: &[Segment], instructions: &str) -> Prompt {
     let example = EXAMPLE.map(|(speaker, text)| (Some(speaker), text));
