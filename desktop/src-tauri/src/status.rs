@@ -1,0 +1,176 @@
+//! What the menu bar and Settings say about dictation.
+
+use std::collections::BTreeSet;
+
+use rym::engine::{Event, TakeId};
+use serde::Serialize;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Status {
+    /// Dictation cannot run until each problem is solved.
+    SetupRequired {
+        problems: Vec<String>,
+    },
+    Starting,
+    Ready,
+    Recording,
+    Processing,
+    Paused,
+    /// The last take failed. The next one can still succeed.
+    Error {
+        message: String,
+    },
+}
+
+/// The takes of a running engine.
+#[derive(Default)]
+pub struct Takes {
+    paused: bool,
+    recording: Option<TakeId>,
+    processing: BTreeSet<TakeId>,
+    error: Option<String>,
+}
+
+impl Takes {
+    pub fn new(paused: bool) -> Self {
+        Self {
+            paused,
+            ..Self::default()
+        }
+    }
+
+    pub fn on(&mut self, event: Event) {
+        match event {
+            Event::Recording { take, .. } => {
+                self.recording = Some(take);
+                self.error = None;
+            }
+            Event::Transcribing { take, .. } => {
+                self.recording = None;
+                self.processing.insert(take);
+            }
+            Event::Transcribed { .. } => {}
+            Event::Cancelled { take } | Event::NoSpeech { take } => self.end(take),
+            Event::Delivered { take, pasted, .. } => {
+                self.end(take);
+                if pasted.read_at.is_none() {
+                    self.error = Some("No app took the text.".into());
+                }
+            }
+            Event::Failed { take, error, .. } => {
+                self.end(take);
+                self.error = Some(format!("{error:#}"));
+            }
+            Event::Paused => self.paused = true,
+            Event::Resumed => self.paused = false,
+        }
+    }
+
+    fn end(&mut self, take: TakeId) {
+        self.processing.remove(&take);
+        self.recording.take_if(|recording| *recording == take);
+    }
+
+    pub fn status(&self) -> Status {
+        if self.recording.is_some() {
+            Status::Recording
+        } else if self.paused {
+            Status::Paused
+        } else if !self.processing.is_empty() {
+            Status::Processing
+        } else if let Some(message) = self.error.clone() {
+            Status::Error { message }
+        } else {
+            Status::Ready
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use anyhow::anyhow;
+    use rym::engine::Stage;
+    use rym::paste::Pasted;
+
+    use super::*;
+
+    const TIME: Duration = Duration::ZERO;
+
+    fn recording(take: u64) -> Event {
+        Event::Recording {
+            take: TakeId(take),
+            opened_in: TIME,
+        }
+    }
+
+    fn transcribing(take: u64) -> Event {
+        Event::Transcribing {
+            take: TakeId(take),
+            audio: TIME,
+        }
+    }
+
+    fn delivered(take: u64, read: bool) -> Event {
+        Event::Delivered {
+            take: TakeId(take),
+            pasted: Pasted {
+                read_at: read.then(Instant::now),
+                restored: true,
+            },
+            latency: TIME,
+        }
+    }
+
+    fn failed(take: u64) -> Event {
+        Event::Failed {
+            take: TakeId(take),
+            stage: Stage::Capture,
+            error: anyhow!("unplugged"),
+        }
+    }
+
+    fn error(message: &str) -> Status {
+        Status::Error {
+            message: message.into(),
+        }
+    }
+
+    #[test]
+    fn status_follows_the_takes() {
+        let take = TakeId;
+        let mut takes = Takes::default();
+        assert_eq!(takes.status(), Status::Ready);
+        for (event, status) in [
+            (recording(1), Status::Recording),
+            (transcribing(1), Status::Processing),
+            (recording(2), Status::Recording),
+            (delivered(1, true), Status::Recording),
+            (transcribing(2), Status::Processing),
+            (Event::NoSpeech { take: take(2) }, Status::Ready),
+            (recording(3), Status::Recording),
+            (Event::Cancelled { take: take(3) }, Status::Ready),
+            // A failure stays until the next recording, and does not hide a newer one.
+            (failed(4), error("unplugged")),
+            (recording(5), Status::Recording),
+            (transcribing(5), Status::Processing),
+            (recording(6), Status::Recording),
+            (delivered(5, false), Status::Recording),
+            (
+                Event::Cancelled { take: take(6) },
+                error("No app took the text."),
+            ),
+            (recording(7), Status::Recording),
+            (transcribing(7), Status::Processing),
+            (Event::Paused, Status::Paused),
+            (delivered(7, true), Status::Paused),
+            (Event::Resumed, Status::Ready),
+        ] {
+            let step = format!("{event:?}");
+            takes.on(event);
+            assert_eq!(takes.status(), status, "after {step}");
+        }
+    }
+}

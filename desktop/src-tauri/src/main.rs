@@ -1,0 +1,79 @@
+//! The menu bar app: a host for `rym::engine` with a tray icon and a Settings window.
+//!
+//! To add a feature, give it a module here for its commands and state, a section in
+//! `desktop/src/sections`, and its own file in the [`store::Store`].
+
+mod dictation;
+mod status;
+mod store;
+mod tray;
+
+use std::fs::{self, File, TryLockError};
+
+use anyhow::{Context, Result};
+use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder};
+
+use crate::dictation::Dictation;
+use crate::store::Store;
+
+fn main() -> Result<()> {
+    let Some(_lock) = claim_instance()? else {
+        eprintln!("RYM is already running");
+        return Ok(());
+    };
+    let store = Store::new(rym::data_dir()?.join("settings"));
+    let app = tauri::Builder::default()
+        .manage(store)
+        .manage(Dictation::default())
+        .invoke_handler(tauri::generate_handler![
+            dictation::status,
+            dictation::start_dictation,
+            dictation::set_paused,
+        ])
+        .setup(|app| {
+            app.set_activation_policy(ActivationPolicy::Accessory);
+            tray::create(app.handle())?;
+            dictation::start(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())?;
+    app.run(|app, event| match event {
+        // Without a code, this is the last window closing. Dictation goes on without one.
+        RunEvent::ExitRequested {
+            code: None, api, ..
+        } => api.prevent_exit(),
+        RunEvent::Reopen { .. } => show_settings(app),
+        // Every way out ends here: Quit in either menu, or a logout.
+        RunEvent::Exit => app.state::<Dictation>().release(),
+        _ => {}
+    });
+    Ok(())
+}
+
+/// Two apps would both type each transcript. Holds the lock until the file is dropped, and macOS
+/// releases it if the app crashes. `None` if another app has it.
+fn claim_instance() -> Result<Option<File>> {
+    let dir = rym::data_dir()?;
+    fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    let file = File::create(dir.join("app.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error).context("cannot lock app.lock"),
+    }
+}
+
+/// Call it on the main thread.
+fn show_settings(app: &AppHandle) {
+    let window = app.get_webview_window("settings").map_or_else(
+        || {
+            let config = app.config().app.windows.first();
+            let config = config.context("no Settings window in tauri.conf.json")?;
+            Ok(WebviewWindowBuilder::from_config(app, config)?.build()?)
+        },
+        anyhow::Ok,
+    );
+    if let Err(error) = window.and_then(|window| Ok(window.set_focus()?)) {
+        eprintln!("cannot open Settings: {error:#}");
+    }
+}

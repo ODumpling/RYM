@@ -1,0 +1,16 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { DictationSection } from "./sections/DictationSection";
+import "./settings.css";
+
+/** Settings from top to bottom. Each section loads and saves its own data. */
+const sections = [DictationSection];
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <h1>RYM Settings</h1>
+    {sections.map((Section) => (
+      <Section key={Section.name} />
+    ))}
+  </StrictMode>,
+);
