@@ -181,6 +181,7 @@ func measureFormatting(_ wav: URL, _ expected: String, rounds: Int) throws {
         page.text.string = ""
         try page.focus()
         var (released, arrived) = (Date(), Date())
+        let formatted = rym.count(lines[1])
         try rym.logs("release->pasted") {
             released = try hold(in: page) { pump(0.35) }
             try waitFor("the formatted text", timeout: 60) {
@@ -190,6 +191,7 @@ func measureFormatting(_ wav: URL, _ expected: String, rounds: Int) throws {
         }
         // The model has nothing to correct in this clip.
         try check("the text arrived once: \(page.text.string)", page.text.string == expected)
+        try check("the language model wrote it", rym.count(lines[1]) == formatted + 1)
         if round == 0 { continue }
         for (number, line) in lines.enumerated() {
             let last = rym.log.components(separatedBy: "\(line) ").last ?? ""

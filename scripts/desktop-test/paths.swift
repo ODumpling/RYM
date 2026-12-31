@@ -113,6 +113,8 @@ func testPaths(_ wav: URL, _ expected: String) throws {
     try app.setDefault("Plain")
     print("PASS Plain pastes the transcript, and without its language model Email offers it")
     try rym.quit()
+    // The next start empties it.
+    let firstLog = rym.log
 
     // MARK: With both
 
@@ -249,14 +251,23 @@ func testPaths(_ wav: URL, _ expected: String) throws {
         }
         try expectOffer("Could not format", "so RYM sent nothing", of: isCorrected)
         try check("a deleted mode sends nothing", service.requests.count == 8)
+        try check("the check of the key sends no text",
+            service.requests[0].head.hasPrefix("GET /v1/models/claude-haiku-5-5 ") && service.requests[0].body.isEmpty)
         for request in service.requests.dropFirst() {
             try check("a request has the words and the instructions",
                 request.body.contains(corrected) && request.body.contains("PROMPT-MARKER"))
         }
         // What RYM heard, the other modes, their texts, and what the user allowed only on this Mac.
-        for marker in [expected, "SELECTED", "COPIED", "Email", localPrompt, "ID-", "WRITTEN", "TextEdit", key] {
-            for request in service.requests {
-                try check("no request has \(marker)", !request.body.contains(marker))
+        for request in service.requests {
+            // Only this header may have the key.
+            let head = request.head.replacingOccurrences(of: "Authorization: Bearer \(key)", with: "")
+            for marker in [
+                expected, "SELECTED", "COPIED", "Cloud", "Email", localPrompt, "ID-", "WRITTEN", "TextEdit", key,
+            ] {
+                try check("no request has \(marker)", !(head + request.body).contains(marker))
+            }
+            for marker in [corrected, "Thursday", "PROMPT-MARKER"] {
+                try check("no header has \(marker)", !head.contains(marker))
             }
         }
         print("PASS a mode deleted during a take sends nothing, and no request had more than it may")
@@ -267,7 +278,7 @@ func testPaths(_ wav: URL, _ expected: String) throws {
     try rym.quit()
     try check("the history is off",
         !FileManager.default.fileExists(atPath: rym.folder.appending(path: "history.sqlite3").path))
-    var files = try contents(of: rym.folder, except: ["answer", "chosen.gguf"])
+    var files = try firstLog + contents(of: rym.folder, except: ["answer", "chosen.gguf"])
     for trace in ["Caches", "WebKit", "HTTPStorages", "Logs"] {
         let folder = URL.libraryDirectory.appending(path: "\(trace)/io.github.odumpling.rym")
         if FileManager.default.fileExists(atPath: folder.path) { files += try contents(of: folder) }
@@ -278,6 +289,6 @@ func testPaths(_ wav: URL, _ expected: String) throws {
         try check("\(marker) is in no file and not in the log", !files.contains(marker))
     }
     try check("the instructions are not in the log",
-        !rym.log.contains("PROMPT-MARKER") && !rym.log.contains(localPrompt))
+        ["PROMPT-MARKER", localPrompt].allSatisfy { !(firstLog + rym.log).contains($0) })
     print("PASS with the history off, no file or log has a word of a dictation, the extra text or the key")
 }

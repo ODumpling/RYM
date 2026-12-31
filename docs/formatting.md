@@ -48,7 +48,7 @@ A mode can also use the selected text and the clipboard, so that you can select 
 - **Only for this dictation.** RYM reads what is on once, when the take starts, and never asks macOS for the rest. It frees the text when the take ends or is cancelled. A language model that was cancelled frees it when it stops.
 - **The recording does not wait for it.** When the transcript is there, RYM waits up to 1 s more for an app that has not answered.
 - **Reading a selection changes nothing.** RYM asks for it through Accessibility and never presses Copy.
-- **It skips** password fields, a clipboard that its app marked as private, as password managers do, and a clipboard with a picture or files. Some apps do not say what is selected.
+- **It skips** password fields, a clipboard that its app marked as private, as password managers do, and a clipboard with files or without text, such as a picture alone. Some apps do not say what is selected.
 - **It reads at most 4,000 bytes of each**, about 650 English words. If the selected text is longer, RYM does not paste the result, because that would replace the part it did not read. The overlay offers it instead.
 - **The overlay says what RYM uses**, or why it cannot, from the recording to the end of the formatting.
 - **A language model can follow orders in it**, although RYM tells it not to. The [model on this Mac](language-model.md#why-this-model) often did in our tests, and we have not tested Claude. Read the result if you did not write the extra text yourself.

@@ -61,7 +61,7 @@ Not tested:
 
 1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the zip take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
 2. In a fresh clone, run `scripts/package.sh` with `APPLE_SIGNING_IDENTITY` set to a Developer ID Application identity.
-3. Run `scripts/test.sh`, the [offline check](#offline) and the steps on a [clean Mac](#clean-mac). Fill in the tables above.
+3. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud` and `paths`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac). Fill in the tables above.
 
 `scripts/package.sh` never uploads anything. These steps are left to the maintainer:
 
