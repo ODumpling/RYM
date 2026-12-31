@@ -73,6 +73,7 @@ impl<R: Read + Seek> Reader<R> {
             mels,
             encoding,
         ] = self.u32s()?;
+        ensure!(encoding <= i32::MAX as u32, "unknown kind of model");
         let encoding = encoding % 1000; // the rest is the version of the quantization
         ensure!(
             (51_864..=51_866).contains(&vocab)
@@ -84,7 +85,9 @@ impl<R: Read + Seek> Reader<R> {
                 && audio_heads == text_heads
                 && u64::from(audio_heads) * 64 == audio_state.into()
                 && [80, 128].contains(&mels)
-                && ENCODINGS.iter().any(|known| known.file == encoding),
+                && ENCODINGS.iter().any(|known| {
+                    known.file == encoding && u64::from(audio_state).is_multiple_of(known.block)
+                }),
             "unknown kind of model"
         );
 
@@ -132,7 +135,10 @@ impl<R: Read + Seek> Reader<R> {
             .find(|known| known.tensor == kind && (known.block == 1 || known.file == encoding))
             .context("wrong tensor")?;
         let values: u64 = shape.iter().map(|&length| u64::from(length)).product();
-        ensure!(values.is_multiple_of(kind.block), "wrong tensor");
+        ensure!(
+            u64::from(shape[0]).is_multiple_of(kind.block),
+            "wrong tensor"
+        );
         self.0
             .seek_relative((values / kind.block * kind.block_bytes).try_into()?)?;
         Ok(())
@@ -218,7 +224,8 @@ mod tests {
             ("tensor encoding", first_tensor + 8),
             ("shape", first_tensor + 12),
         ] {
-            for value in [0x4040_4040u32, u32::MAX] {
+            // The last one is negative and ends in 008, like a valid encoding.
+            for value in [0x4040_4040u32, u32::MAX, 4_000_000_008] {
                 let mut bad = good.clone();
                 bad[at..at + 4].copy_from_slice(&value.to_le_bytes());
                 assert!(check(Cursor::new(&bad)).is_err(), "{what} = {value}");

@@ -35,7 +35,7 @@ In the app, open Settings and choose one:
 - Download gets the default model, `ggml-large-v3-turbo-q5_0.bin` (574 MB), from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). RYM installs it only if its SHA-256 matches the one Hugging Face publishes. An interrupted download starts from the beginning.
 - Choose File uses a whisper.cpp model that you already have, from where it is. This works offline.
 
-RYM loads and tests a new model before it lets go of the old one. If the file is missing or damaged, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed. The download is the only thing RYM uses the network for.
+RYM loads and tests a new model before it lets go of the old one. If the file is missing or does not load, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed. The download is the only thing RYM uses the network for.
 
 For the command-line tool, use the default model that the app downloaded, or get it yourself:
 
