@@ -44,13 +44,13 @@ If an app stalls for some milliseconds while it plays, a tap can go wrong for as
 
 `src/meeting/stuck.rs` watches for that. If the system audio is exactly zero for 1 s while any app has its output open, or is cut five times in a second, RYM opens a second tap and changes over at its first buffer. If the new tap has sound within 50 ms, the zeros before it were a loss, and RYM reports them as `Dropped`. Else the app may just be silent, and RYM looks again after 2 s, 4 s and so on, at last once a minute, until something is heard.
 
-A silent app thus costs little. In the first minute of one, RYM opened a new tap 1, 3, 7, 16, 32 and 64 s after the start. None left a gap, and the indicator of macOS did not change. Nothing plays then that the user could hear break. With a sound that stopped and came back 28 times in 73 s, RYM opened a tap each time, and no tone was lost or cut by it. RYM used about 4% of a core, with or without that.
+A silent app thus costs little. In the first minute of one, RYM opened a new tap 1, 3, 7, 16, 32 and 64 s after the start. None left a gap, and the indicator of macOS did not change. Nothing plays then that the user could hear break. With a sound that stopped and came back 28 times in 73 s, RYM opened a tap each time, and no tone was lost or cut by it. RYM used 3 to 4% of a core then.
 
 Some things remain:
 
-- Up to about 1.3 s of the app's sound is lost, as a `Dropped`.
-- If one app is lost while another one goes on, RYM does not notice until the other one is quiet too, or the sound is cut.
-- If the app was silent for some seconds before it was lost, or was cut and not silent, the lost part is on the track as silence.
+- Up to about 1.3 s of the app's sound is lost, as a `Dropped`. The longest in the test runs was 1.2 s. It can take up to a minute if the app stalls after a long silence, before it is heard again.
+- **One app can go missing unnoticed while another one plays**, for as long as the other one does. No event tells of it. RYM notices when the other one is quiet too, or if the sound is cut. This was seen in 1 of 13 test runs, one with a build beside it. A tap for each app could tell.
+- If the app was silent for some seconds before it was lost, was cut and not silent, or ended before the new tap was open, the lost part is on the track as silence.
 - A real silence of 1.0 to 1.3 s can be reported as a `Dropped`, if it ends just when the new tap opens. That was so for 2 of the 28 above.
 
 ## Decisions
@@ -72,7 +72,7 @@ In a virtual machine with macOS 26.6, on 2026-12-31, with BlackHole 2ch as the m
 | Tones during a pause of 2.4 s | No buffer from the pause, silence on both sides of it, and no trace of the tones, on both tracks |
 | A tone from before a mute until after it | On the microphone track up to the mute and again after it, and all of it on the system track |
 | A second input appears, becomes the default and is removed | The microphone track goes on with the new one, then with the old one |
-| The default output changes and changes back | No gap in the system track |
+| The default output changes while one app plays on the old one and another starts on the new one | Both on the system track, unless the tap [loses one](#a-tap-can-lose-an-app). RYM has it back once the other one is quiet |
 | The device in use for both changes to 16 kHz, as a Bluetooth headset can | The tone keeps its pitch on both tracks |
 | An app that stalls for 40 ms, until the tap loses it, at least six times | The microphone, on the same virtual device, hears all of it. The system track has it again within 1.6 s each time, and reports the loss |
 | A dictation during the meeting | Its text is pasted once. No gap in the meeting |

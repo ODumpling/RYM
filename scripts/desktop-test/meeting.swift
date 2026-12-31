@@ -413,21 +413,27 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     let moved = now()
     let call = try Tone(700, on: nil, in: folder)
     pump(1.5)
+    call.stop()
+    let alone = now()
+    // Long enough for RYM to notice it if the tap has lost the first app.
+    pump(3)
+    music.stop()
+    let played = now()
+
     // As a headset does once its microphone is in use.
     let rate = audio(microphone, kAudioDevicePropertyNominalSampleRate, 0.0) ?? 0
+    let changing = now()
+    let voice = try Tone(700, on: nil, in: folder)
+    pump(1)
     try setRate(microphone, 16_000)
     defer { try? setRate(microphone, rate) }
     pump(1.5)
     let slower = now()
     pump(1.5)
-    call.stop()
+    voice.stop()
     try setRate(microphone, rate)
-    try setDefault(kAudioHardwarePropertyDefaultOutputDevice, output)
     pump(1)
-    music.stop()
-    let played = now()
     // An app that stalls while it plays. A tap can lose its sound then, but the user does not.
-    try setDefault(kAudioHardwarePropertyDefaultOutputDevice, microphone)
     let song = folder.appending(path: "song.wav")
     try write((0..<(16_000 * 34)).map { Int16(6000 * sin(Double($0) * 900 * 2 * .pi / 16_000)) }, to: song)
     let app = Process()
@@ -532,14 +538,26 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     try hears(500, "microphone", unplugged, unplugged + 1_400_000_000)
     let whys = recorded.of("microphone", "off").map { $0.why! }
     print("PASS a headset is followed when it comes and when it goes: \(whys)")
-    try hears(1200, "system", playing, played)
-    try hears(700, "system", moved, moved + 1_500_000_000)
+    try hears(1200, "system", playing, moved)
+    try hears(1200, "system", played - 1_000_000_000, played)
+    try hears(700, "microphone", moved, alone)
+    let levels = [1200.0, 700].map { recorded.median($0, "system", moved + margin, alone - margin / 4) }
+    if levels[0] < 0.1 {
+        // A known limit. RYM notices it as soon as the other app is quiet.
+        let found = recorded.of("system", "dropped").contains {
+            $0.at > alone - margin && $0.at < played && $0.to! - $0.at > 500_000_000
+        }
+        try check("the system track lost the first app because of its tap, which RYM then replaced", found)
+        print("  the tap lost the first app while the second one played")
+    } else if levels[1] < 0.1 {
+        print("  the tap lost the second app while the first one played")
+    }
     for track in ["microphone", "system"] {
         try hears(700, track, slower, slower + 1_500_000_000)
         // At three times the speed, if the new rate were read as the old one.
-        try hears(2100, track, moved, played, false)
+        try hears(2100, track, changing, stalling, false)
     }
-    let gaps = recorded.events.filter { $0.track == "system" && $0.at > playing && $0.at < played }
+    let gaps = recorded.events.filter { $0.track == "system" && $0.at > playing && $0.at < stalling }
     print("  the system track had \(gaps.filter { $0.kind == "dropped" }.count) gaps then")
     try check("the system track went on", recorded.of("system", "on").count == 2)
     print("PASS a change of the output does not end the system track")

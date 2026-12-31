@@ -17,8 +17,10 @@ const LAST: Duration = Duration::from_secs(60);
 
 /// A loud sample and then this many zeros are a cut. Sound that ends by itself fades.
 const CUT: usize = 64;
-/// So many cuts in a second are suspicious too.
+/// So many cuts in a second are suspicious too. If a new tap hears them as well, they can be of the
+/// app itself, and the next look takes twice as long each time.
 const CUTS: usize = 5;
+const FIRST_CUTS: Duration = Duration::from_millis(500);
 const SECOND: Duration = Duration::from_secs(1);
 
 /// If a new tap has sound within this time, the zeros before it were a loss. A longer time would
@@ -36,8 +38,12 @@ pub struct Watch {
     renewed: Option<HostTime>,
     /// When a new tap took over, if all was zero since.
     fresh: Option<HostTime>,
+    /// How long a silence may last, and cuts after a new tap. They are apart: a tap that was new
+    /// because of cuts can lose the app too.
     patience: Duration,
+    patience_with_cuts: Duration,
     cuts: VecDeque<HostTime>,
+    last_cut: Option<HostTime>,
     zeros: usize,
     was_loud: bool,
     held: Vec<Range<HostTime>>,
@@ -61,7 +67,9 @@ impl Watch {
             renewed: None,
             fresh: None,
             patience: FIRST,
+            patience_with_cuts: FIRST_CUTS,
             cuts: VecDeque::new(),
+            last_cut: None,
             zeros: 0,
             was_loud: false,
             held: Vec::new(),
@@ -79,6 +87,7 @@ impl Watch {
                 self.zeros += 1;
                 if self.zeros == CUT && self.was_loud {
                     self.cuts.push_back(at);
+                    self.last_cut = Some(at);
                 }
             } else {
                 is_zero = false;
@@ -94,8 +103,9 @@ impl Watch {
             self.heard = Some(at);
             self.has_heard = true;
             self.fresh = None;
-            if self.cuts.is_empty() {
-                self.patience = FIRST;
+            self.patience = FIRST;
+            if self.last_cut.is_none_or(|cut| at - cut > SECOND) {
+                self.patience_with_cuts = FIRST_CUTS;
             }
             // Without the held zeros, the timeline reports the hole.
             let held = std::mem::take(&mut self.held);
@@ -125,14 +135,23 @@ impl Watch {
 
     /// Whether a new tap should hear more, if any app plays.
     pub fn suspects(&self) -> bool {
-        let is_due = |since: HostTime| self.now - since >= self.patience;
-        let is_silent = self.heard.max(self.renewed).is_some_and(is_due);
-        is_silent || self.cuts.len() >= CUTS && self.renewed.is_none_or(is_due)
+        let is_due = |since: HostTime| self.now - since >= self.patience_with_cuts;
+        self.is_silent() || self.cuts.len() >= CUTS && self.renewed.is_none_or(is_due)
+    }
+
+    fn is_silent(&self) -> bool {
+        let since = self.heard.max(self.renewed);
+        since.is_some_and(|since| self.now - since >= self.patience)
     }
 
     /// A new tap was opened.
     pub fn renew(&mut self) {
-        self.patience = (self.patience * 2).min(LAST);
+        let patience = if self.is_silent() {
+            &mut self.patience
+        } else {
+            &mut self.patience_with_cuts
+        };
+        *patience = (*patience * 2).min(LAST);
         self.renewed = Some(self.now);
         self.cuts.clear();
     }
@@ -190,7 +209,35 @@ mod tests {
         assert!(!watch.suspects());
         hear(&mut watch, 2, 0.1, 0);
         assert!(!watch.suspects());
-        assert_eq!(watch.patience, FIRST);
+        hear(&mut watch, 3, 0.1, 0);
+        assert_eq!(watch.patience_with_cuts, FIRST_CUTS);
+    }
+
+    #[test]
+    fn an_app_that_cuts_its_own_sound_is_looked_at_less_and_less() {
+        let mut watch = Watch::new();
+        let mut looks = Vec::new();
+        for second in 1..60 {
+            hear(&mut watch, second, 0.1, 300);
+            if watch.suspects() {
+                watch.renew();
+                looks.push(second);
+            }
+        }
+        assert_eq!(looks, [1, 2, 4, 8, 16, 32]);
+    }
+
+    #[test]
+    fn a_tap_that_is_new_because_of_cuts_can_lose_the_app_too() {
+        let mut watch = Watch::new();
+        hear(&mut watch, 1, 0.1, 300);
+        watch.renew();
+        watch.hear(
+            HostTime(2_000_000_000)..HostTime(2_010_000_000),
+            &[0.1; 480],
+        );
+        hear(&mut watch, 3, 0.0, 0);
+        assert!(watch.suspects());
     }
 
     #[test]

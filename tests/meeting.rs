@@ -524,7 +524,9 @@ fn a_tap_that_still_closes_adds_nothing_to_the_next_one() {
     hardware.wait_for_close();
     wait(80);
     let back = HostTime::now();
-    hardware.0.lock().unwrap().working = 0;
+    // Only the new one hears it.
+    let new = hardware.opened();
+    hardware.0.lock().unwrap().working = new;
     wait(500);
     meeting.stop();
     let events: Vec<_> = events.collect();
@@ -557,6 +559,8 @@ fn sound_after_a_pause_does_not_undo_the_silence_before_it() {
     wait(15);
     let paused = HostTime::now();
     meeting.pause();
+    // So that no buffer has sound from both sides of the pause.
+    wait(12);
     hardware.0.lock().unwrap().working = 0;
     wait(400);
     meeting.stop();
