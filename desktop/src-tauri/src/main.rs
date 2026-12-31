@@ -4,6 +4,8 @@
 //! `desktop/src/sections`, and its own file in the [`store::Store`].
 
 mod dictation;
+mod download;
+mod model;
 mod status;
 mod store;
 mod tray;
@@ -14,6 +16,7 @@ use anyhow::{Context, Result};
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder};
 
 use crate::dictation::Dictation;
+use crate::model::Model;
 use crate::store::Store;
 
 fn main() -> Result<()> {
@@ -23,17 +26,24 @@ fn main() -> Result<()> {
     };
     let store = Store::new(rym::data_dir()?.join("settings"));
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(store)
         .manage(Dictation::default())
+        .manage(Model::default())
         .invoke_handler(tauri::generate_handler![
             dictation::status,
             dictation::start_dictation,
             dictation::set_paused,
+            model::model,
+            model::choose_model,
+            model::use_default_model,
+            model::download_model,
+            model::cancel_download,
         ])
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             tray::create(app.handle())?;
-            dictation::start(app.handle());
+            dictation::start(app.handle(), true);
             Ok(())
         })
         .build(tauri::generate_context!())?;
@@ -44,7 +54,10 @@ fn main() -> Result<()> {
         } => api.prevent_exit(),
         RunEvent::Reopen { .. } => show_settings(app),
         // Every way out ends here: Quit in either menu, or a logout.
-        RunEvent::Exit => app.state::<Dictation>().release(),
+        RunEvent::Exit => {
+            app.state::<Dictation>().release();
+            app.state::<Model>().release();
+        }
         _ => {}
     });
     Ok(())

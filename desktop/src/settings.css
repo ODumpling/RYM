@@ -72,6 +72,21 @@ h2 {
   margin-top: 6px;
 }
 
+.row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.row progress {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.row .numbers {
+  font-variant-numeric: tabular-nums;
+}
+
 button {
   flex-shrink: 0;
   min-height: 24px;
@@ -85,4 +100,10 @@ button {
 
 button:active {
   filter: brightness(0.9);
+}
+
+/* Unlike `disabled`, this keeps the keyboard focus. */
+button[aria-disabled="true"] {
+  color: var(--secondary);
+  filter: none;
 }

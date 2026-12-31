@@ -118,3 +118,17 @@ fn a_missing_model_says_how_to_get_it() {
     assert!(stderr.contains("curl -L"), "{stderr}");
     assert!(stderr.contains("/resolve/main/ggml-tiny.bin"), "{stderr}");
 }
+
+#[test]
+fn a_cut_off_model_fails_cleanly() {
+    let model = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cut-off.bin");
+    // A clone on APFS, so it takes no time and no space.
+    std::fs::copy(rym::transcribe::default_model().unwrap(), &model).unwrap();
+    let file = std::fs::File::options().write(true).open(&model).unwrap();
+    file.set_len(file.metadata().unwrap().len() - 1).unwrap();
+    let output = rym_transcribe(&[&fixture(), "--model".as_ref(), &model]);
+    std::fs::remove_file(&model).unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("the file is incomplete"), "{stderr}");
+}

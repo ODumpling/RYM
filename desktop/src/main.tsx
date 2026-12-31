@@ -1,10 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { DictationSection } from "./sections/DictationSection";
+import { ModelSection } from "./sections/ModelSection";
 import "./settings.css";
 
 /** Settings from top to bottom. Each section loads and saves its own data. */
-const sections = [DictationSection];
+const sections = [DictationSection, ModelSection];
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
