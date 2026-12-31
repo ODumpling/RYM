@@ -1,7 +1,7 @@
 import { useLive } from "./live";
 
 /** These mirror src-tauri/src/library.rs. */
-export type Purpose = "speech" | "formatting";
+export type Purpose = "speech" | "formatting" | "speakers";
 export type Model = {
   /** Identifies it within its purpose. */
   path: string;

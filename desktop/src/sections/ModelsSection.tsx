@@ -17,6 +17,10 @@ const purposes: Record<Purpose, { title: string; about: string }> = {
     title: "Language model",
     about: "Cleans up or rewrites your dictations, in a mode that uses it.",
   },
+  speakers: {
+    title: "Speaker model",
+    about: "Finds out who speaks when in a meeting. It never knows a name.",
+  },
 };
 
 export function ModelsSection() {

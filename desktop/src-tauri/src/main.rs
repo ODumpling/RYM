@@ -20,6 +20,7 @@ mod panel;
 mod permissions;
 mod preview;
 mod shortcuts;
+mod speaker_model;
 mod status;
 mod store;
 mod tray;
@@ -45,6 +46,7 @@ use crate::model::Model;
 use crate::modes::Modes;
 use crate::preview::Preview;
 use crate::shortcuts::ShortcutSettings;
+use crate::speaker_model::SpeakerModel;
 use crate::store::Store;
 use crate::vocabulary::Vocabulary;
 
@@ -71,6 +73,7 @@ fn main() -> Result<()> {
         .manage(Model::default())
         .manage(LastTranscript::default())
         .manage(LanguageModel::default())
+        .manage(SpeakerModel::default())
         .manage(Cloud::default())
         .manage(Meetings::default())
         // Without a window at launch, the activation would wait for the overlay and take the keyboard.
