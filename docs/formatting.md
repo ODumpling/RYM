@@ -26,6 +26,21 @@ Between the transcript and the paste, a language model can write a take in the s
 - **A new take waits its turn.** It records at once, but is transcribed after the earlier one has ended. So the texts arrive in the order you spoke them, and a take never takes away the formatting of another.
 - **The paste is as careful as without formatting.** RYM remembers the field at the start of the take and compares it just before the paste. If you typed or selected something in the same field meanwhile, the text goes there.
 
+## Instructions to start from
+
+Each of these did what it says with the [model on this Mac](language-model.md), in a test that you can [repeat](../README.md#tests). None was tried with Claude.
+
+| For | Instructions | Extra text |
+| --- | --- | --- |
+| Clean text | Remove filler words and repetitions. Fix punctuation and capitals. | |
+| An email | Write an email to the person I name, with a greeting. Add no facts and no questions. Sign it with Alex. | |
+| A list | Write a list with one short item per line. Start each line with a dash. | |
+| Changing a text: "make this shorter", "turn this into a list" | Keep the language and every fact. Write no greeting unless there is one. | Selected text |
+
+- Speak to the person: "Hi Mark, the meeting moves to Thursday". Without a name, the email began with "Dear [Name]".
+- Say what the model must not add. With "Write a short, polite email with a greeting", it asked for "any other supplies we might need", which nobody had said.
+- Read a translation. Of six dictations translated to German, one said "two kinds of bread" for "two loaves of bread", and three had a mistake in the grammar.
+
 ## Extra text
 
 A mode can also use the selected text and the clipboard, so that you can select a paragraph and say "make this shorter". Each has its own switch in the mode, and both are off at first. For a mode without a language model, RYM reads neither, whatever the switches say.
