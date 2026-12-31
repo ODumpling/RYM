@@ -37,7 +37,7 @@ func testLanguageModel() throws {
     func helpers() throws -> [pid_t] {
         let list = Process(), output = Pipe()
         list.executableURL = URL(filePath: "/usr/bin/pgrep")
-        list.arguments = ["-P", "\(rym.process.processIdentifier)", "-x", "rym-language-model"]
+        list.arguments = ["-P", "\(rym.pid)", "-x", "rym-language-model"]
         list.standardOutput = output
         try list.run()
         let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -55,7 +55,7 @@ func testLanguageModel() throws {
         guard let shots = ProcessInfo.processInfo.environment["RYM_SCREENSHOTS"] else { return }
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
         let window = list?.first {
-            $0[kCGWindowOwnerPID as String] as? pid_t == rym.process.processIdentifier
+            $0[kCGWindowOwnerPID as String] as? pid_t == rym.pid
                 && $0[kCGWindowLayer as String] as? Int == 0
         }
         guard let id = window?[kCGWindowNumber as String] as? Int else { return }
@@ -78,7 +78,7 @@ func testLanguageModel() throws {
         """
     let page = Page("language model page")
     defer { page.window.close() }
-    var overlay: Overlay { Overlay(pid: rym.process.processIdentifier) }
+    var overlay: Overlay { Overlay(pid: rym.pid) }
     /// Dictates with the paragraph selected, and returns when the model has its turn.
     func dictate() throws {
         try page.focus()

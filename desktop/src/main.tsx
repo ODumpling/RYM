@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppsSection } from "./sections/AppsSection";
+import { CloudSection } from "./sections/CloudSection";
 import { DictationSection } from "./sections/DictationSection";
 import { HistorySection } from "./sections/HistorySection";
 import { LanguageModelSection } from "./sections/LanguageModelSection";
@@ -16,6 +17,7 @@ const sections = [
   DictationSection,
   PermissionsSection,
   ModelSection,
+  CloudSection,
   ShortcutsSection,
   LanguageModelSection,
   ModesSection,

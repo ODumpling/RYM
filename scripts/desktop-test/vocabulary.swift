@@ -28,7 +28,7 @@ func testVocabulary(_ wav: URL, _ expected: String) throws {
                     let units = Array(characters.utf16)
                     event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
                 }
-                event.postToPid(rym.process.processIdentifier)
+                event.postToPid(rym.pid)
             }
         }
         for _ in value() ?? "" { type(51, nil) }

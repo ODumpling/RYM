@@ -30,7 +30,7 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     try page.focus()
     try hold(in: page) { pump(0.4) }
     try waitFor("the plain transcript") { page.text.string == expected }
-    let bareOverlay = Overlay(pid: bare.process.processIdentifier)
+    let bareOverlay = Overlay(pid: bare.pid)
     try waitFor("the notice") { bareOverlay.text.hasPrefix("Pasted without the mode") }
     try picture("without a language model", bare, .statusBar)
     try page.checkFocus("next to the notice")
@@ -44,7 +44,7 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     defer { rym.stop() }
     try rym.start()
     let app = App(rym)
-    let overlay = Overlay(pid: rym.process.processIdentifier)
+    let overlay = Overlay(pid: rym.pid)
     let answer = rym.answer!
     func reply(_ text: String) throws { try Data(text.utf8).write(to: answer, options: .atomic) }
     func pressInMenu(_ name: String) throws {

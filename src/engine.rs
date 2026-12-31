@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Error, Result, anyhow};
 
 use crate::audio::{Clip, Level, Recording, Source};
-use crate::context::{self, Access, Outcome, Reading, Sources, Summary};
+use crate::context::{self, Access, Outcome, Place, Reading, Sources, Summary};
 use crate::format::{Answer, Formatter, Provider, Running, quietly};
 use crate::hotkey;
 use crate::mode::{CustomMode, Mode, PickMode};
@@ -65,6 +65,8 @@ pub enum Event {
     /// A provider formats the transcript. This can take many seconds, and `cancel` ends it.
     Formatting {
         take: TakeId,
+        /// Whether the text leaves this Mac.
+        place: Place,
         /// What the provider got besides the transcript.
         context: Summary,
     },
@@ -632,6 +634,7 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
                 let summary = context.summary();
                 let _ = events.send(Event::Formatting {
                     take,
+                    place: provider.place,
                     context: summary,
                 });
                 let started = Instant::now();

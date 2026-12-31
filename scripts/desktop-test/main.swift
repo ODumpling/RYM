@@ -19,6 +19,7 @@ let tests: KeyValuePairs = [
     "formatting": { try testFormatting(wav, expected) },
     "apps": { try testApps(wav, expected) },
     "context": { try testContext(wav, expected) },
+    "cloud": { try testCloud(wav, expected) },
     "history": { try testHistory(wav, expected) },
     "vocabulary": { try testVocabulary(wav, expected) },
     "language-model": { try testLanguageModel() },

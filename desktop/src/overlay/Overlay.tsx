@@ -9,7 +9,8 @@ type Shown = { id: number; take: number; view: View; mode: string | null };
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
 type View =
   | { state: "hidden" | "pasting" }
-  | { state: "recording" | "transcribing" | "formatting"; context: string[] }
+  | { state: "recording" | "transcribing"; context: string[] }
+  | { state: "formatting"; remote: boolean; context: string[] }
   | Notice;
 
 type Notice = { state: "notice"; title: string; detail: string; canCopy: boolean };
@@ -57,7 +58,7 @@ function Content({ take, view, mode }: Shown) {
     case "formatting":
       return (
         <>
-          <Busy text="Formatting…" hint="Esc to cancel" />
+          <Busy text={view.remote ? "Formatting at Anthropic…" : "Formatting…"} hint="Esc to cancel" />
           <Context lines={view.context} />
         </>
       );

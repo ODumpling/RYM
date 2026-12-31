@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useLive } from "../live";
+import type { Cloud } from "./CloudSection";
 import type { LanguageModel } from "./LanguageModelSection";
 
 /** These mirror src/mode.rs. */
@@ -37,6 +38,7 @@ const blank: Draft = {
 export function ModesSection() {
   const modes = useLive<Modes>("modes");
   const chosen = useLive<LanguageModel>("language_model")?.model;
+  const hasKey = useLive<Cloud>("cloud")?.hasKey;
   const [draft, setDraft] = useState<Draft>();
   const create = useRef<HTMLButtonElement>(null);
 
@@ -58,6 +60,7 @@ export function ModesSection() {
       key={draft.id}
       draft={draft}
       hasLocalModel={!!chosen}
+      hasKey={!!hasKey}
       close={() => setDraft(undefined)}
     />
   );
@@ -127,12 +130,7 @@ function Choice(props: {
   children: string;
 }) {
   const { id, name, selected, mode, children } = props;
-  const sources = [
-    mode && mode.context.selected_text !== "off" && "selected text",
-    mode && mode.context.clipboard !== "off" && "clipboard",
-  ].filter(Boolean);
-  let details = sources.length > 0 && `May read: ${sources.join(", ")}`;
-  if (mode?.model === "off") details = "No language model, so it pastes the plain transcript";
+  const details = mode && describe(mode);
   return (
     <label className="choice">
       <input
@@ -157,8 +155,34 @@ function Choice(props: {
   );
 }
 
-function Editor(props: { draft: Draft; hasLocalModel: boolean; close: () => void }) {
-  const { draft, hasLocalModel, close } = props;
+/** What the mode uses, and where it goes. */
+function describe({ model, context }: Mode) {
+  const allowed = (access: Access) => mayUse(model, access);
+  const sources = [
+    allowed(context.selected_text) && "selected text",
+    allowed(context.clipboard) && "clipboard",
+  ].filter(Boolean);
+  switch (model) {
+    case "off":
+      return "No language model, so it pastes the plain transcript";
+    case "local":
+      return sources.length > 0 && `May read: ${sources.join(", ")}`;
+    case "cloud":
+      return `Sends to Anthropic: ${["your words", "instructions", ...sources].join(", ")}`;
+  }
+}
+
+/** Reading a text on this Mac does not allow sending it. */
+const mayUse = (model: ModelChoice, access: Access) =>
+  model === "cloud" ? access === "remote" : access !== "off";
+
+function Editor(props: {
+  draft: Draft;
+  hasLocalModel: boolean;
+  hasKey: boolean;
+  close: () => void;
+}) {
+  const { draft, hasLocalModel, hasKey, close } = props;
   const [name, setName] = useState(draft.name);
   const [prompt, setPrompt] = useState(draft.prompt);
   const [examples, setExamples] = useState(draft.examples);
@@ -196,6 +220,7 @@ function Editor(props: { draft: Draft; hasLocalModel: boolean; close: () => void
         >
           <option value="off">None</option>
           <option value="local">On this Mac</option>
+          <option value="cloud">Anthropic</option>
         </select>
       </label>
       <div id="about-model">
@@ -204,6 +229,14 @@ function Editor(props: { draft: Draft; hasLocalModel: boolean; close: () => void
           <p>
             Your words stay on this Mac.
             {!hasLocalModel && " Choose a file under “Language model” before you use this mode."}
+          </p>
+        )}
+        {model === "cloud" && (
+          <p>
+            For each dictation in this mode, RYM sends your words, the instructions, the examples
+            and the extra text that you allow below to Anthropic, at api.anthropic.com. It never
+            sends your voice.
+            {!hasKey && " Add an API key under “Anthropic” before you use this mode."}
           </p>
         )}
       </div>
@@ -256,9 +289,14 @@ function Editor(props: { draft: Draft; hasLocalModel: boolean; close: () => void
         Add Example
       </button>
       <fieldset aria-describedby="about-context">
-        <legend>Extra text this mode may read</legend>
+        <legend>
+          {model === "cloud"
+            ? "Extra text this mode may send to Anthropic"
+            : "Extra text this mode may read"}
+        </legend>
         <Source
           name="Selected text"
+          model={model}
           access={context.selected_text}
           change={(selected_text) => setContext({ ...context, selected_text })}
         >
@@ -266,17 +304,29 @@ function Editor(props: { draft: Draft; hasLocalModel: boolean; close: () => void
         </Source>
         <Source
           name="Clipboard"
+          model={model}
           access={context.clipboard}
           change={(clipboard) => setContext({ ...context, clipboard })}
         >
           The text that you copied last.
         </Source>
-        <p id="about-context">
-          {model === "off"
-            ? "RYM reads neither while this mode has no language model."
-            : "RYM reads them only when you dictate in this mode, processes them on this Mac and " +
-              "does not save them. It never reads password fields."}
-        </p>
+        <div id="about-context">
+          <p>
+            {model === "off" && "RYM reads neither while this mode has no language model."}
+            {model === "local" &&
+              "RYM reads them only when you dictate in this mode, processes them on this Mac and " +
+                "does not save them. It never reads password fields."}
+            {model === "cloud" &&
+              "RYM reads them only when you dictate in this mode, sends them to Anthropic with your " +
+                "words and does not save them. It never reads password fields."}
+          </p>
+          {model !== "off" && (
+            <p>
+              Text that you select or copy can change the result. Check the result if you did not
+              write that text yourself.
+            </p>
+          )}
+        </div>
       </fieldset>
       <p role="status">{problem}</p>
       <div className="actions">
@@ -291,19 +341,21 @@ function Editor(props: { draft: Draft; hasLocalModel: boolean; close: () => void
 
 function Source(props: {
   name: string;
+  model: ModelChoice;
   access: Access;
   change: (access: Access) => void;
   children: string;
 }) {
   const about = useId();
+  const allowed = props.model === "cloud" ? "remote" : "local";
   return (
     <label className="choice">
       <input
         type="checkbox"
         aria-label={props.name}
         aria-describedby={about}
-        checked={props.access !== "off"}
-        onChange={(e) => props.change(e.target.checked ? "local" : "off")}
+        checked={mayUse(props.model, props.access)}
+        onChange={(e) => props.change(e.target.checked ? allowed : "off")}
       />
       <span>
         <strong>{props.name}</strong>

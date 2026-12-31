@@ -80,7 +80,7 @@ func testContext(_ wav: URL, _ expected: String) throws {
     try page.focus()
     var promise = Promise(copied)
     fill("before \(selected) after", select: NSRange(location: 7, length: selected.utf16.count))
-    let bareOverlay = Overlay(pid: bare.process.processIdentifier)
+    let bareOverlay = Overlay(pid: bare.pid)
     try hold(in: page) {
         pump(0.6)
         try check("nobody read the clipboard", promise.reads == 0)
@@ -97,7 +97,7 @@ func testContext(_ wav: URL, _ expected: String) throws {
     defer { rym.stop() }
     try rym.start()
     let app = App(rym)
-    let overlay = Overlay(pid: rym.process.processIdentifier)
+    let overlay = Overlay(pid: rym.pid)
     let answer = rym.answer!
     func reply(_ text: String) throws { try Data(text.utf8).write(to: answer, options: .atomic) }
     /// Returns while RYM waits for the answer.
@@ -229,7 +229,7 @@ func testContext(_ wav: URL, _ expected: String) throws {
 }
 
 /// Every file in the data folder as one text, with the log. Not the models, which are a link.
-private func contents(of folder: URL) throws -> String {
+func contents(of folder: URL) throws -> String {
     let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])!
     var all = ""
     for case let file as URL in files where file.lastPathComponent != "models" {

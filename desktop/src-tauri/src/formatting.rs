@@ -19,18 +19,28 @@ use rym::mode::{CustomMode, Mode, ModelChoice};
 use rym::paste;
 use tauri::AppHandle;
 
-use crate::language_model;
+use crate::{cloud, language_model};
 
 /// What applies this mode: only what the user chose for it, so nothing ever stands in for a model on
 /// this Mac that fails.
 pub fn provider(app: &AppHandle, mode: &CustomMode) -> Option<Provider> {
+    let local = || match format_file() {
+        Some(file) => Provider::new(Place::Local, move |request| wait_for(file, request)),
+        None => language_model::provider(app),
+    };
+    choose(mode, local, || cloud::provider(app))
+}
+
+/// The tests have providers of their own.
+pub fn choose(
+    mode: &CustomMode,
+    local: impl FnOnce() -> Provider,
+    cloud: impl FnOnce() -> Provider,
+) -> Option<Provider> {
     match mode.model {
         ModelChoice::Off => None,
-        ModelChoice::Local => Some(match format_file() {
-            Some(file) => Provider::new(Place::Local, move |request| wait_for(file, request)),
-            None => language_model::provider(app),
-        }),
-        ModelChoice::Cloud => None,
+        ModelChoice::Local => Some(local()),
+        ModelChoice::Cloud => Some(cloud()),
     }
 }
 
@@ -39,7 +49,7 @@ fn place(mode: &CustomMode) -> Option<Place> {
     match mode.model {
         ModelChoice::Off => None,
         ModelChoice::Local => Some(Place::Local),
-        ModelChoice::Cloud => None,
+        ModelChoice::Cloud => Some(Place::Remote),
     }
 }
 

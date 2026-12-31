@@ -331,16 +331,24 @@ func addPasteMenu() {
 
 // MARK: RYM
 
+/// Whether this process belongs to the user's desktop. One that ssh started does not.
+private func isInDesktopSession() -> Bool {
+    var attributes = SessionAttributeBits()
+    return SessionGetInfo(callerSecuritySession, nil, &attributes) == errSessionSuccess
+        && attributes.contains(.sessionHasGraphicAccess)
+}
+
 /// The app or the command-line tool, with a data folder of its own. Both log the same lines.
 final class RYM {
     enum Host: String, CaseIterable {
         case app, cli
 
+        static let bundle =
+            ProcessInfo.processInfo.environment["RYM_APP"] ?? "target/release/bundle/macos/RYM.app"
+
         var url: URL {
-            let variable = ProcessInfo.processInfo.environment["RYM_APP"]
-            let bundle = variable ?? "target/release/bundle/macos/RYM.app"
             switch self {
-            case .app: return URL(filePath: "\(bundle)/Contents/MacOS/rym-desktop")
+            case .app: return URL(filePath: "\(Self.bundle)/Contents/MacOS/rym-desktop")
             case .cli: return URL(filePath: "target/release/rym")
             }
         }
@@ -354,8 +362,13 @@ final class RYM {
     let wav: URL?
     /// Stands in for a language model: RYM waits for this file and takes what is in it.
     var answer: URL?
+    /// Stands in for the service of Anthropic.
+    var cloud: URL?
+    /// Whether the app needs the keychain of the user. It is locked for what ssh starts, as in a VM.
+    var usesKeychain = false
     let folder = FileManager.default.temporaryDirectory.appending(path: "rym-\(UUID().uuidString)")
-    private(set) var process = Process()
+    private(set) var pid: pid_t = 0
+    private var process = Process()
     private var file: URL { folder.appending(path: "log") }
     private var output: URL { folder.appending(path: "output") }
 
@@ -394,13 +407,31 @@ final class RYM {
         environment["RYM_DATA_DIR"] = folder.path
         environment["RYM_AUDIO_FILE"] = wav?.path
         environment["RYM_FORMAT_FILE"] = answer?.path
+        environment["RYM_CLOUD_URL"] = cloud?.absoluteString
         process.environment = environment
+        let id = "io.github.odumpling.rym"
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+        let opens = usesKeychain && !isInDesktopSession()
+        if opens {
+            process.executableURL = URL(filePath: "/usr/bin/open")
+            let variables = environment.filter { $0.key.hasPrefix("RYM_") }
+            process.arguments = ["-n", "-W", "--stderr", file.path]
+                + variables.flatMap { ["--env", "\($0.key)=\($0.value)"] } + [Host.bundle]
+        }
         process.standardError = try FileHandle(forWritingTo: file)
         try Data().write(to: output)
         process.standardOutput = try FileHandle(forWritingTo: output)
         let launched = Date()
         try process.run()
-        ours.insert(process.processIdentifier)
+        pid = process.processIdentifier
+        if opens {
+            try waitFor("macOS to open RYM") {
+                let all = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                pid = all.first { !others.contains($0) }?.processIdentifier ?? 0
+                return pid != 0
+            }
+        }
+        ours.insert(pid)
         try waitFor("RYM to be ready", timeout: 60) {
             if count("ready") == 1 || !process.isRunning { return true }
             try meanwhile(Date().timeIntervalSince(launched))
@@ -426,7 +457,7 @@ final class RYM {
     func quit() throws {
         switch host {
         case .cli: process.interrupt()
-        case .app: NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
+        case .app: NSRunningApplication(processIdentifier: pid)?.terminate()
         }
         try waitFor("RYM to quit") { !process.isRunning }
         try check("RYM quits without an error", process.terminationStatus == 0)
@@ -435,7 +466,7 @@ final class RYM {
     /// Leaves neither the process nor its folder, whatever state they are in.
     func stop() {
         if process.isRunning {
-            kill(process.processIdentifier, SIGKILL)
+            if pid != 0 { kill(pid, SIGKILL) }
             process.waitUntilExit()
         }
         Self.logs += "--- \(host.rawValue)\n\(log)"
