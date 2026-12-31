@@ -140,7 +140,11 @@ impl Attempt {
         let time_left = deadline.saturating_duration_since(Instant::now());
         let answer = self.answers.recv_timeout(time_left);
         given_up.store(true, Ordering::Relaxed);
-        answer.unwrap_or_else(|_| Answer::Text(Err(anyhow!("The language model took too long."))))
+        match answer {
+            Ok(Answer::Cancelled) => Answer::Cancelled,
+            Ok(answer) if Instant::now() < deadline => answer,
+            _ => Answer::Text(Err(anyhow!("The language model took too long."))),
+        }
     }
 }
 
