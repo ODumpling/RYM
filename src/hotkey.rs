@@ -24,6 +24,16 @@ unsafe extern "C" {
     fn CGEventSourceKeyState(state: CGEventSourceStateID, key: CGKeyCode) -> bool;
 }
 
+pub fn ensure_access() -> Result<()> {
+    if !unsafe { CGRequestListenEventAccess() } {
+        bail!(
+            "cannot watch the keyboard; allow the app that launched rym in \
+             System Settings > Privacy & Security > Input Monitoring, then restart it"
+        );
+    }
+    Ok(())
+}
+
 /// Watches the push-to-talk key until dropped.
 pub struct Listener {
     run_loop: CFRunLoop,
@@ -34,12 +44,7 @@ pub struct Listener {
 impl Listener {
     /// Returns once the key is being watched.
     pub fn start(on_input: impl Fn(Input, Instant) + Clone + Send + 'static) -> Result<Self> {
-        if !unsafe { CGRequestListenEventAccess() } {
-            bail!(
-                "cannot watch the keyboard; allow the app that launched rym in \
-                 System Settings > Privacy & Security > Input Monitoring, then restart it"
-            );
-        }
+        ensure_access()?;
         let stopping = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready) = channel();
         let thread = {

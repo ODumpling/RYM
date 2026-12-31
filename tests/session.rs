@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use rym::session::Action::{self, Discard, Finish};
-use rym::session::Input::{self, Cancel, OtherKey, Press, Release, Stop};
+use rym::session::Input::{self, Cancel, OtherKey, Pause, Press, Release, Resume, Stop};
 use rym::session::{MIN_HOLD, Session};
 
 #[test]
@@ -75,6 +75,33 @@ fn events_map_to_actions() {
             "stop and cancel while idle",
             vec![(Stop, 0), (Cancel, 1)],
             vec![None, None],
+        ),
+        (
+            "pause ends a held take, and a hold that began before resume does nothing",
+            vec![
+                (Press, 0),
+                (Pause, 400),
+                (Release, 500),
+                (Press, 600),
+                (Input::Start, 700),
+                (Pause, 800),
+                (Resume, 900),
+                (Release, 1_000),
+                (Resume, 1_100),
+                (Press, 1_200),
+            ],
+            vec![
+                Some(Action::Start),
+                Some(Action::Pause),
+                None,
+                None,
+                None,
+                None,
+                Some(Action::Resume),
+                None,
+                None,
+                Some(Action::Start),
+            ],
         ),
     ] {
         let mut session = Session::default();

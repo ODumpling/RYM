@@ -146,6 +146,8 @@ fn report(event: Event) {
             eprintln!("{}; the text is printed above", explain(delivery))
         }
         Event::Failed { error, .. } => eprintln!("error: {error:#}"),
+        Event::Paused => eprintln!("paused"),
+        Event::Resumed => eprintln!("resumed"),
     }
 }
 

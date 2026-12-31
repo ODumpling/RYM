@@ -7,3 +7,14 @@ pub mod run_loop;
 pub mod session;
 mod target;
 pub mod transcribe;
+
+/// Where rym keeps its models and settings. Tests point `RYM_DATA_DIR` somewhere else.
+pub fn data_dir() -> anyhow::Result<std::path::PathBuf> {
+    use anyhow::Context;
+    if let Some(dir) = std::env::var_os("RYM_DATA_DIR") {
+        return Ok(dir.into());
+    }
+    Ok(std::env::home_dir()
+        .context("cannot find the home directory")?
+        .join("Library/Application Support/rym"))
+}

@@ -1,3 +1,8 @@
+# Commands at the root build only the CLI. The desktop app also needs Node, see README.md.
+[workspace]
+members = [".", "desktop/src-tauri"]
+default-members = ["."]
+
 [package]
 name = "rym"
 version = "0.1.0"

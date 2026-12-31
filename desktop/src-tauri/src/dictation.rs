@@ -1,0 +1,211 @@
+//! Starts, pauses and releases the engine.
+
+use std::path::Path;
+use std::sync::mpsc::Receiver;
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
+
+use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
+use rym::audio::{self, Clip, Microphone, Source};
+use rym::engine::{Engine, Event};
+use rym::transcribe::{self, Transcriber};
+use rym::{hotkey, paste};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::status::{Status, Takes};
+use crate::store::Store;
+use crate::{show_settings, tray};
+
+/// Emitted to every window with the new [`Status`].
+const STATUS_EVENT: &str = "status";
+
+#[derive(Default)]
+pub struct Dictation(Mutex<Phase>);
+
+enum Phase {
+    /// The problems that kept the engine from starting.
+    Stopped(Vec<String>),
+    Checking,
+    /// Loading the model, which must end before the app may exit.
+    Loading,
+    Running(Engine, Takes),
+    /// The app is exiting, so nothing may start.
+    Quitting,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    paused: bool,
+}
+
+impl Default for Phase {
+    fn default() -> Self {
+        Self::Stopped(Vec::new())
+    }
+}
+
+impl Dictation {
+    fn phase(&self) -> MutexGuard<'_, Phase> {
+        self.0.lock().unwrap()
+    }
+
+    pub fn status(&self) -> Status {
+        match &*self.phase() {
+            Phase::Stopped(problems) => Status::SetupRequired {
+                problems: problems.clone(),
+            },
+            Phase::Checking | Phase::Loading | Phase::Quitting => Status::Starting,
+            Phase::Running(_, takes) => takes.status(),
+        }
+    }
+
+    /// Releases the microphone, the hotkey and the model before the app exits. Call it on the main
+    /// thread. It keeps the run loop going, because a delivery needs it.
+    pub fn release(&self) {
+        loop {
+            match &mut *self.phase() {
+                Phase::Loading => {}
+                Phase::Running(engine, _) => engine.shutdown(),
+                phase => {
+                    *phase = Phase::Quitting;
+                    return;
+                }
+            }
+            let slice = Duration::from_millis(20);
+            CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, slice, true);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn status(dictation: State<Dictation>) -> Status {
+    dictation.status()
+}
+
+#[tauri::command]
+pub fn start_dictation(app: AppHandle) {
+    start(&app);
+}
+
+#[tauri::command]
+pub fn set_paused(app: AppHandle, paused: bool) {
+    pause(&app, paused);
+}
+
+/// Checks the setup, loads the model and starts the engine. Does nothing if it already started.
+pub fn start(app: &AppHandle) {
+    match &mut *app.state::<Dictation>().phase() {
+        phase @ Phase::Stopped(_) => *phase = Phase::Checking,
+        _ => return,
+    }
+    publish(app);
+    let app = app.clone();
+    thread::spawn(move || {
+        let problems = match open(&app) {
+            Ok(events) => {
+                for event in events {
+                    if let Phase::Running(_, takes) = &mut *app.state::<Dictation>().phase() {
+                        takes.on(event);
+                    }
+                    publish(&app);
+                }
+                vec!["Dictation stopped unexpectedly.".into()]
+            }
+            Err(problems) => {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || show_settings(&handle));
+                problems
+            }
+        };
+        enter(&app, Phase::Stopped(problems));
+    });
+}
+
+/// A pause lasts until it is resumed, also across a restart of the app.
+pub fn pause(app: &AppHandle, paused: bool) {
+    if let Phase::Running(engine, _) = &*app.state::<Dictation>().phase() {
+        if paused {
+            engine.pause();
+        } else {
+            engine.resume();
+        }
+        if let Err(error) = app.state::<Store>().save("dictation", &Saved { paused }) {
+            eprintln!("{error:#}");
+        }
+    }
+}
+
+fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
+    let problem = |error: anyhow::Error| vec![format!("{error:#}")];
+    let model = transcribe::default_model().map_err(problem)?;
+    let audio_file = std::env::var_os("RYM_AUDIO_FILE");
+    let problems = missing_setup(&model, audio_file.is_none());
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+
+    if !enter(app, Phase::Loading) {
+        return Err(Vec::new());
+    }
+    let source: Box<dyn Source> = match audio_file {
+        Some(path) => Box::new(Clip::from_wav(path.as_ref()).map_err(problem)?),
+        None => Box::new(Microphone::default()),
+    };
+    let mut transcriber = Transcriber::load(&model).map_err(problem)?;
+    let (engine, events) =
+        Engine::new(source, move |clip| transcriber.transcribe(clip), paste::aim);
+    let Saved { paused } = app.state::<Store>().load("dictation");
+    if paused {
+        engine.pause();
+    }
+    if let Err(error) = engine.watch_hotkey() {
+        engine.shutdown();
+        events.iter().for_each(drop);
+        return Err(problem(error));
+    }
+    enter(app, Phase::Running(engine, Takes::new(paused)));
+    Ok(events)
+}
+
+/// macOS asks for each permission the first time only.
+fn missing_setup(model: &Path, microphone: bool) -> Vec<String> {
+    let permission = |pane: &str, purpose: &str| {
+        format!("Allow RYM in System Settings > Privacy & Security > {pane} {purpose}.")
+    };
+    let mut problems = Vec::new();
+    if !model.is_file() {
+        problems.push(format!("Put a speech model at {}.", model.display()));
+    }
+    if microphone && audio::ensure_microphone_access().is_err() {
+        problems.push(permission("Microphone", "to record your voice"));
+    }
+    if hotkey::ensure_access().is_err() {
+        problems.push(permission("Input Monitoring", "to see the dictation key"));
+    }
+    if paste::ensure_access().is_err() {
+        problems.push(permission("Accessibility", "to paste the text"));
+    }
+    problems
+}
+
+/// Returns false if the app is exiting.
+fn enter(app: &AppHandle, next: Phase) -> bool {
+    match &mut *app.state::<Dictation>().phase() {
+        Phase::Quitting => return false,
+        phase => *phase = next,
+    }
+    publish(app);
+    true
+}
+
+/// Shows the status at the time the main thread gets to it, so the last change always wins.
+fn publish(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let status = handle.state::<Dictation>().status();
+        tray::show(&handle, &status);
+        let _ = handle.emit(STATUS_EVENT, status);
+    });
+}

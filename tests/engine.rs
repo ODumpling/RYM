@@ -106,6 +106,8 @@ fn describe(event: Event) -> String {
         Event::NoSpeech { take } => format!("{} no speech", take.0),
         Event::Delivered { take, .. } => format!("{} delivered", take.0),
         Event::Failed { take, stage, error } => format!("{} {stage:?} failed: {error}", take.0),
+        Event::Paused => "paused".into(),
+        Event::Resumed => "resumed".into(),
     }
 }
 
@@ -181,6 +183,38 @@ fn cancel_discards_only_the_current_recording() {
     expect_end(&events);
     assert_eq!(gate.begun.iter().collect::<Vec<_>>(), [1, 3]);
     assert_eq!(delivered.iter().collect::<Vec<_>>(), ["text 1", "text 3"]);
+}
+
+#[test]
+fn pause_releases_the_input_and_blocks_takes_until_resume() {
+    let input = FakeInput::default();
+    let open_now = input.open_now.clone();
+    let (transcribe, gate) = gated();
+    let (deliver, delivered) = delivery();
+    let (engine, events) = Engine::new(Box::new(input), transcribe, deliver);
+
+    engine.start();
+    engine.stop();
+    engine.start();
+    expect(&events, &["1 recording", "1 transcribing", "2 recording"]);
+    engine.pause();
+    expect(&events, &["2 cancelled", "paused"]);
+    assert_eq!(open_now.load(Ordering::SeqCst), 0);
+
+    engine.start();
+    engine.stop();
+    engine.pause();
+    gate.go.send(()).unwrap();
+    expect(&events, &["1 transcribed text 1", "1 delivered"]);
+
+    engine.resume();
+    engine.resume();
+    engine.start();
+    engine.cancel();
+    expect(&events, &["resumed", "3 recording", "3 cancelled"]);
+    drop(engine);
+    expect_end(&events);
+    assert_eq!(delivered.iter().collect::<Vec<_>>(), ["text 1"]);
 }
 
 #[test]
