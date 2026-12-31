@@ -31,6 +31,13 @@ private func setDefault(_ selector: AudioObjectPropertySelector, _ device: Audio
     try check("the default device changes", status == noErr)
 }
 
+private func setRate(_ device: AudioObjectID, _ rate: Double) throws {
+    var (address, rate) = (address(kAudioDevicePropertyNominalSampleRate), rate)
+    let size = UInt32(MemoryLayout<Double>.size)
+    let status = AudioObjectSetPropertyData(device, &address, 0, nil, size, &rate)
+    try check("the sample rate changes", status == noErr)
+}
+
 /// Nanoseconds on the clock of the events.
 private func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
 
@@ -245,6 +252,9 @@ private struct Controls {
 /// Records a meeting from the microphone and the sound of this Mac, and checks the samples. RYM.app
 /// needs its own permission for both.
 func testMeeting(_ wav: URL, _ expected: String) throws {
+    if ProcessInfo.processInfo.environment["RYM_OFFLINE"] == "1" {
+        return print("SKIP needs RYM.app's own permissions, which it does not have in a sandbox")
+    }
     guard let microphone = devices().first(where: { text($0, kAudioObjectPropertyName) == loopback }) else {
         return print("SKIP needs the audio device \(loopback)")
     }
@@ -377,7 +387,15 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     let moved = now()
     let call = try Tone(700, on: nil, in: folder)
     pump(1.5)
+    // As a headset does once its microphone is in use.
+    let rate = audio(microphone, kAudioDevicePropertyNominalSampleRate, 0.0) ?? 0
+    try setRate(microphone, 16_000)
+    defer { try? setRate(microphone, rate) }
+    pump(1.5)
+    let slower = now()
+    pump(1.5)
     call.stop()
+    try setRate(microphone, rate)
     try setDefault(kAudioHardwarePropertyDefaultOutputDevice, output)
     pump(1)
     music.stop()
@@ -434,13 +452,16 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     print("PASS a muted microphone records nothing while the system audio goes on")
 
     let inputs = recorded.of("microphone", "on").map { $0.input! }
-    try check("the inputs were \(inputs)", inputs == [loopback, loopback, loopback, headset, loopback])
+    // Again after the pause, the mute, the headset and both changes of the sample rate.
+    let thrice = [loopback, loopback, loopback]
+    try check("the inputs were \(inputs)", inputs == thrice + [headset] + thrice)
     try hears(500, "microphone", changed, changed + 1_400_000_000)
     try hears(500, "microphone", unplugged, unplugged + 1_400_000_000)
     let whys = recorded.of("microphone", "off").map { $0.why! }
     print("PASS a headset is followed when it comes and when it goes: \(whys)")
     try hears(1200, "system", playing, played)
     try hears(700, "system", moved, moved + 1_500_000_000)
+    for track in ["microphone", "system"] { try hears(700, track, slower, slower + 1_500_000_000) }
     let gaps = recorded.events.filter { $0.track == "system" && $0.at > playing && $0.at < played }
     print("  the system track had \(gaps.filter { $0.kind == "dropped" }.count) gaps then")
     try check("the system track went on", recorded.of("system", "on").count == 2)

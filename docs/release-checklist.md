@@ -90,7 +90,7 @@ According to [Apple](https://support.apple.com/en-us/102445), a person who trust
 
 ## Offline
 
-`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online. `cloud` and parts of `paths` and `models` need a server on this Mac, so they are skipped:
+`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online. `cloud` and parts of `paths` and `models` need a server on this Mac, and `meeting` needs permissions that RYM does not have in there, so they are skipped:
 
 ```sh
 RYM_OFFLINE=1 RYM_APP=target/package/release/bundle/macos/RYM.app scripts/desktop-test.sh

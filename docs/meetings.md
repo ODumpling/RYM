@@ -58,9 +58,10 @@ In a virtual machine with macOS 26.6, on 2026-12-31, with BlackHole 2ch as the m
 | A tone into the muted microphone | On the system track only |
 | A second input appears, becomes the default and is removed | The microphone track goes on with the new one, then with the old one |
 | The default output changes and changes back | No gap in the system track |
+| The device in use for both changes to 16 kHz, as a Bluetooth headset can | The tone keeps its pitch on both tracks |
 | A dictation during the meeting | Its text is pasted once. No gap in the meeting |
 | Text field and clipboard, apart from that dictation | Untouched |
-| Pause, Stop, Quit, `kill -9` | macOS shows neither source as in use: 0.8 s after Quit and at once after `kill -9` |
+| Pause, Stop, Quit, `kill -9` | macOS shows neither source as in use: about 1 s after Quit and at once after `kill -9` |
 
 By hand:
 
@@ -69,6 +70,7 @@ By hand:
 | System audio denied in the prompt | RYM records only the microphone, and says so |
 | Microphone denied in the prompt | No meeting. Settings says what to allow |
 | Both allowed in the prompts | Both recorded, without reopening RYM |
+| `kill -9` while macOS asks for the system audio | Nothing of RYM is left |
 | Core Audio killed during a meeting | RYM says what is lost. The system audio came back after 1.4 s, the microphone after 1.9 s |
 
 `tests/meeting.rs` checks the order and the times of the events on fake inputs, also with drops, late sound and a slow reader.
