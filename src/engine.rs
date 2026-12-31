@@ -16,6 +16,7 @@ use anyhow::{Context, Error, Result, anyhow};
 
 use crate::audio::{Clip, Level, Recording, Source};
 use crate::hotkey;
+use crate::mode::Mode;
 use crate::paste::Delivery;
 use crate::session::{Action, Input, Session};
 use crate::shortcut::{Key, KeyEvent, Shortcuts, Taps};
@@ -43,6 +44,8 @@ pub enum Event {
     Transcribed {
         take: TakeId,
         text: String,
+        /// The mode that was active when the take started.
+        mode: Mode,
         /// Time since the recording stopped.
         latency: Duration,
     },
@@ -129,6 +132,7 @@ enum Command {
 
 struct Job<D> {
     take: TakeId,
+    mode: Mode,
     clip: Clip,
     aiming: JoinHandle<D>,
     stopped: Instant,
@@ -150,10 +154,23 @@ impl Engine {
         transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
         aim: impl Fn() -> D + Send + Sync + 'static,
     ) -> (Self, Receiver<Event>) {
+        Self::with_modes(source, || Mode::Plain, transcribe, aim)
+    }
+
+    /// Like `new`, with the mode for each take. `mode` runs before the input opens, so it must be
+    /// quick.
+    pub fn with_modes<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
+        source: Box<dyn Source>,
+        mode: impl Fn() -> Mode + Send + 'static,
+        transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
+        aim: impl Fn() -> D + Send + Sync + 'static,
+    ) -> (Self, Receiver<Event>) {
         let (command_tx, commands) = channel();
         let (event_tx, events) = channel();
         let shortcuts = Shortcuts::default();
-        thread::spawn(move || control(shortcuts, source, transcribe, aim, commands, event_tx));
+        thread::spawn(move || {
+            control(shortcuts, source, mode, transcribe, aim, commands, event_tx)
+        });
         (Self(command_tx), events)
     }
 
@@ -229,6 +246,7 @@ impl Drop for Engine {
 fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     mut shortcuts: Shortcuts,
     source: Box<dyn Source>,
+    mode: impl Fn() -> Mode + 'static,
     transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
     aim: impl Fn() -> D + Send + Sync + 'static,
     commands: Receiver<Command>,
@@ -242,6 +260,7 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     };
     let mut capture = Capture {
         source,
+        mode: Box::new(mode),
         aim: Arc::new(aim),
         session: Session::default(),
         current: None,
@@ -343,11 +362,20 @@ fn pick(picks: Sender<Pick>, event: KeyEvent, tapped: Option<Key>) -> Option<Sen
     (pick == Pick::Unusable).then_some(picks)
 }
 
+/// The take that records now.
+struct Take<D> {
+    id: TakeId,
+    mode: Mode,
+    recording: Box<dyn Recording>,
+    aiming: JoinHandle<D>,
+}
+
 struct Capture<A, D> {
     source: Box<dyn Source>,
+    mode: Box<dyn Fn() -> Mode>,
     aim: Arc<A>,
     session: Session,
-    current: Option<(TakeId, Box<dyn Recording>, JoinHandle<D>)>,
+    current: Option<Take<D>>,
     last: TakeId,
     jobs: Sender<Job<D>>,
     events: Sender<Event>,
@@ -372,13 +400,19 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         self.discard();
         self.last.0 += 1;
         let take = self.last;
+        let mode = (self.mode)();
         // Aim before the open, which can take long enough for the user to switch apps.
         let aim = self.aim.clone();
         let aiming = thread::spawn(move || aim());
         match caught(|| self.source.open()) {
             Ok(recording) => {
                 let level = recording.level();
-                self.current = Some((take, recording, aiming));
+                self.current = Some(Take {
+                    id: take,
+                    mode,
+                    recording,
+                    aiming,
+                });
                 self.emit(Event::Recording {
                     take,
                     opened_in: at.elapsed(),
@@ -393,7 +427,13 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
     }
 
     fn finish(&mut self, stopped: Instant) {
-        let Some((take, recording, aiming)) = self.current.take() else {
+        let Some(Take {
+            id: take,
+            mode,
+            recording,
+            aiming,
+        }) = self.current.take()
+        else {
             return;
         };
         match caught(|| recording.finish()) {
@@ -402,6 +442,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
                 self.emit(Event::Transcribing { take, audio });
                 let _ = self.jobs.send(Job {
                     take,
+                    mode,
                     clip,
                     aiming,
                     stopped,
@@ -412,9 +453,9 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
     }
 
     fn discard(&mut self) {
-        if let Some((take, recording, _)) = self.current.take() {
-            drop(recording);
-            self.emit(Event::Cancelled { take });
+        if let Some(take) = self.current.take() {
+            drop(take.recording);
+            self.emit(Event::Cancelled { take: take.id });
         }
     }
 
@@ -456,6 +497,7 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
         let _ = events.send(Event::Transcribed {
             take,
             text: text.clone(),
+            mode: job.mode,
             latency: job.stopped.elapsed(),
         });
         let deliver = job.aiming.join();
@@ -511,7 +553,10 @@ mod tests {
         let transcribe = |_: &Clip| Ok(String::new());
         let aim = || |_: &str| Ok(Delivery::Confirmed);
         let source = Box::new(Input(opens_in));
-        thread::spawn(move || control(shortcuts, source, transcribe, aim, commands, event_tx));
+        let mode = || Mode::Plain;
+        thread::spawn(move || {
+            control(shortcuts, source, mode, transcribe, aim, commands, event_tx)
+        });
         (Engine(command_tx), events)
     }
 

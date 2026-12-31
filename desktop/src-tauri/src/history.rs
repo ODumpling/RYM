@@ -270,6 +270,7 @@ mod tests {
     use anyhow::bail;
     use rym::audio::Clip;
     use rym::engine::Engine;
+    use rym::mode::Mode;
     use rym::paste::{Delivery, Skipped};
 
     use super::*;
@@ -429,6 +430,7 @@ mod tests {
         data.history.on(&Event::Transcribed {
             take,
             text: "cancelled".into(),
+            mode: Mode::Plain,
             latency: Duration::ZERO,
         });
         data.history.on(&Event::Cancelled { take });

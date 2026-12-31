@@ -4,17 +4,22 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, Wry, include_image};
 
 use crate::dictation::{self, Dictation};
+use crate::modes::{self, Modes};
 use crate::show_settings;
 use crate::status::Status;
+
+/// Before the ID of a mode, in the ID of its menu item.
+const MODE: &str = "mode:";
 
 struct Tray {
     icon: TrayIcon,
     status: MenuItem<Wry>,
+    modes: Submenu<Wry>,
     pause: MenuItem<Wry>,
 }
 
@@ -22,11 +27,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let item = |id, text, enabled, key| MenuItem::with_id(app, id, text, enabled, key);
     let status = item("status", "", false, None)?;
     let pause = item("pause", "Pause", false, None)?;
+    let modes = Submenu::new(app, "", true)?;
     let menu = Menu::with_items(
         app,
         &[
             &status,
             &PredefinedMenuItem::separator(app)?,
+            &modes,
             &pause,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
             &PredefinedMenuItem::separator(app)?,
@@ -42,7 +49,11 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             }
             "settings" => show_settings(app),
             "quit" => app.exit(0),
-            _ => {}
+            id => {
+                if let Some(mode) = id.strip_prefix(MODE) {
+                    modes::select(app, mode);
+                }
+            }
         })
         .build(app)?;
     let opener = icon.clone();
@@ -61,8 +72,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Tray {
         icon,
         status,
+        modes,
         pause,
     });
+    show_modes(app, &app.state::<Modes>().current());
     Ok(())
 }
 
@@ -109,6 +122,36 @@ pub fn show(app: &AppHandle, status: &Status) {
         .and_then(|()| tray.pause.set_enabled(can_pause));
     if let Err(error) = shown {
         eprintln!("cannot update the menu bar: {error}");
+    }
+}
+
+pub fn show_modes(app: &AppHandle, modes: &modes::Current) {
+    let menu = &app.state::<Tray>().modes;
+    let shown = || {
+        // A single & marks a shortcut on other systems, and macOS leaves it out.
+        let label = |name: &str| name.replace('&', "&&");
+        menu.set_text(format!("Mode: {}", label(modes.selected_name())))?;
+        while menu.remove_at(0)?.is_some() {}
+        let add = |id: &str, name: &str| {
+            let selected = id == modes.selected;
+            let id = format!("{MODE}{id}");
+            menu.append(&CheckMenuItem::with_id(
+                app,
+                id,
+                label(name),
+                true,
+                selected,
+                None::<&str>,
+            )?)
+        };
+        add(modes::PLAIN, modes::PLAIN_NAME)?;
+        modes
+            .custom
+            .iter()
+            .try_for_each(|mode| add(&mode.id, &mode.name))
+    };
+    if let Err::<(), tauri::Error>(error) = shown() {
+        eprintln!("cannot update the modes in the menu bar: {error}");
     }
 }
 

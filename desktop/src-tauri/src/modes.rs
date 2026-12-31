@@ -1,0 +1,585 @@
+//! The modes in the menu bar and in Settings: the built-in one and the user's own.
+
+use std::sync::{Mutex, MutexGuard};
+
+use objc2_foundation::NSUUID;
+use rym::mode::{CustomMode, Example, Mode};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+use crate::store::Store;
+use crate::tray;
+
+/// The name of the settings file, and of the event with the new [`Current`] for every window.
+const NAME: &str = "modes";
+
+/// The ID of the built-in mode. It is always there.
+pub const PLAIN: &str = "plain";
+pub const PLAIN_NAME: &str = "Plain";
+
+pub struct Modes {
+    store: Store,
+    current: Mutex<Current>,
+}
+
+/// Every ID and every name is there once, and `selected` is one of the IDs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Current {
+    pub selected: String,
+    pub custom: Vec<CustomMode>,
+}
+
+/// The form in Settings.
+#[derive(Deserialize)]
+pub struct Draft {
+    /// `None` for a new mode.
+    id: Option<String>,
+    name: String,
+    prompt: String,
+    examples: Vec<Example>,
+}
+
+impl Default for Current {
+    fn default() -> Self {
+        Self {
+            selected: PLAIN.into(),
+            custom: Vec::new(),
+        }
+    }
+}
+
+impl Current {
+    fn find(&self, id: &str) -> Option<&CustomMode> {
+        self.custom.iter().find(|mode| mode.id == id)
+    }
+
+    pub fn selected_name(&self) -> &str {
+        self.find(&self.selected)
+            .map_or(PLAIN_NAME, |mode| &mode.name)
+    }
+
+    /// Whether a mode other than `except` has the name. Case does not count.
+    fn has_name(&self, name: &str, except: Option<&str>) -> bool {
+        let name = name.to_lowercase();
+        let mut others = self
+            .custom
+            .iter()
+            .filter(|mode| Some(mode.id.as_str()) != except);
+        name == PLAIN_NAME.to_lowercase() || others.any(|mode| mode.name.to_lowercase() == name)
+    }
+
+    /// The name, with a number if a mode already has it.
+    fn free_name(&self, name: &str) -> String {
+        let numbered = (2..).map(|number| format!("{name} {number}"));
+        std::iter::once(name.to_owned())
+            .chain(numbered)
+            .find(|name| !self.has_name(name, None))
+            .unwrap()
+    }
+
+    /// Makes a file that was edited by hand usable, without losing a mode.
+    fn repaired(self) -> Self {
+        let mut repaired = Self::default();
+        for mut mode in self.custom {
+            if mode.id.is_empty() || mode.id == PLAIN || repaired.find(&mode.id).is_some() {
+                mode.id = new_id();
+            }
+            let name = mode.name.trim();
+            mode.name = repaired.free_name(if name.is_empty() { "Untitled" } else { name });
+            repaired.custom.push(mode);
+        }
+        if repaired.find(&self.selected).is_some() {
+            repaired.selected = self.selected;
+        }
+        repaired
+    }
+
+    fn select(&mut self, id: &str) {
+        // The menu can offer a mode that was just deleted.
+        if id == PLAIN || self.find(id).is_some() {
+            self.selected = id.into();
+        }
+    }
+
+    fn put(&mut self, draft: Draft) -> Result<(), String> {
+        let name = draft.name.trim();
+        if name.is_empty() {
+            return Err("Give the mode a name.".into());
+        }
+        if self.has_name(name, draft.id.as_deref()) {
+            return Err(format!(
+                "Another mode is named {name}. Choose another name."
+            ));
+        }
+        let blank = |text: &str| text.trim().is_empty();
+        let mut examples = draft.examples;
+        examples.retain(|example| !blank(&example.spoken) || !blank(&example.written));
+        if examples
+            .iter()
+            .any(|example| blank(&example.spoken) || blank(&example.written))
+        {
+            return Err("Fill in both parts of each example, or remove it.".into());
+        }
+        let mode = match &draft.id {
+            Some(id) => {
+                let mode = self.custom.iter_mut().find(|mode| mode.id == *id);
+                mode.ok_or("This mode was deleted.")?
+            }
+            None => {
+                self.custom.push(CustomMode {
+                    id: new_id(),
+                    name: String::new(),
+                    prompt: String::new(),
+                    examples: Vec::new(),
+                });
+                self.custom.last_mut().unwrap()
+            }
+        };
+        mode.name = name.into();
+        mode.prompt = draft.prompt;
+        mode.examples = examples;
+        Ok(())
+    }
+
+    fn duplicate(&mut self, id: &str) {
+        let Some(at) = self.custom.iter().position(|mode| mode.id == id) else {
+            return;
+        };
+        let copy = CustomMode {
+            id: new_id(),
+            name: self.free_name(&format!("{} Copy", self.custom[at].name)),
+            ..self.custom[at].clone()
+        };
+        self.custom.insert(at + 1, copy);
+    }
+
+    fn delete(&mut self, id: &str) {
+        self.custom.retain(|mode| mode.id != id);
+        if self.selected == id {
+            self.selected = PLAIN.into();
+        }
+    }
+}
+
+fn new_id() -> String {
+    NSUUID::UUID().UUIDString().to_string()
+}
+
+impl Modes {
+    pub fn load(store: &Store) -> Self {
+        let saved: Current = store.load(NAME);
+        let current = saved.clone().repaired();
+        if current != saved
+            && let Err(error) = store.save(NAME, &current)
+        {
+            eprintln!("{error:#}");
+        }
+        Self {
+            store: store.clone(),
+            current: Mutex::new(current),
+        }
+    }
+
+    pub fn current(&self) -> MutexGuard<'_, Current> {
+        self.current.lock().unwrap()
+    }
+
+    /// The selected mode, for a take that starts now.
+    pub fn active(&self) -> Mode {
+        let current = self.current();
+        let mode = current.find(&current.selected).cloned();
+        mode.map_or(Mode::Plain, Mode::Custom)
+    }
+
+    /// Saves the change, or keeps everything as it was and says why.
+    fn change(
+        &self,
+        change: impl FnOnce(&mut Current) -> Result<(), String>,
+    ) -> Result<Current, String> {
+        let mut next = self.current().clone();
+        change(&mut next)?;
+        self.store
+            .save(NAME, &next)
+            .map_err(|error| format!("{error:#}"))?;
+        *self.current() = next.clone();
+        Ok(next)
+    }
+}
+
+/// Call it on the main thread, which makes one change after the other. A take that starts meanwhile
+/// does not wait for the disk.
+fn change(
+    app: &AppHandle,
+    change: impl FnOnce(&mut Current) -> Result<(), String>,
+) -> Result<(), String> {
+    let current = app.state::<Modes>().change(change)?;
+    tray::show_modes(app, &current);
+    let _ = app.emit(NAME, current);
+    Ok(())
+}
+
+/// Like `change`, for a change that only the disk can refuse.
+fn change_or_tell(app: &AppHandle, make: impl FnOnce(&mut Current)) {
+    let changed = change(app, |current| {
+        make(current);
+        Ok(())
+    });
+    if let Err(problem) = changed {
+        eprintln!("{problem}");
+        // The menu has already moved its check mark.
+        tray::show_modes(app, &app.state::<Modes>().current());
+        app.dialog()
+            .message(problem)
+            .title("RYM could not change the modes")
+            .kind(MessageDialogKind::Error)
+            .show(|_| {});
+    }
+}
+
+pub fn select(app: &AppHandle, id: &str) {
+    change_or_tell(app, |current| current.select(id));
+}
+
+#[tauri::command]
+pub fn modes(modes: State<Modes>) -> Current {
+    modes.current().clone()
+}
+
+#[tauri::command]
+pub fn select_mode(app: AppHandle, id: &str) {
+    select(&app, id);
+}
+
+#[tauri::command]
+pub fn save_mode(app: AppHandle, draft: Draft) -> Result<(), String> {
+    change(&app, |current| current.put(draft))
+}
+
+#[tauri::command]
+pub fn duplicate_mode(app: AppHandle, id: &str) {
+    change_or_tell(&app, |current| current.duplicate(id));
+}
+
+/// Deletes the mode, if the user confirms it.
+#[tauri::command]
+pub fn delete_mode(window: WebviewWindow, id: String) {
+    let app = window.app_handle().clone();
+    let Some(name) = app
+        .state::<Modes>()
+        .current()
+        .find(&id)
+        .map(|mode| mode.name.clone())
+    else {
+        return;
+    };
+    app.dialog()
+        .message("RYM deletes its instructions and examples. You cannot undo this.")
+        .title(format!("Delete the mode {name}?"))
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Delete Mode".into(),
+            "Cancel".into(),
+        ))
+        .parent(&window)
+        .show(move |confirmed| {
+            if confirmed {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    change_or_tell(&handle, |current| current.delete(&id));
+                });
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use rym::audio::Clip;
+    use rym::engine::{Engine, Event};
+    use rym::paste::Delivery;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(5);
+
+    /// A temporary settings folder.
+    struct Data(PathBuf);
+
+    impl Data {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("rym-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn with(name: &str, file: Value) -> Self {
+            let data = Self::new(name);
+            fs::write(data.0.join("modes.json"), file.to_string()).unwrap();
+            data
+        }
+
+        fn load(&self) -> Modes {
+            Modes::load(&Store::new(self.0.clone()))
+        }
+    }
+
+    impl Drop for Data {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn draft(name: &str) -> Draft {
+        Draft {
+            id: None,
+            name: name.into(),
+            prompt: format!("Write it as {name}."),
+            examples: Vec::new(),
+        }
+    }
+
+    fn edit(id: &str, name: &str) -> Draft {
+        Draft {
+            id: Some(id.into()),
+            ..draft(name)
+        }
+    }
+
+    fn example(spoken: &str, written: &str) -> Example {
+        Example {
+            spoken: spoken.into(),
+            written: written.into(),
+        }
+    }
+
+    fn create(modes: &Modes, name: &str) -> String {
+        let changed = modes.change(|current| current.put(draft(name))).unwrap();
+        changed.custom.last().unwrap().id.clone()
+    }
+
+    fn change(modes: &Modes, make: impl FnOnce(&mut Current)) {
+        let made = modes.change(|current| {
+            make(current);
+            Ok(())
+        });
+        made.unwrap();
+    }
+
+    fn names(modes: &Modes) -> Vec<String> {
+        let current = modes.current();
+        current
+            .custom
+            .iter()
+            .map(|mode| mode.name.clone())
+            .collect()
+    }
+
+    fn active_name(modes: &Modes) -> String {
+        match modes.active() {
+            Mode::Plain => PLAIN_NAME.into(),
+            Mode::Custom(mode) => mode.name,
+        }
+    }
+
+    #[test]
+    fn settings_from_before_modes_start_with_plain_and_stay() {
+        let data = Data::new("modes-upgrade");
+        fs::write(data.0.join("dictation.json"), r#"{"paused":true}"#).unwrap();
+        let modes = data.load();
+        assert_eq!(modes.active(), Mode::Plain);
+        assert!(!data.0.join("modes.json").exists());
+        create(&modes, "Email");
+        let old = fs::read_to_string(data.0.join("dictation.json")).unwrap();
+        assert_eq!(old, r#"{"paused":true}"#);
+    }
+
+    #[test]
+    fn files_with_fewer_or_more_fields_keep_every_mode() {
+        let data = Data::with(
+            "modes-fields",
+            json!({
+                "selected": "b",
+                "custom": [
+                    {"id": "a", "name": "Old"},
+                    {"id": "b", "name": "New", "prompt": "Be kind.", "provider": {"cloud": true}},
+                ],
+                "apps": {},
+            }),
+        );
+        let modes = data.load();
+        assert_eq!(names(&modes), ["Old", "New"]);
+        assert_eq!(active_name(&modes), "New");
+        assert_eq!(modes.current().custom[1].prompt, "Be kind.");
+    }
+
+    #[test]
+    fn modes_and_the_selection_survive_a_restart_and_a_rename() {
+        let data = Data::new("modes-restart");
+        let modes = data.load();
+        let id = create(&modes, " Email ");
+        create(&modes, "Notes");
+        let mut renamed = edit(&id, "Letter");
+        renamed.examples = vec![example("hi bob", "Dear Bob,"), example(" ", "")];
+        change(&modes, |current| current.select(&id));
+        modes.change(|current| current.put(renamed)).unwrap();
+
+        let modes = data.load();
+        let current = modes.current().clone();
+        assert_eq!(current.selected, id);
+        assert_eq!(
+            modes.active(),
+            Mode::Custom(CustomMode {
+                id,
+                name: "Letter".into(),
+                prompt: "Write it as Letter.".into(),
+                examples: vec![example("hi bob", "Dear Bob,")],
+            })
+        );
+        assert_eq!(names(&modes), ["Letter", "Notes"]);
+    }
+
+    #[test]
+    fn each_name_is_there_once() {
+        let data = Data::new("modes-names");
+        let modes = data.load();
+        let email = create(&modes, "Email");
+        let notes = create(&modes, "Notes");
+        for refused in [
+            draft(" "),
+            draft("plain"),
+            draft(" EMAIL"),
+            edit(&notes, "email"),
+            edit("gone", "Other"),
+        ] {
+            assert!(modes.change(|current| current.put(refused)).is_err());
+        }
+        let mut half = draft("Half");
+        half.examples = vec![example("said", " ")];
+        assert!(modes.change(|current| current.put(half)).is_err());
+        assert_eq!(names(&modes), ["Email", "Notes"]);
+        // A new spelling of its own name.
+        modes.change(|c| c.put(edit(&email, "email"))).unwrap();
+
+        change(&modes, |current| current.duplicate(&email));
+        change(&modes, |current| current.duplicate(&email));
+        let copies = ["email", "email Copy 2", "email Copy", "Notes"];
+        assert_eq!(names(&modes), copies);
+        let current = modes.current();
+        assert_eq!(current.custom[1].prompt, current.custom[0].prompt);
+        assert_ne!(current.custom[1].id, current.custom[0].id);
+    }
+
+    #[test]
+    fn a_file_with_repeated_ids_and_names_is_repaired_once() {
+        let data = Data::with(
+            "modes-repair",
+            json!({
+                "selected": "a",
+                "custom": [
+                    {"id": "a", "name": "Email", "prompt": "1"},
+                    {"id": "a", "name": "email", "prompt": "2"},
+                    {"id": "plain", "name": "Plain", "prompt": "3"},
+                    {"id": "", "name": "", "prompt": "4"},
+                ],
+            }),
+        );
+        let modes = data.load();
+        assert_eq!(names(&modes), ["Email", "email 2", "Plain 2", "Untitled"]);
+        assert_eq!(active_name(&modes), "Email");
+        let repaired = modes.current().clone();
+        let prompts: Vec<_> = repaired.custom.iter().map(|m| m.prompt.as_str()).collect();
+        assert_eq!(prompts, ["1", "2", "3", "4"]);
+        assert_eq!(*data.load().current(), repaired);
+    }
+
+    #[test]
+    fn plain_is_used_when_the_selected_mode_is_gone() {
+        let missing = json!({"selected": "gone", "custom": [{"id": "a", "name": "Email"}]});
+        let data = Data::with("modes-missing", missing);
+        let modes = data.load();
+        assert_eq!(modes.active(), Mode::Plain);
+        change(&modes, |current| current.select("gone"));
+        assert_eq!(modes.current().selected, PLAIN);
+
+        change(&modes, |current| current.select("a"));
+        assert_eq!(active_name(&modes), "Email");
+        change(&modes, |current| current.delete(PLAIN));
+        assert_eq!(active_name(&modes), "Email");
+        change(&modes, |current| current.delete("a"));
+        assert_eq!(modes.active(), Mode::Plain);
+        assert_eq!(*data.load().current(), Current::default());
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_is_not_made() {
+        let data = Data::new("modes-disk");
+        let modes = data.load();
+        create(&modes, "Email");
+        fs::remove_dir_all(&data.0).unwrap();
+        fs::write(&data.0, "").unwrap();
+        assert!(modes.change(|c| c.put(draft("Notes"))).is_err());
+        assert_eq!(names(&modes), ["Email"]);
+        fs::remove_file(&data.0).unwrap();
+    }
+
+    /// Runs three takes through a real engine. The second and third start while the first is
+    /// transcribed, after its mode was edited and after it was deleted.
+    #[test]
+    fn a_take_keeps_the_mode_it_started_with() {
+        let data = Data::new("modes-take");
+        let modes = Arc::new(data.load());
+        let id = create(&modes, "Email");
+        change(&modes, |current| current.select(&id));
+
+        let clip = Clip::from_interleaved(&[0.0; 1600], 1, Clip::RATE).unwrap();
+        let (go, transcribed) = channel();
+        let active = modes.clone();
+        let (engine, events) = Engine::with_modes(
+            Box::new(clip),
+            move || active.active(),
+            move |_: &Clip| Ok(transcribed.recv()?),
+            || |_: &str| Ok(Delivery::Confirmed),
+        );
+        let take = || {
+            engine.start();
+            loop {
+                let event = events.recv_timeout(LIMIT).unwrap();
+                if matches!(event, Event::Recording { .. }) {
+                    break;
+                }
+            }
+        };
+        take();
+        modes.change(|c| c.put(edit(&id, "Letter"))).unwrap();
+        engine.stop();
+        take();
+        change(&modes, |current| current.delete(&id));
+        engine.stop();
+        take();
+        engine.stop();
+        for _ in 0..3 {
+            go.send("text".to_owned()).unwrap();
+        }
+        let used: Vec<_> = std::iter::from_fn(|| events.recv_timeout(LIMIT).ok())
+            .filter_map(|event| match event {
+                Event::Transcribed { mode, .. } => Some(mode),
+                _ => None,
+            })
+            .take(3)
+            .map(|mode| match mode {
+                Mode::Plain => PLAIN_NAME.into(),
+                Mode::Custom(mode) => mode.prompt,
+            })
+            .collect();
+        assert_eq!(used, ["Write it as Email.", "Write it as Letter.", "Plain"]);
+    }
+}

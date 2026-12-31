@@ -204,6 +204,7 @@ mod tests {
     use std::time::Duration;
 
     use anyhow::anyhow;
+    use rym::mode::Mode;
 
     use super::*;
 
@@ -228,6 +229,7 @@ mod tests {
         Event::Transcribed {
             take: TakeId(take),
             text: format!("text {take}"),
+            mode: Mode::Plain,
             latency: TIME,
         }
     }

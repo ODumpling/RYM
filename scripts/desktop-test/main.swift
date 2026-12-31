@@ -15,6 +15,7 @@ let tests: KeyValuePairs = [
     "textedit-app": { try testTextEdit(.app, wav, expected) },
     "overlay": { try testOverlay(wav, expected) },
     "shortcuts": { try testShortcuts() },
+    "modes": { try testModes(wav, expected) },
     "history": { try testHistory(wav, expected) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },

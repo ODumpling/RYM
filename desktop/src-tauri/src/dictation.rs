@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::history::History;
 use crate::model::{self, Model};
+use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
@@ -225,7 +226,9 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     };
     let handle = app.clone();
     let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
-    let (engine, events) = Engine::new(source, transcribe, paste::aim);
+    let handle = app.clone();
+    let mode = move || handle.state::<Modes>().active();
+    let (engine, events) = Engine::with_modes(source, mode, transcribe, paste::aim);
     let Saved { paused } = app.state::<Store>().load("dictation");
     if paused {
         engine.pause();
