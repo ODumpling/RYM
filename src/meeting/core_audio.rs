@@ -355,10 +355,11 @@ fn list(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Vec<Aud
             NonNull::from(&mut size),
         )
     };
-    let mut objects = vec![kAudioObjectUnknown; size as usize / size_of::<AudioObjectID>()];
-    let Some(first) = objects.first_mut().filter(|_| read == 0) else {
+    if read != 0 {
         return Vec::new();
-    };
+    }
+    let mut objects = vec![kAudioObjectUnknown; size as usize / size_of::<AudioObjectID>()];
+    size = size_of_val(&*objects) as u32;
     let read = unsafe {
         AudioObjectGetPropertyData(
             object,
@@ -366,7 +367,7 @@ fn list(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Vec<Aud
             0,
             null(),
             NonNull::from(&mut size),
-            NonNull::from(first).cast(),
+            NonNull::new_unchecked(objects.as_mut_ptr()).cast(),
         )
     };
     let count = if read == 0 { size as usize } else { 0 } / size_of::<AudioObjectID>();

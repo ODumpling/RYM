@@ -43,6 +43,23 @@ impl Timeline {
         self.end = Some(end);
     }
 
+    /// Hears zeros for this time.
+    pub fn hear_silence(&mut self, from: HostTime, to: HostTime) -> Vec<Piece> {
+        let count = ((to - from).as_secs_f64() * f64::from(self.rate)).round() as usize;
+        let zeros = vec![0.0; self.rate as usize / 10];
+        let mut pieces = Vec::new();
+        for first in (0..count).step_by(zeros.len()) {
+            let rest = zeros.len().min(count - first);
+            pieces.extend(self.hear(from + self.length(first), &zeros[..rest]));
+        }
+        pieces
+    }
+
+    /// When the sound that starts at `at` ends.
+    pub fn end_of(&self, at: HostTime, samples: &[f32]) -> HostTime {
+        at + self.length(samples.len())
+    }
+
     pub fn end_at(&mut self, stop: HostTime) {
         self.stop = Some(stop);
     }

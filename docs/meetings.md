@@ -10,11 +10,11 @@ A meeting is a stream of events. Each belongs to one track and has a time on one
 | --- | --- |
 | `On` | The track records from here, with the name of its input |
 | `Audio` | About 100 ms of mono sound at 16 kHz, and the time of its first sample |
-| `Dropped` | This part is missing, because the Mac or the reader was too slow |
+| `Dropped` | This part is missing, because the Mac or the reader was too slow, or macOS lost the sound of an app |
 | `Silent`, `Heard` | Nothing was to hear for 10 s, and the end of that |
 | `Off` | No sound from here, and the input is released: paused, muted, another input, lost, or stopped |
 
-From `On` to `Off`, all time is in an `Audio` or a `Dropped`. Two devices run at slightly different speeds, so place each buffer by its time and do not count samples. At most 60 s wait in memory for a slow reader. Then the oldest become a `Dropped`.
+From `On` to `Off`, all time is in an `Audio` or a `Dropped`. Two devices run at slightly different speeds, so place each buffer by its time and do not count samples. At most 60 s wait in memory for a slow reader. Then the oldest become a `Dropped`. A silence of the system audio can come up to 3 s late, for [this reason](#a-tap-can-lose-an-app). Its times are right.
 
 Whoever reads the events should know:
 
@@ -42,10 +42,16 @@ The price is the last row. macOS has no public way to ask whether a tap is allow
 
 If an app stalls for some milliseconds while it plays, a tap can go wrong for as long as that app goes on: it hears cuts, and after more stalls only zeros. The user still hears the app, and Core Audio reports no error. A busy Mac is enough. Stopping an app for 40 ms (`SIGSTOP`) shows it within some attempts, on two different outputs. Five ways to set up the aggregate device, also with drift compensation or with the output device in it, all lost the sound at the same moment. Only a new tap hears it again.
 
-`src/meeting/stuck.rs` watches for that. If the system audio is exactly zero for 1 s while any app has its output open, or is cut five times in a second, RYM opens a second tap and changes over at its first buffer. It looks again after 2 s, 4 s and so on up to a minute, because the app may just be silent. Two things remain:
+`src/meeting/stuck.rs` watches for that. If the system audio is exactly zero for 1 s while any app has its output open, or is cut five times in a second, RYM opens a second tap and changes over at its first buffer. If the new tap has sound within 50 ms, the zeros before it were a loss, and RYM reports them as `Dropped`. Else the app may just be silent, and RYM looks again after 2 s, 4 s and so on, at last once a minute, until something is heard.
 
-- Up to about 1.3 s of the app's sound is silence on the track. RYM cannot tell that from a real silence, so there is no `Dropped`.
+A silent app thus costs little. In the first minute of one, RYM opened a new tap 1, 3, 7, 16, 32 and 64 s after the start. None left a gap, and the indicator of macOS did not change. Nothing plays then that the user could hear break. With a sound that stopped and came back 28 times in 73 s, RYM opened a tap each time, and no tone was lost or cut by it. RYM used about 4% of a core, with or without that.
+
+Some things remain:
+
+- Up to about 1.3 s of the app's sound is lost, as a `Dropped`.
 - If one app is lost while another one goes on, RYM does not notice until the other one is quiet too, or the sound is cut.
+- If the app was silent for some seconds before it was lost, or was cut and not silent, the lost part is on the track as silence.
+- A real silence of 1.0 to 1.3 s can be reported as a `Dropped`, if it ends just when the new tap opens. That was so for 2 of the 28 above.
 
 ## Decisions
 
@@ -68,7 +74,7 @@ In a virtual machine with macOS 26.6, on 2026-12-31, with BlackHole 2ch as the m
 | A second input appears, becomes the default and is removed | The microphone track goes on with the new one, then with the old one |
 | The default output changes and changes back | No gap in the system track |
 | The device in use for both changes to 16 kHz, as a Bluetooth headset can | The tone keeps its pitch on both tracks |
-| An app that stalls for 40 ms, six times | The microphone, on the same virtual device, hears all of it. The system track has it again within 1.6 s each time |
+| An app that stalls for 40 ms, six times | The microphone, on the same virtual device, hears all of it. The system track has it again within 1.6 s each time, and reports the loss |
 | A dictation during the meeting | Its text is pasted once. No gap in the meeting |
 | Text field and clipboard, apart from that dictation | Untouched |
 | Pause, Stop, Quit, `kill -9` | macOS shows neither source as in use: about 1 s after Quit and at once after `kill -9` |

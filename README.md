@@ -304,6 +304,6 @@ Three more scripts measure one thing each. `scripts/bench.sh` compares every ins
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
 - While a password field has focus, macOS hides every key but the modifier keys from `rym`. A hold still ends when you release the key. A hands-free recording with one of F13 to F20 goes on until you press the key outside the field, or choose Pause.
 - In a meeting without headphones, your microphone also hears the others from the loudspeakers, so their words are on both tracks.
-- If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app can be missing, [or more if another app plays as well](docs/meetings.md#a-tap-can-lose-an-app).
+- If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app is missing, [or more if another app plays as well](docs/meetings.md#a-tap-can-lose-an-app).
 - While the Mac sleeps, a meeting records nothing, and the time of the sleep is missing from its clock.
 - Killing `rym` with `kill -9` in the moment between paste and restore loses the previous clipboard.

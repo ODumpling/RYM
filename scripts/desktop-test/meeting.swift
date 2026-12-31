@@ -500,6 +500,8 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
     try check(
         "the muted microphone has no sound, not \(quiet.count) buffers, \(level) at \(at)",
         quiet.isEmpty && level < 0.01)
+    let near = recorded.peak("microphone", again, changed)
+    try check("the microphone is silent next to the mute, not at \(near)", near < 0.001)
     try hears(2600, "system", muted, unmuted - 300_000_000)
     print("PASS a muted microphone records nothing while the system audio goes on")
 
@@ -541,7 +543,13 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
         return (run, max($0.longest, run), $1)
     }.longest
     try check("a lost sound comes back in 1.6 s, not after \(longest * 100) ms", longest <= 16)
-    print("PASS an app that stalls 6 times is heard again; the longest loss was \(longest * 100) ms")
+    // A reader must be able to tell it from a silence.
+    let silent = missed.filter {
+        let samples = recorded.sound("system", $0, $0 + step).samples
+        return samples.count > 1500 && samples.allSatisfy { abs($0) < 0.001 }
+    }
+    try check("a loss is reported and not \(silent.count * 100) ms of silence", silent.count <= 2)
+    print("PASS an app that stalls 6 times is heard again; the longest loss was \(longest * 100) ms, and is reported")
     let dropped = recorded.events.filter { $0.kind == "dropped" }
     let lost = dropped.reduce(0) { $0 + ($1.to! - $1.at) } / 1_000_000
     print("  \(dropped.count) dropped parts, \(lost) ms in all")

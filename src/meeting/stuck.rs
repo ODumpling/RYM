@@ -7,10 +7,10 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::{HostTime, QUIET};
+use super::{HostTime, JITTER, QUIET};
 
-/// Nothing but zeros for this long is suspicious, if an app plays. The next look takes twice as
-/// long each time, because the app can also be silent.
+/// Nothing but zeros for this long is suspicious, if an app plays. If a new tap hears nothing
+/// either, the app is silent, and the next look takes twice as long each time.
 const FIRST: Duration = Duration::from_secs(1);
 const LAST: Duration = Duration::from_secs(60);
 
@@ -20,34 +20,57 @@ const CUT: usize = 64;
 const CUTS: usize = 5;
 const SECOND: Duration = Duration::from_secs(1);
 
+/// If a new tap has sound within this time, the zeros before it were a loss. A longer time would
+/// more often take the end of a real silence for one.
+const AT_ONCE: Duration = Duration::from_millis(50);
+/// Zeros wait this long for that at most, also while nothing plays.
+const HOLD: Duration = Duration::from_secs(3);
+
 pub struct Watch {
-    /// The end of the last sound that was not zero, or the start of the watch.
-    heard: Option<HostTime>,
     now: HostTime,
+    /// The last sound that was not zero, or the start.
+    heard: Option<HostTime>,
+    /// There was more than zeros.
+    has_heard: bool,
     renewed: Option<HostTime>,
+    /// When a new tap took over, if all was zero since.
+    fresh: Option<HostTime>,
     patience: Duration,
     cuts: VecDeque<HostTime>,
     zeros: usize,
     was_loud: bool,
+    held: Vec<(HostTime, HostTime)>,
+}
+
+/// What to do with the sound of a tap.
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    /// Nobody knows yet whether these zeros are silence.
+    Wait,
+    /// Record it, after these times of silence.
+    Keep(Vec<(HostTime, HostTime)>),
 }
 
 impl Watch {
     pub fn new() -> Self {
         Self {
-            heard: None,
             now: HostTime::default(),
+            heard: None,
+            has_heard: false,
             renewed: None,
+            fresh: None,
             patience: FIRST,
             cuts: VecDeque::new(),
             zeros: 0,
             was_loud: false,
+            held: Vec::new(),
         }
     }
 
-    /// `samples` must be as the tap gave them. A resampler leaves no exact zeros.
-    pub fn hear(&mut self, at: HostTime, samples: &[f32]) {
+    /// `samples` must be as the tap gave them, from `at` to `end`. A resampler leaves no exact zeros.
+    pub fn hear(&mut self, at: HostTime, end: HostTime, samples: &[f32]) -> Verdict {
         self.now = at;
-        self.heard.get_or_insert(at);
+        let mut is_zero = true;
         for sample in samples {
             if *sample == 0.0 {
                 self.zeros += 1;
@@ -55,28 +78,53 @@ impl Watch {
                     self.cuts.push_back(at);
                 }
             } else {
+                is_zero = false;
                 self.zeros = 0;
                 self.was_loud = sample.abs() > QUIET;
-                self.heard = Some(at);
             }
         }
         while self.cuts.front().is_some_and(|cut| at - *cut > SECOND) {
             self.cuts.pop_front();
         }
-        let is_settled = self.renewed.is_none_or(|renewed| at - renewed > SECOND);
-        if self.heard == Some(at) && self.cuts.is_empty() && is_settled {
-            self.patience = FIRST;
+        let is_fresh = self.fresh.is_some_and(|fresh| at - fresh < AT_ONCE);
+        if !is_zero {
+            self.heard = Some(at);
+            self.has_heard = true;
+            self.fresh = None;
+            if self.cuts.is_empty() {
+                self.patience = FIRST;
+            }
+            // Without the held zeros, the timeline reports the hole.
+            let held = std::mem::take(&mut self.held);
+            return Verdict::Keep(if is_fresh { Vec::new() } else { held });
         }
+        let since = *self.heard.get_or_insert(at);
+        // The user sees at once that the track records.
+        if !self.has_heard || at - since > HOLD || self.fresh.is_some() && !is_fresh {
+            return Verdict::Keep(self.release());
+        }
+        match self.held.last_mut() {
+            Some((_, held)) if at.0.abs_diff(held.0) <= JITTER.as_nanos() as u64 => *held = end,
+            _ => self.held.push((at, end)),
+        }
+        Verdict::Wait
+    }
+
+    /// The zeros that wait, as silence.
+    pub fn release(&mut self) -> Vec<(HostTime, HostTime)> {
+        std::mem::take(&mut self.held)
+    }
+
+    /// The end of the zeros that wait.
+    pub fn end(&self) -> Option<HostTime> {
+        self.held.last().map(|(_, end)| *end)
     }
 
     /// Whether a new tap should hear more, if any app plays.
     pub fn suspects(&self) -> bool {
-        let since = self.heard.max(self.renewed).unwrap_or(self.now);
-        let is_silent = self.now - since >= self.patience;
-        let waited = self
-            .renewed
-            .is_none_or(|renewed| self.now - renewed >= self.patience);
-        is_silent || waited && self.cuts.len() >= CUTS
+        let is_due = |since: HostTime| self.now - since >= self.patience;
+        let is_silent = self.heard.max(self.renewed).is_some_and(is_due);
+        is_silent || self.cuts.len() >= CUTS && self.renewed.is_none_or(is_due)
     }
 
     /// A new tap was opened.
@@ -85,6 +133,11 @@ impl Watch {
         self.renewed = Some(self.now);
         self.cuts.clear();
     }
+
+    /// The new tap has its first buffer.
+    pub fn take_over(&mut self, at: HostTime) {
+        self.fresh = Some(at);
+    }
 }
 
 #[cfg(test)]
@@ -92,13 +145,12 @@ mod tests {
     use super::*;
 
     /// A second of sound in buffers of 10 ms, where `cut` says how much of each is missing.
-    fn hear(watch: &mut Watch, second: u64, level: f32, cut: usize) {
-        for i in 0..100 {
-            let at = HostTime(second * 1_000_000_000 + i * 10_000_000);
-            let mut samples = vec![level; 480];
-            samples[480 - cut..].fill(0.0);
-            watch.hear(at, &samples);
-        }
+    fn hear(watch: &mut Watch, second: u64, level: f32, cut: usize) -> Vec<Verdict> {
+        let at = |i: u64| HostTime(second * 1_000_000_000 + i * 10_000_000);
+        let mut samples = vec![level; 480];
+        samples[480 - cut..].fill(0.0);
+        let verdicts = (0..100).map(|i| watch.hear(at(i), at(i + 1), &samples));
+        verdicts.collect()
     }
 
     #[test]
@@ -109,8 +161,13 @@ mod tests {
             assert!(!watch.suspects());
         }
         // Not even a single sudden end.
-        hear(&mut watch, 5, 0.0, 0);
+        watch.hear(
+            HostTime(5_000_000_000),
+            HostTime(5_010_000_000),
+            &[0.0; 480],
+        );
         assert_eq!(watch.cuts.len(), 1);
+        assert!(!watch.suspects());
     }
 
     #[test]
@@ -121,9 +178,47 @@ mod tests {
         watch.renew();
         assert!(!watch.suspects());
         hear(&mut watch, 2, 0.1, 0);
-        hear(&mut watch, 3, 0.1, 0);
-        hear(&mut watch, 4, 0.1, 0);
         assert!(!watch.suspects());
         assert_eq!(watch.patience, FIRST);
+    }
+
+    #[test]
+    fn a_silence_waits_and_is_kept_unless_a_new_tap_has_sound_at_once() {
+        for is_loss in [true, false] {
+            let mut watch = Watch::new();
+            hear(&mut watch, 1, 0.1, 0);
+            let zeros = hear(&mut watch, 2, 0.0, 0);
+            assert!(zeros.iter().all(|verdict| *verdict == Verdict::Wait));
+            if is_loss {
+                watch.renew();
+                watch.take_over(HostTime(3_000_000_000));
+            }
+            let silence = vec![(HostTime(2_000_000_000), HostTime(3_000_000_000))];
+            let expected = if is_loss { Vec::new() } else { silence };
+            let sound = hear(&mut watch, 3, 0.1, 0);
+            assert_eq!(sound[0], Verdict::Keep(expected));
+        }
+    }
+
+    #[test]
+    fn silence_before_the_first_sound_does_not_wait() {
+        let zeros = hear(&mut Watch::new(), 1, 0.0, 0);
+        assert!(zeros.iter().all(|it| *it == Verdict::Keep(Vec::new())));
+    }
+
+    #[test]
+    fn a_long_silence_stops_waiting() {
+        let mut watch = Watch::new();
+        hear(&mut watch, 1, 0.1, 0);
+        for second in 2..5 {
+            hear(&mut watch, second, 0.0, 0);
+        }
+        let late = hear(&mut watch, 5, 0.0, 0);
+        let kept = late.iter().find(|verdict| **verdict != Verdict::Wait);
+        let Some(Verdict::Keep(silence)) = kept else {
+            panic!("{late:?}");
+        };
+        assert_eq!(silence[0].0, HostTime(2_000_000_000));
+        assert_eq!(late[99], Verdict::Keep(Vec::new()));
     }
 }

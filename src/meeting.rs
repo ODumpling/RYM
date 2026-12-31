@@ -21,7 +21,7 @@ use anyhow::Result;
 pub use self::core_audio::{CoreAudio, ask_for_system_audio};
 pub use self::queue::Events;
 use self::queue::Queue;
-use self::stuck::Watch;
+use self::stuck::{Verdict, Watch};
 use self::timeline::{Piece, Timeline};
 use crate::audio::Clip;
 use crate::engine::caught;
@@ -103,7 +103,8 @@ pub enum Event {
         input: String,
     },
     Audio(Buffer),
-    /// This part is missing, because this Mac or the reader of the events was too slow.
+    /// This part is missing, because this Mac or the reader of the events was too slow, or macOS
+    /// lost the sound of an app.
     Dropped {
         track: Track,
         from: HostTime,
@@ -380,7 +381,8 @@ impl Recorder {
             }
             let device = self.inputs.current(track);
             if let Some(input) = &self.tracks[index].input {
-                let Some(why) = input.fault(device) else {
+                let end = self.tracks[index].watch.end().max(input.timeline.end());
+                let Some(why) = input.fault(device, end) else {
                     self.renew_if_stuck(index, device);
                     continue;
                 };
@@ -410,8 +412,17 @@ impl Recorder {
     /// Opens the system audio again beside the open one, which may have lost the sound of an app. If
     /// that fails, the open one goes on until the next time.
     fn renew_if_stuck(&mut self, index: usize, device: Option<u64>) {
-        let Channel { track, watch, .. } = &self.tracks[index];
-        if *track == Track::System && watch.suspects() && self.inputs.is_playing() {
+        let Channel {
+            track, watch, next, ..
+        } = &mut self.tracks[index];
+        if next
+            .as_ref()
+            .is_some_and(|next| HostTime::now() - next.opened > SLOW_START)
+        {
+            *next = None;
+        }
+        let is_due = *track == Track::System && next.is_none() && watch.suspects();
+        if is_due && self.inputs.is_playing() {
             self.tracks[index].next = self.open(index, device).ok();
             self.tracks[index].watch.renew();
         }
@@ -428,6 +439,7 @@ impl Recorder {
         for (at, samples) in self.mail.sound_of(id) {
             self.hear(id, at, &samples);
         }
+        self.tracks[index].watch.take_over(at);
         let Channel { input, next, .. } = &mut self.tracks[index];
         let (Some(old), Some(mut new)) = (input, next.take()) else {
             return;
@@ -476,14 +488,19 @@ impl Recorder {
             let id = input.id;
             // No more sound arrives once this is gone.
             input.guard = Box::new(());
-            input.timeline.end_at(at);
-            for (at, samples) in self.mail.sound_of(id) {
+            let sound = self.mail.sound_of(id);
+            // The user can have paused or stopped since. Nothing after that may get in.
+            end = at.min(self.mail.next_command().unwrap_or(at));
+            input.timeline.end_at(end);
+            for (at, samples) in sound {
                 self.hear(id, at, &samples);
             }
+            let silence = self.tracks[index].watch.release();
+            self.keep_silence(index, silence);
         }
         if let Some(input) = &mut self.tracks[index].input {
             let rest = input.timeline.finish();
-            end = input.timeline.end().unwrap_or(at);
+            end = input.timeline.end().unwrap_or(end);
             self.give(index, rest);
             self.tracks[index].input = None;
         }
@@ -523,13 +540,29 @@ impl Recorder {
                     return false;
                 }
                 if track == Track::System {
-                    watch.hear(at, samples);
+                    let end = input.timeline.end_of(at, samples);
+                    match watch.hear(at, end, samples) {
+                        Verdict::Wait => continue,
+                        Verdict::Keep(silence) => self.keep_silence(index, silence),
+                    }
                 }
+                let Some(input) = &mut self.tracks[index].input else {
+                    continue;
+                };
                 let pieces = input.timeline.hear(at, samples);
                 self.give(index, pieces);
             }
         }
         true
+    }
+
+    fn keep_silence(&mut self, index: usize, silence: Vec<(HostTime, HostTime)>) {
+        for (from, to) in silence {
+            if let Some(input) = &mut self.tracks[index].input {
+                let pieces = input.timeline.hear_silence(from, to);
+                self.give(index, pieces);
+            }
+        }
     }
 
     fn give(&mut self, index: usize, pieces: Vec<Piece>) {
@@ -571,8 +604,9 @@ impl Recorder {
 
 impl Input {
     /// Why this input is of no more use. `device` is what a new one would open.
-    fn fault(&self, device: Option<u64>) -> Option<Why> {
-        let (last, limit) = match self.timeline.end() {
+    /// `end` is that of the latest sound.
+    fn fault(&self, device: Option<u64>, end: Option<HostTime>) -> Option<Why> {
+        let (last, limit) = match end {
             Some(end) => (end, STALLED),
             None => (self.opened, SLOW_START),
         };
@@ -594,6 +628,14 @@ impl Mail {
     fn next(&mut self, wait: Duration) -> Option<Message> {
         let later = self.later.pop_front();
         later.or_else(|| self.received.recv_timeout(wait).ok())
+    }
+
+    /// The time of the first command that is still to do.
+    fn next_command(&self) -> Option<HostTime> {
+        self.later.iter().find_map(|message| match message {
+            Message::User(_, at) => Some(*at),
+            Message::Sound { .. } => None,
+        })
     }
 
     /// All sound of this input that has arrived. The rest stays in its order, or the sound of the

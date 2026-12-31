@@ -31,6 +31,8 @@ struct State {
     playing: bool,
     /// The number of the first input that hears the system audio. The ones before it are stuck.
     working: usize,
+    /// The stuck ones hear a part of each buffer, not nothing.
+    cuts: bool,
 }
 
 struct Source {
@@ -69,7 +71,11 @@ impl Hardware {
                         let is_stuck =
                             source.track == Track::System && source.number < state.working;
                         let level = if is_stuck { 0.0 } else { source.level };
-                        source.sink.hear(from, vec![level; count]);
+                        let mut samples = vec![level; count];
+                        if is_stuck && state.cuts {
+                            samples[..count / 2].fill(source.level);
+                        }
+                        source.sink.hear(from, samples);
                     }
                 }
                 drop(state);
@@ -303,6 +309,27 @@ fn a_pause_while_the_microphone_still_closes_is_exact() {
 }
 
 #[test]
+fn a_pause_while_a_lost_input_closes_is_exact() {
+    let hardware = Hardware::new();
+    hardware.close_slowly();
+    let (meeting, events) = hardware.meeting(&BOTH);
+    wait(300);
+    // Both are due for a change, and the microphone goes first.
+    hardware.connect(Track::Microphone, 0.25);
+    hardware.connect(Track::System, 0.5);
+    wait(70);
+    let paused = HostTime::now();
+    meeting.pause();
+    wait(400);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    for track in BOTH {
+        let (_, end) = *covered(&events, track).last().unwrap();
+        assert!(end <= paused + JITTER, "{track:?} {:?} late", end - paused);
+    }
+}
+
+#[test]
 fn mute_releases_only_the_microphone_and_outlasts_a_pause() {
     let hardware = Hardware::new();
     let (meeting, events) = hardware.meeting(&BOTH);
@@ -381,7 +408,7 @@ fn a_new_sample_rate_never_mixes_with_the_old_one() {
 
 /// The system audio goes on, but as nothing or in pieces, while the user still hears the app.
 #[test]
-fn a_stuck_system_audio_is_opened_again_without_a_hole() {
+fn a_stuck_system_audio_is_opened_again_and_its_loss_is_reported() {
     let hardware = Hardware::new();
     hardware.0.lock().unwrap().playing = true;
     let (meeting, events) = hardware.meeting(&BOTH);
@@ -397,20 +424,40 @@ fn a_stuck_system_audio_is_opened_again_without_a_hole() {
     assert_eq!(covered(&events, Track::System).len(), 1);
     assert_eq!(whys(&events, Track::System), [Why::Stopped]);
     let sound = of(&events, Track::System);
-    assert!(
-        !sound
-            .iter()
-            .any(|event| matches!(event, Event::Dropped { .. })),
-        "a hole"
-    );
-    let back = sound.iter().find_map(|event| match event {
-        Event::Audio(buffer) if buffer.at > stuck + Duration::from_millis(300) => {
-            (buffer.peak() > 0.4).then_some(buffer.at)
-        }
+    let dropped = sound.iter().filter_map(|event| match event {
+        Event::Dropped { from, to, .. } => Some((*from, *to)),
         _ => None,
     });
-    let lost = back.expect("the sound never came back") - stuck;
-    assert!(lost < Duration::from_millis(1500), "{lost:?}");
+    let [(from, to)] = dropped.collect::<Vec<_>>()[..] else {
+        panic!("not one hole");
+    };
+    assert!(from.0.abs_diff(stuck.0) < 50_000_000, "{:?}", from - stuck);
+    assert!(to - stuck < Duration::from_millis(1500), "{:?}", to - stuck);
+    let silence = sound.iter().filter_map(|event| match event {
+        Event::Audio(buffer) => Some(buffer.samples.iter().filter(|sample| **sample == 0.0)),
+        _ => None,
+    });
+    assert!(silence.flatten().count() < 160, "a loss looks like silence");
+}
+
+#[test]
+fn a_system_audio_with_cuts_is_opened_again() {
+    let hardware = Hardware::new();
+    let (meeting, events) = hardware.meeting(&[Track::System]);
+    wait(400);
+    {
+        let mut state = hardware.0.lock().unwrap();
+        (state.playing, state.cuts) = (true, true);
+        state.working = state.opened + 1;
+    }
+    wait(1000);
+    assert_eq!(hardware.opened(), 2);
+    assert_eq!(hardware.open(), [Track::System]);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    assert_eq!(covered(&events, Track::System).len(), 1);
+    let is_dropped = |event: &Event| matches!(event, Event::Dropped { .. });
+    assert!(!events.iter().any(is_dropped), "the change left a hole");
 }
 
 #[test]
@@ -427,6 +474,8 @@ fn a_real_silence_is_looked_at_less_and_less() {
     meeting.stop();
     let events: Vec<_> = events.collect();
     assert_eq!(covered(&events, Track::System).len(), 1);
+    let is_dropped = |event: &Event| matches!(event, Event::Dropped { .. });
+    assert!(!events.iter().any(is_dropped), "a new tap costs nothing");
 }
 
 #[test]
