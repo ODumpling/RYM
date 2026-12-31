@@ -6,12 +6,12 @@ Whisper reads a whole clip at once. For text while the audio still comes, [`src/
 
 - The window grows. Whoever wants the newest text has all of the window read again. That text is **provisional**: the next reading replaces it.
 - The window ends at a pause of 0.7 s. From 10 s on, a pause of 0.24 s is enough. At 15 s it ends at the quietest place of the last 5 s. Its last reading is **stable** and never changes.
-- The next window starts where the last one ended. No audio is in two windows, so no word comes twice.
+- The next window starts where the last one ended. No audio is in two windows, so no word comes twice. Somebody who speaks for 15 s without any gap can have one word cut in half there. It did not happen in the clips below.
 - Each segment has a start and an end on the clock of the caller. A gap in the audio ends the window.
 - At most 16 s of audio is in memory, however long the recording is.
 - A slow model gives fewer updates. Nothing waits in a queue: the next reading has all the audio since the last one.
 
-In a dictation, both kinds of text are only for the overlay. What RYM pastes is a reading of the complete recording, as without a preview. The preview gives up as soon as the key goes up. Whisper can only stop between two passes, so that can take as long as one pass. If a pass for a short sound takes more than a second, there is no preview.
+In a dictation, both kinds of text are only for the overlay. What RYM pastes is a reading of the complete recording, as without a preview. The preview gives up as soon as the key goes up. Whisper can only stop between two passes, so that can take as long as one pass. If the shortest pass takes more than half a second, there is no preview: the text would lag behind the voice.
 
 All results below are from a macOS 26.6 VM on an Apple M3 Pro, without a GPU for Whisper, and mostly with the small model `base.en`. **The times are those of the VM, not of your Mac.** They only show how the ways compare. [Times on a Mac](timings.md).
 
@@ -49,7 +49,7 @@ One run of `scripts/live.sh`, with a reading every 0.5 s at most:
 | `silent` | 40 s | 0.8 s after the first word | 1.6 s | 0.6 s |
 | `long` | 76 s | 0.8 s | 14.0 s | 1.2 s |
 
-The first text counts from the start of the recording, the last two columns from its end. The decoder was busy for half to nearly all of the time. The preview in the app rests twice as long as each reading took, so it reads less often.
+The first text counts from the start of the recording, the last two columns from its end. The decoder was busy for half to nearly all of the time. Here, Whisper may try again when it doubts a stable text, as a transcript of a meeting needs it. The preview in the app never tries twice and rests between the readings, for twice as long as one took but at most 2 s.
 
 ## Memory
 
@@ -57,7 +57,7 @@ The peak for all these clips was 631 MB with complete clips only and 775 MB with
 
 ## Speech that is hard to hear
 
-A window without speech should not be read, because Whisper invents words for noise. But a wrong guess would lose words for good. So the loudness decides only where a window ends. Audio is dropped unread only if it is soft, below -40 dB of full scale, and also even, with less than 0.2 s that is 6 dB above the background. The rest is for Whisper to judge.
+A window without speech should not be read, because Whisper invents words for noise. But a wrong guess would lose words for good. So the loudness decides only where a window ends. Audio is dropped unread only if it is soft, below -40 dB of full scale, and also even, with less than 0.2 s that is 6 dB above the background. One loud frame of 30 ms is enough to keep it. The rest is for Whisper to judge.
 
 Wrong words, complete clip and windows, with speech from `say` and sounds made for this:
 

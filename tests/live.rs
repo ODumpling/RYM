@@ -163,6 +163,16 @@ fn silence_is_never_read() {
     }
 }
 
+#[test]
+fn a_short_word_in_silence_is_read() {
+    let word = [0.1; RATE * 3 / 20];
+    let sound = [&[0.0; RATE][..], &word, &[0.0; RATE]].concat();
+    let mut live = Live::default();
+    let read = |samples: &[f32]| Ok(hear(samples));
+    live.feed(Duration::ZERO, &sound, read).unwrap();
+    assert_eq!(live.finish(read).unwrap().stable.len(), 1);
+}
+
 /// The loud voice leaves no pause, so it seems to be the background.
 #[test]
 fn a_soft_voice_after_a_loud_one_is_read() {

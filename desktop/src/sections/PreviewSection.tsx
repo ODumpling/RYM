@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLive } from "../live";
 
 /** Mirrors `View` in src-tauri/src/preview.rs. */
-type Preview = { enabled: boolean; tooSlow: boolean };
+type Preview = { enabled: boolean; tooSlow: boolean | null };
 
 export function PreviewSection() {
   const preview = useLive<Preview>("preview");

@@ -1,8 +1,9 @@
 //! Loads the speech model, and transcribes with it. The library has the files.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::Duration;
 
@@ -99,17 +100,44 @@ impl Model {
         transcriber.unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs `ask` with the model, or returns `None` if none is loaded. `ask` must return soon after its
-    /// second argument returns true, because then a take, an unload or a new model waits.
+    /// Runs `ask` with the model, but only while nobody else waits for it. Starts again if a take, an
+    /// unload or a new model came in between: then the second argument of `ask` returns true, and `ask`
+    /// must return soon. Returns `None` if no model is loaded or `ended` returns true.
     pub fn preview<T>(
         &self,
-        ask: impl FnOnce(&mut Transcriber, &dyn Fn() -> bool) -> T,
+        ended: &dyn Fn() -> bool,
+        mut ask: impl FnMut(&mut Transcriber, &dyn Fn() -> bool) -> T,
     ) -> Option<T> {
-        let wanted = || self.waiting.load(Ordering::Relaxed) > 0;
-        while wanted() {
+        while !ended() {
+            let gave_way = Cell::new(false);
+            let stop = || {
+                gave_way.set(gave_way.get() || self.waiting.load(Ordering::Relaxed) > 0);
+                gave_way.get() || ended()
+            };
+            // It never waits in the queue for the lock, where it could come before a take.
+            if !stop()
+                && let Some(mut transcriber) = self.try_lock()
+            {
+                let answer = ask(transcriber.as_mut()?, &stop);
+                if !gave_way.get() {
+                    return Some(answer);
+                }
+            }
             thread::sleep(Duration::from_millis(10));
         }
-        Some(ask(self.lock().as_mut()?, &wanted))
+        None
+    }
+
+    fn try_lock(&self) -> Option<MutexGuard<'_, Option<Transcriber>>> {
+        match self.transcriber.try_lock() {
+            Ok(transcriber) => Some(transcriber),
+            Err(TryLockError::Poisoned(error)) => Some(error.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
+    pub fn is_loaded(&self) -> bool {
+        self.current().loaded
     }
 
     /// Changes the model that is loaded, if there is one. Waits for the take that is being transcribed.
@@ -251,8 +279,7 @@ fn adopt(app: &AppHandle, path: PathBuf) {
 /// Ends `Activity::Loading`. Returns whether a model is loaded.
 fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<Failure>) -> bool {
     let model = app.state::<Model>();
-    let path = new.map(|(mut transcriber, path)| {
-        preview::prepare(app, &mut transcriber);
+    let path = new.map(|(transcriber, path)| {
         model.replace(Some(transcriber));
         path
     });
@@ -265,6 +292,7 @@ fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<
     drop(current);
     model.settled.notify_all();
     publish(app);
+    preview::prepare(app);
     loaded
 }
 

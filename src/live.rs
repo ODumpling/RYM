@@ -3,7 +3,7 @@
 //! Whisper reads a whole clip at once. So [`Live`] keeps a window of the newest audio. The caller can
 //! read all of it again whenever it has grown, which gives the text that can still change. The window
 //! ends at a pause. Its last reading is stable, and the next window starts in that pause, so no word is
-//! in two windows and none is cut in half. `docs/live.md` has the measurements behind this.
+//! in two windows. Only who speaks for 15 s without a gap can have a word cut in half. `docs/live.md` has the measurements behind this.
 //!
 //! Audio is dropped unread only if it is soft and even, which speech never is. Whether there are words
 //! in the rest is for Whisper to say.
@@ -59,7 +59,7 @@ const RISE: f32 = 4.0;
 /// From -40 dB of full scale on, it can be speech whatever the background is. Speech from a video call
 /// can be so even that it seems to be background itself.
 const LOUD: f32 = 1e-4;
-/// A click or a thump is shorter.
+/// A soft click is shorter.
 const MIN_LOUD_FRAMES: usize = 6;
 /// Knows the background from the last 30 s, because a short window can be all speech.
 const BACKGROUND: usize = 30 * SECOND;
@@ -173,7 +173,7 @@ impl Live {
     fn has_speech(&self) -> bool {
         let silence = self.silence();
         let loud = self.power.iter().filter(|&&power| power > silence);
-        loud.count() >= MIN_LOUD_FRAMES
+        loud.count() >= MIN_LOUD_FRAMES || self.power.iter().any(|&power| power > LOUD)
     }
 
     /// Moves the start of the window to shortly before the first sound in it. Nothing else is dropped
@@ -191,8 +191,8 @@ impl Live {
     /// The frame at which the window can end now, and the next one can start.
     fn pause(&self) -> Option<usize> {
         if !self.has_speech() {
-            // A lone click must not hold the window open.
-            return (self.power.len() >= LONG).then_some(self.power.len() - MARGIN);
+            // Soft clicks must not hold the window open.
+            return (self.power.len() >= LONG).then(|| self.power.len() - MARGIN);
         }
         let threshold = self.threshold();
         let long = self.power.len() >= LONG;

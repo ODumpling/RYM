@@ -3,7 +3,6 @@
 //! The text is only for the overlay and goes with the recording. What RYM pastes and saves comes from
 //! the complete clip. That one, an unload and a new model wait for at most one pass of the model here.
 
-use std::cell::Cell;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,7 +11,7 @@ use anyhow::{Context, Result, ensure};
 use rym::audio::{Clip, Sound};
 use rym::engine::{Event, TakeId};
 use rym::live::{Live, Segment};
-use rym::transcribe::{Reading, Transcriber};
+use rym::transcribe::Reading;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -26,8 +25,9 @@ const NAME: &str = "preview";
 
 /// The least time between two readings.
 const PACE: Duration = Duration::from_millis(500);
-/// A pass can hold up the final text this long, so a slower model gets no preview.
-const TOO_SLOW: Duration = Duration::from_secs(1);
+/// If the shortest pass takes longer, the preview would lag behind the voice, and the final text could
+/// have to wait for it.
+const TOO_SLOW: Duration = Duration::from_millis(500);
 /// The overlay has no room for more characters of the stable text.
 const ROOM: usize = 300;
 
@@ -45,8 +45,8 @@ struct Saved {
 #[serde(rename_all = "camelCase")]
 pub struct View {
     enabled: bool,
-    /// The speech model is too slow on this Mac.
-    too_slow: bool,
+    /// Whether the speech model is too slow on this Mac. `None` until it was measured.
+    too_slow: Option<bool>,
 }
 
 impl Preview {
@@ -56,7 +56,7 @@ impl Preview {
             store: store.clone(),
             view: Mutex::new(View {
                 enabled,
-                too_slow: false,
+                too_slow: None,
             }),
         }
     }
@@ -79,39 +79,47 @@ pub fn enable_preview(app: AppHandle, enabled: bool) {
     }
     preview.view().enabled = enabled;
     publish(&app);
-    let app = app.clone();
+    if enabled {
+        return prepare(&app);
+    }
     thread::spawn(move || {
         app.state::<Model>().adjust(|transcriber| {
-            if enabled {
-                prepare(&app, transcriber);
-            } else {
+            // The user can have changed their mind again.
+            if !is_enabled(&app) {
                 transcriber.release_live();
             }
         });
     });
 }
 
-/// Finds out whether a model is fast enough, before a take needs it.
-pub fn prepare(app: &AppHandle, transcriber: &mut Transcriber) {
-    let preview = app.state::<Preview>();
-    if !preview.view().enabled {
+/// Finds out in a worker whether the loaded model is fast enough. Gives way to a take.
+pub fn prepare(app: &AppHandle) {
+    if !is_enabled(app) {
         return;
     }
-    let too_slow = match transcriber.prepare_live() {
-        Ok(pass) => {
-            dictation::log(format_args!(
-                "preview, a pass takes {} ms",
-                pass.as_millis()
-            ));
-            pass > TOO_SLOW
-        }
-        Err(error) => {
-            eprintln!("{error:#}");
-            true
-        }
-    };
-    preview.view().too_slow = too_slow;
-    publish(app);
+    let app = app.clone();
+    thread::spawn(move || {
+        app.state::<Model>()
+            .preview(&|| !is_enabled(&app), |transcriber, stop| {
+                let pass = transcriber.prepare_live(stop);
+                if stop() {
+                    return;
+                }
+                let too_slow = match pass {
+                    Ok(pass) => {
+                        let ms = pass.as_millis();
+                        dictation::log(format_args!("preview, a pass takes {ms} ms"));
+                        pass > TOO_SLOW
+                    }
+                    Err(error) => {
+                        eprintln!("{error:#}");
+                        true
+                    }
+                };
+                app.state::<Preview>().view().too_slow = Some(too_slow);
+            });
+        publish(&app);
+    });
 }
 
 fn publish(app: &AppHandle) {
@@ -119,9 +127,18 @@ fn publish(app: &AppHandle) {
     let _ = app.emit(NAME, view);
 }
 
-fn is_on(app: &AppHandle) -> bool {
+fn is_enabled(app: &AppHandle) -> bool {
+    app.state::<Preview>().view().enabled
+}
+
+/// It can change during a take.
+fn check(app: &AppHandle) -> Result<()> {
     let View { enabled, too_slow } = *app.state::<Preview>().view();
-    enabled && !too_slow
+    ensure!(enabled, "it is off");
+    ensure!(too_slow == Some(false), "the speech model is too slow");
+    let is_loaded = app.state::<Model>().is_loaded();
+    ensure!(is_loaded, "no speech model is loaded");
+    Ok(())
 }
 
 /// Call it with each event of the engine.
@@ -129,7 +146,7 @@ pub fn on(app: &AppHandle, event: &Event) {
     let Event::Recording { take, sound, .. } = event else {
         return;
     };
-    if !is_on(app) {
+    if check(app).is_err() {
         return;
     }
     let (app, take, sound) = (app.clone(), *take, sound.clone());
@@ -147,27 +164,22 @@ pub fn on(app: &AppHandle, event: &Event) {
 /// Reads the take until it ends. A slow model gives fewer updates: the audio waits in the take, where
 /// it is anyway, and the next reading has all of it.
 fn follow(app: &AppHandle, take: TakeId, sound: &Sound) -> Result<()> {
-    let read = |samples: &[f32]| loop {
-        let gave_way = Cell::new(false);
-        let text = app.state::<Model>().preview(|transcriber, wanted| {
-            // It can change during a take. This comes after `release_live`, which must stay in effect.
-            ensure!(is_on(app), "it is off, or the new speech model is too slow");
-            transcriber.read(samples, Reading::Provisional, &|| {
-                gave_way.set(gave_way.get() || wanted());
-                gave_way.get() || sound.has_ended()
-            })
+    let read = |samples: &[f32]| {
+        let ended = || sound.has_ended();
+        let model = app.state::<Model>();
+        let text = model.preview(&ended, |transcriber, stop| {
+            // Not after `release_live`, which must stay in effect.
+            check(app)?;
+            transcriber.read(samples, Reading::Provisional, stop)
         });
-        // An unloaded model stays so until a take needs it, and a new one goes on with the window.
-        let text = text.context("the speech model is unloaded")?;
-        if !gave_way.get() || sound.has_ended() {
-            return text;
-        }
+        text.context("the take has ended, or the speech model is unloaded")?
     };
     let mut listener = sound.listen()?;
     let mut live = Live::default();
     let mut heard = 0;
     let mut stable = String::new();
     while !sound.has_ended() {
+        check(app)?;
         let started = Instant::now();
         while let Some(new) = listener.hear()? {
             let at = Duration::from_secs_f64(heard as f64 / f64::from(Clip::RATE));

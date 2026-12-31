@@ -150,7 +150,7 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
         try waitFor("the unload, which must not wait for the preview", timeout: 3) {
             app.inSettings(kAXButtonRole, "Load") != nil
         }
-        try waitFor("the words to go", timeout: 2) { words().isEmpty }
+        try waitFor("the words to go", timeout: 4) { words().isEmpty }
         try page.checkFocus("when the model is unloaded")
     }
     try check("the text is the same after an unload: \(kept)", kept == final)

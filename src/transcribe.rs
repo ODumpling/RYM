@@ -91,12 +91,13 @@ impl Transcriber {
         }
     }
 
-    /// Makes the next `read` as fast as the others. Returns how long the shortest reading takes.
-    pub fn prepare_live(&mut self) -> Result<Duration> {
+    /// Makes the next `read` as fast as the others. Returns how long the shortest reading takes. `stop`
+    /// is as for `read`.
+    pub fn prepare_live(&mut self, stop: &dyn Fn() -> bool) -> Result<Duration> {
         // The first one can include the start of the hardware.
-        self.read(&[], Reading::Provisional, &|| false)?;
+        self.read(&[], Reading::Provisional, stop)?;
         let started = Instant::now();
-        self.read(&[], Reading::Provisional, &|| false)?;
+        self.read(&[], Reading::Provisional, stop)?;
         Ok(started.elapsed())
     }
 
@@ -115,6 +116,7 @@ impl Transcriber {
         reading: Reading,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<Segment>> {
+        ensure!(!stop(), "stopped");
         let samples = padded(samples);
         let seconds = samples.len() as i32 / Clip::RATE as i32 + 1;
         let mut params = params();
