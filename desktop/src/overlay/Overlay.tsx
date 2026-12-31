@@ -8,7 +8,8 @@ type Shown = { id: number; take: number; view: View; mode: string | null };
 
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
 type View =
-  | { state: "hidden" | "recording" | "transcribing" | "formatting" | "pasting" }
+  | { state: "hidden" | "pasting" }
+  | { state: "recording" | "transcribing" | "formatting"; context: string[] }
   | Notice;
 
 type Notice = { state: "notice"; title: string; detail: string; canCopy: boolean };
@@ -40,11 +41,26 @@ function Content({ take, view, mode }: Shown) {
     case "hidden":
       return null;
     case "recording":
-      return <Recording key={take} mode={mode} />;
+      return (
+        <>
+          <Recording key={take} mode={mode} />
+          <Context lines={view.context} />
+        </>
+      );
     case "transcribing":
-      return <Busy text="Transcribing…" />;
+      return (
+        <>
+          <Busy text="Transcribing…" />
+          <Context lines={view.context} />
+        </>
+      );
     case "formatting":
-      return <Busy text="Formatting…" hint="Esc to cancel" />;
+      return (
+        <>
+          <Busy text="Formatting…" hint="Esc to cancel" />
+          <Context lines={view.context} />
+        </>
+      );
     case "pasting":
       return <Busy text="Pasting…" />;
     case "notice":
@@ -61,6 +77,18 @@ function Content({ take, view, mode }: Shown) {
         </div>
       );
   }
+}
+
+/** What the mode read besides the voice, or why it could not. */
+function Context({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null;
+  return (
+    <ul className="context">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
 }
 
 function Busy({ text, hint }: { text: string; hint?: string }) {

@@ -8,22 +8,39 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use rym::context::{Access, Place};
 use rym::engine::Event;
 use rym::format::{Provider, Request};
-use rym::mode::CustomMode;
+use rym::mode::{CustomMode, Mode};
 use rym::paste;
 
 /// What applies this mode. RYM has no language model yet, so nothing does.
 pub fn provider(_: &CustomMode) -> Option<Provider> {
     let file = PathBuf::from(std::env::var_os("RYM_FORMAT_FILE")?);
-    Some(Provider::new(move |request| wait_for(file, request)))
+    Some(Provider::new(Place::Local, move |request| {
+        wait_for(file, request)
+    }))
 }
 
-/// Stands in for a language model in the tests: its answer is the file, once there is one.
+/// The mode for a take that starts now. It leaves out every source that its provider may not use, so
+/// that RYM does not read it for nothing. Without a provider, those are all of them.
+pub fn mode(mut mode: Mode) -> Mode {
+    if let Mode::Custom(mode) = &mut mode {
+        let place = provider(mode).map(|provider| provider.place);
+        mode.context = mode.context.map(|_, access| match place {
+            Some(place) if access.allows(place) => access,
+            _ => Access::Off,
+        });
+    }
+    mode
+}
+
+/// Stands in for a language model in the tests: its answer is the file, once there is one, with the
+/// context in place of `{context}`.
 fn wait_for(file: PathBuf, request: &Request) -> Result<String> {
     while !request.is_cancelled() {
         if let Ok(text) = std::fs::read_to_string(&file) {
-            return Ok(text);
+            return Ok(text.replace("{context}", &request.context.quoted()));
         }
         thread::sleep(Duration::from_millis(20));
     }
@@ -52,5 +69,32 @@ impl LastTranscript {
         {
             eprintln!("{error:#}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rym::context::Sources;
+
+    use super::*;
+
+    /// The tests run without `RYM_FORMAT_FILE`.
+    #[test]
+    fn a_mode_that_nothing_can_apply_reads_nothing() {
+        let custom = CustomMode {
+            id: "1".into(),
+            name: "Edit".into(),
+            prompt: "Do what I say.".into(),
+            examples: Vec::new(),
+            context: Sources {
+                selected_text: Access::Local,
+                clipboard: Access::Remote,
+            },
+        };
+        let Mode::Custom(taken) = mode(Mode::Custom(custom.clone())) else {
+            panic!("the mode is gone");
+        };
+        assert_eq!(taken.context, Sources::default());
+        assert_eq!(taken.prompt, custom.prompt);
     }
 }

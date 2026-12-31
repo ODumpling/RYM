@@ -172,7 +172,10 @@ fn update(app: &AppHandle) {
             }
         }
         // VoiceOver would talk into the recording, and the rest passes too fast to read out.
-        View::Recording | View::Transcribing | View::Formatting | View::Pasting => {}
+        View::Recording { .. }
+        | View::Transcribing { .. }
+        | View::Formatting { .. }
+        | View::Pasting => {}
     }
 }
 

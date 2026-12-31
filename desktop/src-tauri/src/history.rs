@@ -487,7 +487,10 @@ mod tests {
                 mode: Mode::Plain,
                 latency,
             });
-            data.history.on(&Event::Formatting { take });
+            data.history.on(&Event::Formatting {
+                take,
+                context: Default::default(),
+            });
             if let Some(text) = formatted {
                 let text = text.into();
                 data.history.on(&Event::Formatted {

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::context::{Access, Sources};
+
 /// The mode of one take. The engine asks for it when the take starts, so a later change of the
 /// settings does not affect the take.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,6 +25,9 @@ pub struct CustomMode {
     pub prompt: String,
     #[serde(default)]
     pub examples: Vec<Example>,
+    /// The extra text that the mode may read. Everything is off until the user turns it on.
+    #[serde(default)]
+    pub context: Sources<Access>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -170,6 +170,13 @@ form .note {
   -webkit-line-clamp: 2;
 }
 
+.choice small {
+  display: block;
+  margin-top: 2px;
+  color: var(--secondary);
+  font-size: inherit;
+}
+
 .editor {
   flex-direction: column;
   align-items: stretch;

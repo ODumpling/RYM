@@ -238,7 +238,7 @@ func hold(_ key: Key = rightOption, in target: Target, while body: () throws -> 
 }
 
 /// A text view that notes when a paste read the clipboard.
-final class TextView: NSTextView {
+class TextView: NSTextView {
     var read: Date?
 
     override func paste(_ sender: Any?) {

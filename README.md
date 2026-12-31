@@ -98,6 +98,7 @@ A mode is a writing style, such as notes or a polite email. Plain is built in, c
 **RYM cannot apply your modes yet.** It keeps them and you can choose one, but every mode still pastes the plain transcript, and the overlay says so. [What will happen with a language model](docs/formatting.md) is already in place.
 
 - RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or in Settings. RYM remembers it.
+- A mode can have [extra text to work with](docs/formatting.md#extra-text): the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them until it can apply modes, and then only on this Mac.
 - A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives.
 - If you delete the default mode, RYM goes back to Plain.
 - They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain only and keeps a copy as `modes.json.unreadable`.
@@ -184,7 +185,7 @@ npm run build         # checks the types and builds the frontend
 
 `desktop/src-tauri` is the Rust side and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of a language model in your own modes.
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of a language model in your own modes, where `{context}` stands for the extra text that the mode read.
 
 ## Tests
 
@@ -214,6 +215,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
 | `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
 | `apps` | An app picked in Settings gets its mode and the formatted text, and one dictation there Plain. An unknown app and a rule without its mode get the default |
+| `context` | What each mode reads of the selected text and the clipboard, counted, also with nothing selected, a password, a file or a long text |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart, and change what is pasted. What RYM heard can still be copied |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |

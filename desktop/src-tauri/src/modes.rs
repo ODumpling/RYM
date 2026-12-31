@@ -3,6 +3,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use objc2_foundation::NSUUID;
+use rym::context::{Access, Sources};
 use rym::mode::{CustomMode, Example, Mode};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -39,6 +40,7 @@ pub struct Draft {
     name: String,
     prompt: String,
     examples: Vec<Example>,
+    context: Sources<Access>,
 }
 
 impl Default for Current {
@@ -145,6 +147,7 @@ impl Current {
                     name: String::new(),
                     prompt: String::new(),
                     examples: Vec::new(),
+                    context: Sources::default(),
                 });
                 self.custom.last_mut().unwrap()
             }
@@ -152,6 +155,7 @@ impl Current {
         mode.name = name.into();
         mode.prompt = draft.prompt;
         mode.examples = examples;
+        mode.context = draft.context;
         Ok(())
     }
 
@@ -162,6 +166,11 @@ impl Current {
         let copy = CustomMode {
             id: new_id(),
             name: self.free_name(&format!("{} Copy", self.custom[at].name)),
+            // The user agreed to a remote provider for that mode only.
+            context: self.custom[at].context.map(|_, access| match access {
+                Access::Remote => Access::Local,
+                access => access,
+            }),
             ..self.custom[at].clone()
         };
         self.custom.insert(at + 1, copy);
@@ -203,6 +212,15 @@ impl Modes {
 
     pub fn current(&self) -> MutexGuard<'_, Current> {
         self.current.lock().unwrap()
+    }
+
+    /// What the mode may read at this moment. Nothing, if it was deleted.
+    pub fn access(&self, id: &str) -> Sources<Access> {
+        let current = self.current();
+        current
+            .find(id)
+            .map(|mode| mode.context)
+            .unwrap_or_default()
     }
 
     /// Saves the change, or keeps everything as it was and says why.
@@ -357,6 +375,7 @@ mod tests {
             name: name.into(),
             prompt: format!("Write it as {name}."),
             examples: Vec::new(),
+            context: Sources::default(),
         }
     }
 
@@ -429,6 +448,18 @@ mod tests {
         assert_eq!(names(&modes), ["Old", "New"]);
         assert_eq!(active_name(&modes), "New");
         assert_eq!(modes.current().custom[1].prompt, "Be kind.");
+        let off = Sources::default();
+        assert_eq!(
+            (off.selected_text, off.clipboard),
+            (Access::Off, Access::Off)
+        );
+        assert!(
+            modes
+                .current()
+                .custom
+                .iter()
+                .all(|mode| mode.context == off)
+        );
     }
 
     #[test]
@@ -439,6 +470,11 @@ mod tests {
         create(&modes, "Notes");
         let mut renamed = edit(&id, "Letter");
         renamed.examples = vec![example("hi bob", "Dear Bob,"), example(" ", "")];
+        let renamed_context = Sources {
+            selected_text: Access::Remote,
+            clipboard: Access::Local,
+        };
+        renamed.context = renamed_context;
         change(&modes, |current| current.select(&id));
         modes.change(|current| current.put(renamed)).unwrap();
 
@@ -452,6 +488,7 @@ mod tests {
                 name: "Letter".into(),
                 prompt: "Write it as Letter.".into(),
                 examples: vec![example("hi bob", "Dear Bob,")],
+                context: renamed_context,
             })
         );
         assert_eq!(names(&modes), ["Letter", "Notes"]);
@@ -486,6 +523,30 @@ mod tests {
         let current = modes.current();
         assert_eq!(current.custom[1].prompt, current.custom[0].prompt);
         assert_ne!(current.custom[1].id, current.custom[0].id);
+    }
+
+    #[test]
+    fn consent_ends_with_the_switch_and_the_mode_and_is_not_copied() {
+        let data = Data::new("modes-consent");
+        let modes = data.load();
+        let id = create(&modes, "Email");
+        let remote = Sources {
+            selected_text: Access::Remote,
+            clipboard: Access::Off,
+        };
+        let mut allowed = edit(&id, "Email");
+        allowed.context = remote;
+        modes.change(|current| current.put(allowed)).unwrap();
+        change(&modes, |current| current.duplicate(&id));
+        let copy = modes.current().custom[1].clone();
+        assert_eq!(copy.context.selected_text, Access::Local);
+        assert_eq!(copy.context.clipboard, Access::Off);
+
+        assert_eq!(modes.access(&id), remote);
+        modes.change(|c| c.put(edit(&id, "Email"))).unwrap();
+        assert_eq!(modes.access(&id), Sources::default());
+        change(&modes, |current| current.delete(&copy.id));
+        assert_eq!(modes.access(&copy.id), Sources::default());
     }
 
     #[test]

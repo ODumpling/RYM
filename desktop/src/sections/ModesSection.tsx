@@ -1,10 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useLive } from "../live";
 
 /** These mirror src/mode.rs. */
 type Example = { spoken: string; written: string };
-type Mode = { id: string; name: string; prompt: string; examples: Example[] };
+type Mode = { id: string; name: string; prompt: string; examples: Example[]; context: Context };
+
+/** These mirror src/context.rs. Turning a source off also takes back "remote". */
+type Access = "off" | "local" | "remote";
+type Context = { selected_text: Access; clipboard: Access };
 
 /** Mirrors `Current` in src-tauri/src/modes.rs. */
 export type Modes = { selected: string; custom: Mode[] };
@@ -12,7 +16,13 @@ export type Modes = { selected: string; custom: Mode[] };
 /** Mirrors `Draft` in src-tauri/src/modes.rs. */
 type Draft = Omit<Mode, "id"> & { id: string | null };
 
-const blank: Draft = { id: null, name: "", prompt: "", examples: [] };
+const blank: Draft = {
+  id: null,
+  name: "",
+  prompt: "",
+  examples: [],
+  context: { selected_text: "off", clipboard: "off" },
+};
 
 export function ModesSection() {
   const modes = useLive<Modes>("modes");
@@ -51,7 +61,12 @@ export function ModesSection() {
             form
           ) : (
             <div key={mode.id} className="row" role="group" aria-label={mode.name}>
-              <Choice id={mode.id} name={mode.name} selected={modes.selected}>
+              <Choice
+                id={mode.id}
+                name={mode.name}
+                selected={modes.selected}
+                context={mode.context}
+              >
                 {mode.prompt.trim() || "No instructions"}
               </Choice>
               <div className="actions">
@@ -82,14 +97,24 @@ export function ModesSection() {
   );
 }
 
-function Choice(props: { id: string; name: string; selected: string; children: string }) {
-  const { id, name, selected, children } = props;
+function Choice(props: {
+  id: string;
+  name: string;
+  selected: string;
+  context?: Context;
+  children: string;
+}) {
+  const { id, name, selected, context, children } = props;
+  const sources = [
+    context && context.selected_text !== "off" && "selected text",
+    context && context.clipboard !== "off" && "clipboard",
+  ].filter(Boolean);
   return (
     <label className="choice">
       <input
         type="radio"
         name="mode"
-        aria-describedby={`about-${id}`}
+        aria-describedby={`about-${id} reads-${id}`}
         checked={id === selected}
         onChange={() => invoke("select_mode", { id })}
       />
@@ -98,6 +123,11 @@ function Choice(props: { id: string; name: string; selected: string; children: s
         <span id={`about-${id}`} aria-hidden="true">
           {children}
         </span>
+        {sources.length > 0 && (
+          <small id={`reads-${id}`} aria-hidden="true">
+            May read: {sources.join(", ")}
+          </small>
+        )}
       </span>
     </label>
   );
@@ -107,12 +137,16 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
   const [name, setName] = useState(draft.name);
   const [prompt, setPrompt] = useState(draft.prompt);
   const [examples, setExamples] = useState(draft.examples);
+  const [context, setContext] = useState(draft.context);
   const [problem, setProblem] = useState<string>();
   const add = useRef<HTMLButtonElement>(null);
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    invoke("save_mode", { draft: { id: draft.id, name, prompt, examples } }).then(close, setProblem);
+    invoke("save_mode", { draft: { id: draft.id, name, prompt, examples, context } }).then(
+      close,
+      setProblem,
+    );
   };
   const change = (index: number, part: Partial<Example>) =>
     setExamples(examples.map((example, i) => (i === index ? { ...example, ...part } : example)));
@@ -175,6 +209,28 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
       >
         Add Example
       </button>
+      <fieldset aria-describedby="about-context">
+        <legend>Extra text this mode may read</legend>
+        <Source
+          name="Selected text"
+          access={context.selected_text}
+          change={(selected_text) => setContext({ ...context, selected_text })}
+        >
+          What is selected when you start to speak, so that you can say “make this shorter”.
+        </Source>
+        <Source
+          name="Clipboard"
+          access={context.clipboard}
+          change={(clipboard) => setContext({ ...context, clipboard })}
+        >
+          The text that you copied last.
+        </Source>
+        <p id="about-context">
+          For now RYM reads neither, because it cannot apply modes yet. Later it will read them only
+          when you dictate in this mode, process them on this Mac and not save them. RYM never reads
+          password fields.
+        </p>
+      </fieldset>
       <p role="status">{problem}</p>
       <div className="actions">
         <button type="button" onClick={close}>
@@ -183,5 +239,29 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
         <button type="submit">Save</button>
       </div>
     </form>
+  );
+}
+
+function Source(props: {
+  name: string;
+  access: Access;
+  change: (access: Access) => void;
+  children: string;
+}) {
+  const about = useId();
+  return (
+    <label className="choice">
+      <input
+        type="checkbox"
+        aria-label={props.name}
+        aria-describedby={about}
+        checked={props.access !== "off"}
+        onChange={(e) => props.change(e.target.checked ? "local" : "off")}
+      />
+      <span>
+        <strong>{props.name}</strong>
+        <span id={about}>{props.children}</span>
+      </span>
+    </label>
   );
 }

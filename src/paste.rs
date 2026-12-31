@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,7 @@ use objc2_application_services::{AXIsProcessTrustedWithOptions, kAXTrustedCheckO
 use objc2_core_foundation::{CFBoolean, CFDictionary};
 use objc2_foundation::{NSArray, NSData, NSString, ns_string};
 
+use crate::context::Unavailable;
 use crate::engine::caught;
 use crate::target::Target;
 use crate::{keyboard, run_loop};
@@ -36,6 +38,8 @@ pub enum Delivery {
 pub enum Skipped {
     FocusChanged,
     SecureField,
+    /// The formatted text comes from only the start of the selection, and would replace all of it.
+    SelectionTruncated,
 }
 
 impl fmt::Display for Delivery {
@@ -45,6 +49,9 @@ impl fmt::Display for Delivery {
             Self::Unconfirmed => "sent the paste, but cannot confirm that it arrived",
             Self::Skipped(Skipped::FocusChanged) => "not pasted: the focus changed",
             Self::Skipped(Skipped::SecureField) => "not pasted: this is a password field",
+            Self::Skipped(Skipped::SelectionTruncated) => {
+                "not pasted: the selected text is too long"
+            }
         })
     }
 }
@@ -60,6 +67,7 @@ fn deliver(text: &str, target: Option<Target>) -> Result<Delivery> {
     ensure!(!text.is_empty(), "no text to paste");
     ensure_access()?;
     let key = run_loop::on_main_thread(keyboard::paste_key)?;
+    let _loan = clipboard();
     let pasteboard = NSPasteboard::generalPasteboard();
     let snapshot = Snapshot::take(&pasteboard)?;
     let Some(target) = target else {
@@ -151,6 +159,44 @@ impl<'a> Snapshot<'a> {
             write(self.pasteboard, self.items).context("cannot restore the clipboard")?;
         }
         delivery
+    }
+}
+
+/// Held while the clipboard has a text of ours, so that no other take reads that as the user's.
+fn clipboard() -> MutexGuard<'static, ()> {
+    static LOAN: Mutex<()> = Mutex::new(());
+    LOAN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The text that the user copied last.
+pub(crate) fn copied_text() -> Result<String, Unavailable> {
+    let _no_loan = clipboard();
+    autoreleasepool(|_| text(&NSPasteboard::generalPasteboard()))
+}
+
+/// The text on a clipboard, unless its app marked it as private, as password managers do.
+pub fn text(pasteboard: &NSPasteboard) -> Result<String, Unavailable> {
+    let version = pasteboard.changeCount();
+    let items = pasteboard.pasteboardItems().ok_or(Unavailable::NoAnswer)?;
+    let has = |kind| items.iter().any(|item| item.types().containsObject(kind));
+    if has(ns_string!("org.nspasteboard.ConcealedType"))
+        || has(ns_string!("org.nspasteboard.TransientType"))
+    {
+        return Err(Unavailable::Protected);
+    }
+    // Finder adds the names of the files as text.
+    if has(ns_string!("public.file-url")) {
+        return Err(Unavailable::NotText);
+    }
+    let text = pasteboard.stringForType(unsafe { NSPasteboardTypeString });
+    // Then the checks were about something else, and the text can be private.
+    if pasteboard.changeCount() != version {
+        return Err(Unavailable::NoAnswer);
+    }
+    match text {
+        Some(text) => Ok(text.to_string()),
+        None if items.is_empty() => Err(Unavailable::Empty),
+        None => Err(Unavailable::NotText),
     }
 }
 

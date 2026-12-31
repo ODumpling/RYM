@@ -12,6 +12,7 @@ Between the transcript and the paste, a language model can write a take in the s
 | No language model for the mode | Transcript, and the overlay says so | | Transcript |
 | Formatted | Formatted text | | Formatted text |
 | Formatted, but the focus changed | Nothing | Formatted text | Formatted text |
+| Formatted from only the start of the selected text | Nothing | Formatted text | Formatted text |
 | Model unavailable, failed, too slow or no text | Nothing | Transcript | Transcript |
 | Cancelled with Escape | Nothing | Transcript | Nothing |
 | RYM quits, or loses a permission, during the formatting | Nothing | Transcript, unless RYM quits | Nothing |
@@ -25,15 +26,32 @@ Between the transcript and the paste, a language model can write a take in the s
 - **A new take waits its turn.** It records at once, but is transcribed after the earlier one has ended. So the texts arrive in the order you spoke them, and a take never takes away the formatting of another.
 - **The paste is as careful as without formatting.** RYM remembers the field at the start of the take and compares it just before the paste. If you typed or selected something in the same field meanwhile, the text goes there.
 
+## Extra text
+
+A mode can also use the selected text and the clipboard, so that you can select a paragraph and say "make this shorter". Each has its own switch in the mode, and both are off at first. Without a language model, RYM reads neither, whatever the switches say.
+
+- **Only for this dictation.** RYM reads what is on once, when the take starts, and never asks macOS for the rest. It frees the text when the take ends or is cancelled. A language model that was cancelled frees it when it stops.
+- **The recording does not wait for it.** When the transcript is there, RYM waits up to 1 s more for an app that has not answered.
+- **Reading a selection changes nothing.** RYM asks for it through Accessibility and never presses Copy.
+- **It skips** password fields, a clipboard that its app marked as private, as password managers do, and a clipboard with a picture or files. Some apps do not say what is selected.
+- **It reads at most 4,000 bytes of each**, about 650 English words. If the selected text is longer, RYM does not paste the result, because that would replace the part it did not read. The overlay offers it instead.
+- **The overlay says what RYM uses**, or why it cannot, from the recording to the end of the formatting.
+- **It is in no log and not in the history.** The history has what the language model wrote, which can repeat it.
+- **It stays on this Mac**, unless you allow a remote provider to get it. That is a permission of its own, for each mode and each of the two. Turning the switch off takes it back, also for a dictation that was not sent yet. A copy of the mode does not get it. RYM has no remote provider yet, and no way to give that permission.
+
 ## For a provider
 
 The engine (`src/format.rs`) asks for a `Provider` with the mode that was active when the take started. `desktop/src-tauri/src/formatting.rs` chooses it, once the transcript is there. The closure of a provider
 
-- gets a `Request` with the transcript after the vocabulary, the mode, `time_left()` and `is_cancelled()`,
+- gets a `Request` with the transcript after the vocabulary, the mode, the context, `time_left()` and `is_cancelled()`,
 - runs on a thread of its own and may block. The engine does not wait for one that hangs, and drops a late answer,
 - returns the whole text. The engine trims it, and takes an empty one as a failure,
 - returns an error that is a sentence for the user. RYM also logs it, so it must not quote the text, the prompt or a key. The engine leaves out the causes of an error and the message of a panic for the same reason.
 
+A provider states its `Place`. The engine leaves out of the `context` of a `Remote` one everything that the user did not allow with `Access::Remote`, both when the take started and just before the closure runs, so the closure cannot send it. `formatting::mode` asks for the provider when a take starts, too, so that RYM does not even read what it would leave out. So choosing a provider must be quick.
+
+`context.quoted()` has the text for a prompt, between tags that the text cannot close, with where it is from and whether it is cut. Use it in every provider, next to the transcript.
+
 Each take has one paste function, which is used up by its call. So no order of events can paste a take twice.
 
-In the tests, `RYM_FORMAT_FILE` stands in for a provider: the app waits for that file and takes its content as the answer.
+In the tests, `RYM_FORMAT_FILE` stands in for a provider: the app waits for that file and takes its content as the answer, with the quoted context in place of `{context}`.

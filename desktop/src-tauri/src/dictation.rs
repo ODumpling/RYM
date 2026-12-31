@@ -4,12 +4,13 @@ use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::{self, Write};
 use std::sync::mpsc::Receiver;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
 use rym::audio::{Clip, Microphone, Source};
+use rym::context;
 use rym::engine::{Engine, Event};
 use rym::format::Formatter;
 use rym::paste;
@@ -20,6 +21,7 @@ use crate::apps::{self, Picker};
 use crate::formatting::{self, LastTranscript};
 use crate::history::History;
 use crate::model::{self, Model};
+use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
@@ -231,10 +233,13 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     let handle = app.clone();
     let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
     let vocabulary = app.clone();
+    let modes = app.clone();
     let formatter = Formatter {
         mode: Box::new(Picker(app.clone())),
         correct: Box::new(move |text| vocabulary.state::<Vocabulary>().apply(text)),
         provider: Box::new(formatting::provider),
+        context: Arc::new(context::read),
+        consent: Box::new(move |mode| modes.state::<Modes>().access(&mode.id)),
     };
     let (engine, events) = Engine::with_formatter(source, formatter, transcribe, paste::aim);
     let Saved { paused } = app.state::<Store>().load("dictation");

@@ -8,6 +8,7 @@ use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, ConcreteType,
 };
 
+use crate::context::Unavailable;
 use crate::paste::Skipped;
 use crate::run_loop::on_main_thread;
 
@@ -98,6 +99,27 @@ impl Target {
                 field,
             })
         })
+    }
+}
+
+/// The selection in the focused field. Reads no more than `limit` UTF-16 units of it from an app that
+/// can give a part.
+pub fn selected_text(limit: usize) -> Result<String, Unavailable> {
+    let target = Target::current().ok_or(Unavailable::NoAnswer)?;
+    if target.is_secure() {
+        return Err(Unavailable::Protected);
+    }
+    let field = target.field.ok_or(Unavailable::NoAnswer)?;
+    let limit = limit.cast_signed();
+    ask(target.app, move || field.selected_text(limit)).ok_or(Unavailable::NoAnswer)
+}
+
+impl Element {
+    fn selected_text(&self, limit: isize) -> Option<String> {
+        selection(&self.0)
+            .filter(|range| range.length > limit)
+            .and_then(|range| string(&self.0, CFRange::new(range.location, limit)))
+            .or_else(|| Some(read::<CFString>(&self.0, "AXSelectedText")?.to_string()))
     }
 }
 

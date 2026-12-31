@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use rym::audio::Level;
+use rym::context::{Outcome, Source, Summary, Unavailable};
 use rym::engine::{Event, Stage, TakeId};
 use rym::mode::Mode;
 use rym::paste::{Delivery, Skipped};
@@ -20,11 +21,15 @@ enum Take {
         since: Instant,
         level: Level,
         mode: Mode,
+        context: Summary,
     },
-    Transcribing,
+    Transcribing {
+        context: Summary,
+    },
     /// The text is the transcript.
     Formatting {
         text: String,
+        context: Summary,
     },
     Pasting {
         text: String,
@@ -58,9 +63,16 @@ enum Notice {
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum View {
     Hidden,
-    Recording,
-    Transcribing,
-    Formatting,
+    /// `context` has a line for each source that the mode may read.
+    Recording {
+        context: Vec<&'static str>,
+    },
+    Transcribing {
+        context: Vec<&'static str>,
+    },
+    Formatting {
+        context: Vec<&'static str>,
+    },
     Pasting,
     #[serde(rename_all = "camelCase")]
     Notice {
@@ -90,11 +102,29 @@ impl Takes {
                 });
                 let since = Instant::now();
                 let level = level.clone();
-                let mode = mode.clone();
-                self.0.insert(*take, Take::Recording { since, level, mode });
+                let recording = Take::Recording {
+                    since,
+                    level,
+                    mode: mode.clone(),
+                    context: Summary::default(),
+                };
+                self.0.insert(*take, recording);
+            }
+            Event::Context {
+                take,
+                source,
+                outcome,
+            } => {
+                if let Some(Take::Recording { context, .. }) = self.0.get_mut(take) {
+                    *context.get_mut(*source) = Some(*outcome);
+                }
             }
             Event::Transcribing { take, .. } => {
-                self.0.insert(*take, Take::Transcribing);
+                let context = match self.0.remove(take) {
+                    Some(Take::Recording { context, .. }) => context,
+                    _ => Summary::default(),
+                };
+                self.0.insert(*take, Take::Transcribing { context });
             }
             Event::Transcribed {
                 take, text, mode, ..
@@ -103,9 +133,10 @@ impl Takes {
                 let unformatted = *mode != Mode::Plain;
                 self.0.insert(*take, Take::Pasting { text, unformatted });
             }
-            Event::Formatting { take } => {
+            Event::Formatting { take, context } => {
                 let (text, _) = self.take_text(*take);
-                self.0.insert(*take, Take::Formatting { text });
+                let context = *context;
+                self.0.insert(*take, Take::Formatting { text, context });
             }
             Event::Formatted { take, text, .. } => {
                 let text = text.clone();
@@ -113,7 +144,7 @@ impl Takes {
                 self.0.insert(*take, Take::Pasting { text, unformatted });
             }
             Event::Cancelled { take } => {
-                if let Some(Take::Formatting { text }) = self.0.remove(take) {
+                if let Some(Take::Formatting { text, .. }) = self.0.remove(take) {
                     let notice = Notice::NotPasted {
                         title: "Formatting cancelled",
                         reason: RECOVERY.into(),
@@ -139,6 +170,10 @@ impl Takes {
                     Delivery::Skipped(Skipped::SecureField) => {
                         not_pasted("RYM does not paste into password fields.")
                     }
+                    Delivery::Skipped(Skipped::SelectionTruncated) => not_pasted(
+                        "The selected text is too long, so this is only about its start. Pasting \
+                         would replace all of it.",
+                    ),
                     Delivery::Unconfirmed => Notice::Unconfirmed { text, unformatted },
                 };
                 self.end(*take, notice);
@@ -174,7 +209,7 @@ impl Takes {
     fn take_text(&mut self, take: TakeId) -> (String, bool) {
         match self.0.remove(&take) {
             Some(Take::Pasting { text, unformatted }) => (text, unformatted),
-            Some(Take::Formatting { text }) => (text, true),
+            Some(Take::Formatting { text, .. }) => (text, true),
             _ => (String::new(), false),
         }
     }
@@ -183,7 +218,7 @@ impl Takes {
         let newest = self.0.last_key_value()?;
         let mut takes = self.0.iter();
         match newest.1 {
-            Take::Transcribing => takes
+            Take::Transcribing { .. } => takes
                 .find(|(_, take)| matches!(take, Take::Formatting { .. }))
                 .or(Some(newest)),
             _ => Some(newest),
@@ -200,9 +235,18 @@ impl Takes {
             return View::Hidden;
         };
         let notice = match take {
-            Take::Recording { .. } => return View::Recording,
-            Take::Transcribing => return View::Transcribing,
-            Take::Formatting { .. } => return View::Formatting,
+            Take::Recording { context, .. } => {
+                let context = describe(*context);
+                return View::Recording { context };
+            }
+            Take::Transcribing { context } => {
+                let context = describe(*context);
+                return View::Transcribing { context };
+            }
+            Take::Formatting { context, .. } => {
+                let context = describe(*context);
+                return View::Formatting { context };
+            }
             Take::Pasting { .. } => return View::Pasting,
             Take::Ended(notice) => notice,
         };
@@ -233,7 +277,9 @@ impl Takes {
     /// When the newest take began to record, its level and its mode.
     pub fn recording(&self) -> Option<(Instant, &Level, &Mode)> {
         match self.0.last_key_value()?.1 {
-            Take::Recording { since, level, mode } => Some((*since, level, mode)),
+            Take::Recording {
+                since, level, mode, ..
+            } => Some((*since, level, mode)),
             _ => None,
         }
     }
@@ -256,6 +302,34 @@ impl Takes {
         self.0
             .retain(|_, take| !matches!(take, Take::Ended(notice) if notice.is_brief()));
     }
+}
+
+fn describe(context: Summary) -> Vec<&'static str> {
+    use Outcome::{Truncated, Whole};
+    let lines = context.map(|source, outcome| {
+        let line = match (source, outcome?) {
+            (Source::SelectedText, Whole) => "Uses the selected text",
+            (Source::SelectedText, Truncated) => "Selected text too long: uses only its start",
+            (Source::SelectedText, Outcome::Unavailable(reason)) => match reason {
+                Unavailable::Empty | Unavailable::NotText => "No text is selected",
+                Unavailable::Protected => "Does not read a password field",
+                Unavailable::NoAnswer => "This app does not say what is selected",
+            },
+            (Source::Clipboard, Whole) => "Uses the clipboard",
+            (Source::Clipboard, Truncated) => "Clipboard too long: uses only its start",
+            (Source::Clipboard, Outcome::Unavailable(reason)) => match reason {
+                Unavailable::Empty => "The clipboard is empty",
+                Unavailable::NotText => "The clipboard has no text",
+                Unavailable::Protected => "The clipboard is private, so RYM does not read it",
+                Unavailable::NoAnswer => "The clipboard does not respond",
+            },
+        };
+        Some(line)
+    });
+    [lines.selected_text, lines.clipboard]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 impl Notice {
@@ -322,13 +396,17 @@ mod tests {
                 name: "Email".into(),
                 prompt: String::new(),
                 examples: Vec::new(),
+                context: Default::default(),
             }),
             latency: TIME,
         }
     }
 
     fn formatting(take: u64) -> Event {
-        Event::Formatting { take: TakeId(take) }
+        Event::Formatting {
+            take: TakeId(take),
+            context: Summary::default(),
+        }
     }
 
     fn formatted(take: u64) -> Event {
@@ -369,9 +447,9 @@ mod tests {
     fn shown(takes: &Takes) -> (&'static str, u64) {
         let view = match takes.view() {
             View::Hidden => return ("", 0),
-            View::Recording => "recording",
-            View::Transcribing => "transcribing",
-            View::Formatting => "formatting",
+            View::Recording { .. } => "recording",
+            View::Transcribing { .. } => "transcribing",
+            View::Formatting { .. } => "formatting",
             View::Pasting => "pasting",
             View::Notice { title, .. } => title,
         };
@@ -398,6 +476,54 @@ mod tests {
             assert_eq!(shown(&takes), view, "after {event:?}");
             assert_eq!(takes.recording().is_some(), view.0 == "recording");
         }
+    }
+
+    #[test]
+    fn what_a_mode_read_is_in_view_until_the_paste() {
+        let context = Summary {
+            selected_text: Some(Outcome::Truncated),
+            clipboard: Some(Outcome::Unavailable(Unavailable::NotText)),
+        };
+        let lines = vec![
+            "Selected text too long: uses only its start",
+            "The clipboard has no text",
+        ];
+        let take = TakeId(1);
+        let read = |source, outcome| Event::Context {
+            take,
+            source,
+            outcome,
+        };
+        let mut takes = after([
+            recording(1),
+            read(Source::Clipboard, context.clipboard.unwrap()),
+            read(Source::SelectedText, context.selected_text.unwrap()),
+        ]);
+        let context_of = |takes: &Takes| match takes.view() {
+            View::Recording { context }
+            | View::Transcribing { context }
+            | View::Formatting { context } => context,
+            view => panic!("{view:?}"),
+        };
+        assert_eq!(context_of(&takes), lines);
+        takes.on(&transcribing(1));
+        assert_eq!(context_of(&takes), lines);
+        takes.on(&custom(1));
+        takes.on(&Event::Formatting { take, context });
+        assert_eq!(context_of(&takes), lines);
+        // The next take starts without it.
+        takes.on(&recording(2));
+        assert_eq!(context_of(&takes), Vec::<&str>::new());
+
+        let too_long = Delivery::Skipped(Skipped::SelectionTruncated);
+        let takes = after([
+            custom(1),
+            formatting(1),
+            formatted(1),
+            delivered(1, too_long),
+        ]);
+        assert_eq!(shown(&takes), ("Not pasted", 1));
+        assert_eq!(takes.text(take), Some("formatted 1"));
     }
 
     #[test]

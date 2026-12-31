@@ -7,6 +7,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting};
 use objc2_foundation::{NSArray, NSData, NSString};
 use rym::audio::{Clip, Recording, Source};
+use rym::context::Unavailable;
 use rym::engine::{Engine, Event};
 use rym::paste::{Delivery, Snapshot};
 
@@ -201,4 +202,37 @@ fn quitting_during_a_paste_restores_the_clipboard() {
 fn quitting_during_a_paste_keeps_something_newer() {
     let left = quit_during_paste(|pasteboard| write(pasteboard, &copied_by_the_user()));
     assert_eq!(left, copied_by_the_user());
+}
+
+#[test]
+fn only_a_text_that_is_not_private_can_be_context() {
+    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let entry = |kind: &str| (kind.to_owned(), b"text".to_vec());
+    let plain = "public.utf8-plain-text";
+    for (types, expected) in [
+        (vec![], Err(Unavailable::Empty)),
+        (vec![plain], Ok("text")),
+        (vec!["public.png"], Err(Unavailable::NotText)),
+        (vec![plain, "public.file-url"], Err(Unavailable::NotText)),
+        (
+            vec![plain, "org.nspasteboard.ConcealedType"],
+            Err(Unavailable::Protected),
+        ),
+        (
+            vec![plain, "org.nspasteboard.TransientType"],
+            Err(Unavailable::Protected),
+        ),
+    ] {
+        let items = if types.is_empty() {
+            vec![]
+        } else {
+            vec![types.iter().map(|kind| entry(kind)).collect()]
+        };
+        write(&pasteboard, &items);
+        assert_eq!(
+            rym::paste::text(&pasteboard).as_deref(),
+            expected.as_deref(),
+            "{types:?}"
+        );
+    }
 }
