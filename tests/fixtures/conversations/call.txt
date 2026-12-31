@@ -1,0 +1,17 @@
+# The user at the microphone, on loudspeakers, and two others in a video call.
+mic:Karen | 0.5 | Hello, can you both hear me?
+Daniel | 0.6 | Yes, loud and clear.
+Rishi | 0.3 | I can hear you too, but there is no picture.
+mic:Karen | 0.5 | That is my camera, it is broken. Let us do it without a picture today.
+Daniel | 0.4 | No problem. I wanted to show you the new drawings for the kitchen. The window is wider now, and the door is on the left.
+mic:Karen | -0.9 | On the left? I thought it had to stay where it is.
+Daniel | 0.3 | We found a way to move the pipes, so the door can go wherever you like.
+Rishi | -0.7 | It adds two days to the work, though.
+mic:Karen | 0.5 | Two days are fine. What does it cost?
+Rishi | 0.4 | About the same as before, because the old door can be used again. I will send you the exact price on Monday.
+mic:Karen | 0.4 | Good. And when can you start? My sister comes to visit in the middle of March, and I need a kitchen by then.
+Daniel | 0.8 | We can start on the first of March, if the window arrives in time.
+Rishi | -0.6 | It will arrive in time.
+mic:Karen | -0.3 | I hope so.
+Daniel | 0.5 | Then we send you the plan tonight. Have a nice evening.
+mic:Karen | 0.4 | You too, goodbye.
