@@ -1,14 +1,18 @@
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::ffi::c_void;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::thread;
 use std::time::Instant;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use rym::audio::{self, Clip, Recorder};
-use rym::session::{Action, Event, Session};
+use core_foundation::runloop::{
+    CFRunLoop, CFRunLoopTimer, CFRunLoopTimerRef, kCFRunLoopDefaultMode,
+};
+use rym::audio::{self, Clip, Microphone, Source};
+use rym::engine::{Engine, Event};
 use rym::transcribe::{self, Transcriber};
-use rym::{hotkey, paste};
+use rym::{paste, run_loop};
 
 /// Offline push-to-talk dictation.
 #[derive(Parser)]
@@ -74,118 +78,68 @@ fn load(model: Option<PathBuf>) -> Result<Transcriber> {
     Ok(transcriber)
 }
 
-struct Job {
-    clip: Clip,
-    released: Instant,
-}
-
 fn run(model: Option<PathBuf>, audio_file: Option<PathBuf>) -> Result<()> {
-    let source = Source::open(audio_file.as_deref())?;
+    let source: Box<dyn Source> = match audio_file {
+        Some(path) => Box::new(Clip::from_wav(&path)?),
+        None => {
+            audio::ensure_microphone_access()?;
+            Box::new(Microphone)
+        }
+    };
     paste::ensure_access()?;
     let mut transcriber = load(model)?;
-
-    let (event_tx, events) = channel();
-    let (job_tx, jobs) = channel();
-    let tap = thread::spawn(move || hotkey::listen(event_tx));
-    thread::spawn(move || capture(&source, events, job_tx));
-
-    for job in jobs {
-        if let Err(error) = deliver(&mut transcriber, &job) {
-            eprintln!("error: {error:#}");
-        }
-    }
-    tap.join()
-        .map_err(|_| anyhow!("hotkey thread panicked"))??;
-    bail!("hotkey thread stopped")
-}
-
-fn deliver(transcriber: &mut Transcriber, job: &Job) -> Result<()> {
-    let text = transcriber.transcribe(&job.clip)?;
-    eprintln!(
-        "{:.1} s clip, release->transcript {} ms",
-        job.clip.seconds(),
-        ms(job.released, Instant::now())
+    let (engine, events) = Engine::new(
+        source,
+        move |clip| transcriber.transcribe(clip),
+        paste::paste_on_main_thread,
     );
-    if text.is_empty() {
-        eprintln!("no speech");
-        return Ok(());
-    }
-    println!("{text}");
-    let Some(pasted) = paste::paste(&text)? else {
-        return Ok(());
-    };
-    match pasted.read_at {
-        Some(at) => eprintln!("release->pasted {} ms", ms(job.released, at)),
-        None => eprintln!("no app took the text; it is printed above"),
-    }
-    if !pasted.restored {
-        eprintln!("the clipboard changed meanwhile; kept the new contents");
-    }
-    Ok(())
-}
-
-enum Source {
-    Microphone,
-    File(Clip),
-}
-
-enum Take {
-    Microphone(Recorder),
-    File(Clip),
-}
-
-impl Source {
-    fn open(audio_file: Option<&Path>) -> Result<Self> {
-        match audio_file {
-            Some(path) => Clip::from_wav(path).map(Self::File),
-            None => audio::ensure_microphone_access().map(|()| Self::Microphone),
+    engine.watch_hotkey()?;
+    eprintln!("ready: hold Right Option to dictate");
+    thread::spawn(move || {
+        let reported = catch_unwind(AssertUnwindSafe(|| events.iter().for_each(report)));
+        if reported.is_err() {
+            // The output is closed. Stop dictating, and wait until everything is released.
+            engine.shutdown();
+            events.iter().for_each(drop);
         }
-    }
-
-    fn start(&self) -> Result<Take> {
-        match self {
-            Self::Microphone => Recorder::start().map(Take::Microphone),
-            Self::File(clip) => Ok(Take::File(clip.clone())),
-        }
-    }
+        run_loop::perform(&CFRunLoop::get_main(), || CFRunLoop::get_current().stop());
+    });
+    run_main_loop();
+    bail!("dictation stopped")
 }
 
-impl Take {
-    fn finish(self) -> Result<Clip> {
-        match self {
-            Self::Microphone(recorder) => recorder.finish().context("microphone"),
-            Self::File(clip) => Ok(clip),
-        }
-    }
+/// A run loop returns at once when it has nothing to wait for, so give it a timer that never fires.
+fn run_main_loop() {
+    extern "C" fn ignore(_: CFRunLoopTimerRef, _: *mut c_void) {}
+    let never = CFRunLoopTimer::new(f64::MAX, 0.0, 0, 0, ignore, std::ptr::null_mut());
+    CFRunLoop::get_current().add_timer(&never, unsafe { kCFRunLoopDefaultMode });
+    CFRunLoop::run_current();
 }
 
-fn capture(source: &Source, events: Receiver<(Event, Instant)>, jobs: Sender<Job>) {
-    let mut session = Session::default();
-    let mut take = None;
-    for (event, at) in events {
-        let Some(action) = session.on(event, at) else {
-            continue;
-        };
-        let previous = take.take();
-        match action {
-            Action::Start => match source.start() {
-                Ok(started) => {
-                    eprintln!("recording, open after {} ms", ms(at, Instant::now()));
-                    take = Some(started);
-                }
-                Err(error) => eprintln!("error: {error:#}"),
-            },
-            Action::Discard => eprintln!("discarded"),
-            Action::Finish => match previous.map(Take::finish) {
-                Some(Ok(clip)) => {
-                    if jobs.send(Job { clip, released: at }).is_err() {
-                        return;
-                    }
-                }
-                Some(Err(error)) => eprintln!("error: {error:#}"),
-                None => {}
-            },
+fn report(event: Event) {
+    match event {
+        Event::Recording { opened_in, .. } => {
+            eprintln!("recording, open after {} ms", opened_in.as_millis())
         }
+        Event::Transcribing { audio, .. } => eprintln!("{:.1} s clip", audio.as_secs_f32()),
+        Event::Transcribed { text, latency, .. } => {
+            eprintln!("release->transcript {} ms", latency.as_millis());
+            println!("{text}");
+        }
+        Event::Cancelled { .. } => eprintln!("discarded"),
+        Event::NoSpeech { .. } => eprintln!("no speech"),
+        Event::Delivered {
+            pasted, latency, ..
+        } => {
+            match pasted.read_at {
+                Some(_) => eprintln!("release->pasted {} ms", latency.as_millis()),
+                None => eprintln!("no app took the text; it is printed above"),
+            }
+            if !pasted.restored {
+                eprintln!("the clipboard changed meanwhile; kept the new contents");
+            }
+        }
+        Event::Failed { error, .. } => eprintln!("error: {error:#}"),
     }
 }
 

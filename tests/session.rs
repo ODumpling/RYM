@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use rym::session::{Action::*, Event::*, MIN_HOLD, Session};
+use rym::session::Action::{self, Discard, Finish};
+use rym::session::Input::{self, Cancel, OtherKey, Press, Release, Stop};
+use rym::session::{MIN_HOLD, Session};
 
 #[test]
 fn events_map_to_actions() {
@@ -10,17 +12,17 @@ fn events_map_to_actions() {
         (
             "hold then release",
             vec![(Press, 0), (Release, long)],
-            vec![Some(Start), Some(Finish)],
+            vec![Some(Action::Start), Some(Finish)],
         ),
         (
             "short tap",
             vec![(Press, 0), (Release, long - 1)],
-            vec![Some(Start), Some(Discard)],
+            vec![Some(Action::Start), Some(Discard)],
         ),
         (
             "another key cancels and the release is ignored",
             vec![(Press, 0), (OtherKey, 900), (OtherKey, 950), (Release, 999)],
-            vec![Some(Start), Some(Discard), None, None],
+            vec![Some(Action::Start), Some(Discard), None, None],
         ),
         (
             "typing while idle",
@@ -30,12 +32,49 @@ fn events_map_to_actions() {
         (
             "a lost release starts over, timed from the new press",
             vec![(Press, 0), (Press, 5_000), (Release, 5_000 + long - 1)],
-            vec![Some(Start), Some(Start), Some(Discard)],
+            vec![Some(Action::Start), Some(Action::Start), Some(Discard)],
         ),
         (
             "back to back",
             vec![(Press, 0), (Release, 500), (Press, 501), (Release, 1_001)],
-            vec![Some(Start), Some(Finish), Some(Start), Some(Finish)],
+            vec![
+                Some(Action::Start),
+                Some(Finish),
+                Some(Action::Start),
+                Some(Finish),
+            ],
+        ),
+        (
+            "a hands-free take ignores keys and has no minimum length",
+            vec![
+                (Input::Start, 0),
+                (Press, 1),
+                (Release, 2),
+                (OtherKey, 3),
+                (Stop, 4),
+            ],
+            vec![Some(Action::Start), None, None, None, Some(Finish)],
+        ),
+        (
+            "a second start does not restart the take",
+            vec![(Input::Start, 0), (Input::Start, 1), (Cancel, 2)],
+            vec![Some(Action::Start), None, Some(Discard)],
+        ),
+        (
+            "stop and cancel also end a held take",
+            vec![(Press, 0), (Stop, 1), (Release, 2), (Press, 3), (Cancel, 4)],
+            vec![
+                Some(Action::Start),
+                Some(Finish),
+                None,
+                Some(Action::Start),
+                Some(Discard),
+            ],
+        ),
+        (
+            "stop and cancel while idle",
+            vec![(Stop, 0), (Cancel, 1)],
+            vec![None, None],
         ),
     ] {
         let mut session = Session::default();
