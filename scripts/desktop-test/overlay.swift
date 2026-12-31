@@ -108,15 +108,19 @@ func testOverlay(_ wav: URL, _ expected: String) throws {
         return Int(latency * 1000)
     }
 
-    try hold(in: page) { try waitFor("the overlay", timeout: 1) { overlay.frame != nil } }
-    try waitFor("the overlay to go after a cancel") { overlay.frame == nil }
-    try page.checkFocus("after a cancelled take")
-    print("PASS a cancelled take leaves nothing on the screen")
-
+    // This comes first: right after a launch, the overlay can take longer to appear than the
+    // shortest hold that counts as a take.
     try tap(f13)
     try waitFor("a hands-free take") { overlay.text == "Recording 0:01" }
     try tap(escape)
     try waitFor("the overlay to go after Escape", timeout: 3) { overlay.frame == nil }
+
+    try hold(in: page) { try waitFor("the overlay", timeout: 1) { overlay.frame != nil } }
+    try waitFor("the overlay to go after a cancel") { overlay.frame == nil }
+    try page.checkFocus("after a cancelled take")
+    try check("a cancelled take pastes nothing", page.text.string.isEmpty)
+    print("PASS a cancelled take leaves nothing on the screen")
+
     try tap(f13)
     try waitFor("another hands-free take") { overlay.text == "Recording 0:01" }
     try tap(f13)
