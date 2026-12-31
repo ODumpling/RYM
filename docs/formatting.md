@@ -38,7 +38,28 @@ A mode can also use the selected text and the clipboard, so that you can select 
 - **The overlay says what RYM uses**, or why it cannot, from the recording to the end of the formatting.
 - **A language model can follow orders in it**, although RYM tells it not to. The [model on this Mac](language-model.md#why-this-model) often did in our tests. Read the result if you did not write the extra text yourself.
 - **It is in no log and not in the history.** The history has what the language model wrote, which can repeat it.
-- **It stays on this Mac**, unless you allow a remote provider to get it. That is a permission of its own, for each mode and each of the two. Turning the switch off takes it back, also for a dictation that was not sent yet. A copy of the mode does not get it. RYM has no remote provider yet, and no way to give that permission.
+- **It stays on this Mac**, unless you allow [Anthropic](#anthropic) to get it. That is a permission of its own, for each mode and each of the two. Turning the switch off takes it back, also for a dictation that was not sent yet. A copy of the mode does not get it.
+
+## Anthropic
+
+Claude Haiku 5.5, a language model on the servers of Anthropic, can write the text of a mode. That needs an API key of your own, and Anthropic bills your account. RYM does it only for a mode in which you chose Anthropic. No other mode uses the internet, and a language model on this Mac that fails is never replaced by Anthropic.
+
+One dictation in such a mode is one request to `https://api.anthropic.com`:
+
+| Sent | Not sent |
+| --- | --- |
+| What you said, as text | Your voice |
+| The instructions and examples of the mode | The name of the mode, and your other modes |
+| The selected text and the clipboard, each only if you allow it in the mode | Your history and earlier dictations |
+| Your API key, and that the request is from RYM | The app you dictate into, your name, or anything that identifies this Mac |
+
+As for every website, Anthropic also sees the IP address. [What Anthropic keeps, and for how long](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), depends on your account with it.
+
+- **You can change your mind until the request is sent.** If you delete the mode, choose something else for it, or remove the key during a dictation, RYM sends nothing and offers the transcript.
+- **RYM asks once.** If Anthropic refuses the key, gets too many requests, or does not answer within 30 s, RYM says so, pastes nothing and offers the transcript. It never tries again by itself, because that could cost you twice. Escape closes the connection, but Anthropic can have read the request by then.
+- **The key is in your login keychain** and nowhere else: not in the settings, a log or the Settings window, which only learns whether there is one. You type it into a password field of macOS. RYM reads it for each request.
+- **A new key is checked first.** RYM asks Anthropic about the model with it, which sends no text. It does not save a key that Anthropic refuses. The key must be for a single workspace.
+- **The connection is the one of macOS**, with its certificates and its proxy settings. RYM follows no redirect, and keeps no cookies and no cache.
 
 ## For a provider
 
@@ -55,4 +76,4 @@ A provider states its `Place`. The engine leaves out of the `context` of a `Remo
 
 Each take has one paste function, which is used up by its call. So no order of events can paste a take twice.
 
-In the tests, `RYM_FORMAT_FILE` stands in for the model on this Mac: the app waits for that file and takes its content as the answer, with the quoted context in place of `{context}`.
+In the tests, `RYM_FORMAT_FILE` stands in for the model on this Mac: the app waits for that file and takes its content as the answer, with the quoted context in place of `{context}`. `RYM_CLOUD_URL` stands in for Anthropic. It must be `http://127.0.0.1` with a port, and RYM then uses another item in the keychain, so that your own key cannot get to that server.

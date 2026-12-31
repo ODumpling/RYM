@@ -41,7 +41,7 @@ func testApps(_ wav: URL, _ expected: String) throws {
     try Data(formatted.utf8).write(to: rym.answer!)
     try rym.start()
     // It has another process after a restart.
-    var overlay: Overlay { Overlay(pid: rym.process.processIdentifier) }
+    var overlay: Overlay { Overlay(pid: rym.pid) }
 
     func menuBar(_ mode: String, _ when: String) throws {
         try waitFor("the menu bar to say \(mode) \(when), not \(app.tray.map(title) ?? "nothing")") {
@@ -118,7 +118,7 @@ func testApps(_ wav: URL, _ expected: String) throws {
     print("PASS an app is picked in Settings and gets a mode")
 
     try menuBar("Plain", "in RYM's own Settings")
-    try check("Settings has the keyboard", app.isInFront && keyboardOwner() == rym.process.processIdentifier)
+    try check("Settings has the keyboard", app.isInFront && keyboardOwner() == rym.pid)
     try rym.logs("discarded") {
         post(rightOption, down: true)
         defer { post(rightOption, down: false) }

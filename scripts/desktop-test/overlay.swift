@@ -57,7 +57,7 @@ func testOverlay(_ wav: URL, _ expected: String) throws {
     try page.focus()
     try rym.start()
     try page.checkFocus("when RYM starts")
-    let overlay = Overlay(pid: rym.process.processIdentifier)
+    let overlay = Overlay(pid: rym.pid)
     let shots = ProcessInfo.processInfo.environment["RYM_SCREENSHOTS"]
 
     func shot(_ name: String, _ page: Page) throws {

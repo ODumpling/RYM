@@ -14,7 +14,7 @@ func postWithoutFlags() {
 /// The Settings and the menu bar item of a running RYM.
 final class App {
     let rym: RYM
-    var element: AXUIElement { AXUIElementCreateApplication(rym.process.processIdentifier) }
+    var element: AXUIElement { AXUIElementCreateApplication(rym.pid) }
 
     init(_ rym: RYM) { self.rym = rym }
 
@@ -31,7 +31,7 @@ final class App {
     var window: AXUIElement? { windows(element).first { isNamed("RYM Settings", $0) } }
 
     var isInFront: Bool {
-        NSWorkspace.shared.frontmostApplication?.processIdentifier == rym.process.processIdentifier
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == rym.pid
     }
 
     /// Waits for the element, then presses it. macOS can report an error for a press that opens a menu,
@@ -294,12 +294,12 @@ func testShortcuts() throws {
     func freeze(during key: Key, with held: UInt64 = 0, _ body: () -> Void) throws {
         post(key, down: true, with: held)
         try app.wait("Recording")
-        kill(rym.process.processIdentifier, SIGSTOP)
+        kill(rym.pid, SIGSTOP)
         pump(0.3)
         body()
         post(key, down: false)
         pump(3)
-        kill(rym.process.processIdentifier, SIGCONT)
+        kill(rym.pid, SIGCONT)
         try app.wait("Ready")
         // macOS drops the first key after it paused the listener.
         tap(shift)

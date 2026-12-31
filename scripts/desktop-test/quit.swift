@@ -49,7 +49,7 @@ func testQuit() throws {
         let rym = try RYM(host, hears: nil)
         defer { rym.stop() }
         try rym.start()
-        let pid = rym.process.processIdentifier
+        let pid = rym.pid
         try check("\(host) listens to the keyboard", eventTaps(pid) > 0)
         try check("\(host) leaves the microphone off while it waits", !hasMicrophone(pid) && !isInputInUse())
         try page.focus()

@@ -63,7 +63,7 @@ func picture(_ name: String, _ rym: RYM, _ level: NSWindow.Level) throws {
     let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[CFString: Any]]
     let window = all.first {
         // The menu bar item has the same level as the overlay, but is narrow.
-        $0[kCGWindowOwnerPID] as? pid_t == rym.process.processIdentifier
+        $0[kCGWindowOwnerPID] as? pid_t == rym.pid
             && $0[kCGWindowLayer] as? Int == level.rawValue
             && ($0[kCGWindowBounds] as? [String: Double])?["Width"] ?? 0 > 80
     }

@@ -108,6 +108,11 @@ section > p:empty {
   gap: 8px;
 }
 
+.actions.below {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
 input[type="checkbox"] {
   flex-shrink: 0;
   width: 16px;
