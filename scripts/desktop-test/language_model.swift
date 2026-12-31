@@ -54,7 +54,7 @@ func testLanguageModel() throws {
     }
     func waitForText(_ text: String) throws {
         try waitFor("Settings to say \(text)", timeout: 60) {
-            app.window.map { texts(tree($0)).contains { $0.contains(text) } } ?? false
+            app.row("Language model").map { texts(tree($0)).contains { $0.contains(text) } } ?? false
         }
     }
     func shot(_ name: String) throws {

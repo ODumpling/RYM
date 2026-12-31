@@ -180,7 +180,7 @@ export function RequiredModel({ purpose }: { purpose: Purpose }) {
   return (
     <>
       <p>
-        It needs a {title.toLowerCase()}, and none is in use. Choose one under “Models”
+        It needs a {title.toLowerCase()}, and none is ready. Choose one under “Models”
         {model ? `, or download ${model.title}:` : "."}
       </p>
       {model && (

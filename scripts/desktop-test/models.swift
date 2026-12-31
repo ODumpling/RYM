@@ -81,17 +81,18 @@ func testModels(_ wav: URL, _ expected: String) throws {
     rym.publisher = url
 
     // A folder for models of its own, because this deletes some. A copy on the same disk takes no space.
-    let installed = URL.applicationSupportDirectory.appending(path: "rym/models/ggml-large-v3-turbo-q5_0.bin")
+    let installed = ProcessInfo.processInfo.environment["RYM_SPEECH_MODEL"].map { URL(filePath: $0) }
+        ?? URL.applicationSupportDirectory.appending(path: "rym/models/ggml-large-v3-turbo-q5_0.bin")
     let folder = rym.folder.appending(path: "models")
     try files.removeItem(at: folder)
     try files.createDirectory(at: folder.appending(path: "downloads"), withIntermediateDirectories: true)
-    let shared = folder.appending(path: "ggml-large-v3-turbo-q5_0.bin")
-    try files.copyItem(at: installed.resolvingSymlinksInPath(), to: shared)
+    let standard = folder.appending(path: "ggml-large-v3-turbo-q5_0.bin")
+    try files.copyItem(at: installed.resolvingSymlinksInPath(), to: standard)
     /// The user's own files: one in the folder of RYM, and a link to one elsewhere.
     let inside = folder.appending(path: "mine.bin")
     let target = rym.folder.appending(path: "elsewhere.bin"), link = rym.folder.appending(path: "link.bin")
-    try files.copyItem(at: shared, to: inside)
-    try files.copyItem(at: shared, to: target)
+    try files.copyItem(at: standard, to: inside)
+    try files.copyItem(at: standard, to: target)
     try files.createSymbolicLink(at: link, withDestinationURL: target)
     /// The size of a download, but not one. It takes no space.
     let gemma = folder.appending(path: "downloads/gemma-4-E2B_q4_0-it.gguf")
@@ -206,7 +207,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try click("Remove…", of: "mine.bin")
     try app.click("Remove")
     try waitFor("the row to go") { app.row("mine.bin") == nil }
-    try check("the user's file in RYM's folder stays", files.contentsEqual(atPath: inside.path, andPath: shared.path))
+    try check("the user's file in RYM's folder stays", files.contentsEqual(atPath: inside.path, andPath: standard.path))
 
     try JSONEncoder().encode(["path": link.path]).write(to: settings("model"))
     try rym.quit()
@@ -219,7 +220,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try app.click("Remove")
     try waitFor("the row to go") { app.row("link.bin") == nil }
     try check("the link stays", (try? files.destinationOfSymbolicLink(atPath: link.path)) == target.path)
-    try check("its target stays", files.contentsEqual(atPath: target.path, andPath: shared.path))
+    try check("its target stays", files.contentsEqual(atPath: target.path, andPath: standard.path))
 
     try click("Remove…", of: "letters.gguf")
     try waitFor("the warning") {
@@ -257,14 +258,32 @@ func testModels(_ wav: URL, _ expected: String) throws {
         try dictate()
         return print("PASS without a network, the installed models work, and a download says that it failed")
     }
-    let partial = URL(filePath: shared.path + ".part")
+    let partial = URL(filePath: standard.path + ".part")
     let size = 574_041_195
-    guard try files.attributesOfItem(atPath: shared.path)[.size] as? Int != size else {
-        return print("SKIP failed downloads: RYM offers none for the default model, because it is there")
+    guard try files.attributesOfItem(atPath: standard.path)[.size] as? Int != size else {
+        // The copy is a real download, so delete it and get it again.
+        try rym.quit()
+        try JSONEncoder().encode(["path": target.path]).write(to: settings("model"))
+        try rym.start()
+        try app.openSettings()
+        try expect("elsewhere.bin", "In use. Loaded.")
+        try click("Remove…", of: whisper)
+        try waitFor("the question") { app.dialog.contains { $0.contains("deletes the file, which frees 574 MB") } }
+        try app.click("Remove")
+        try waitFor("the download to go") { !files.fileExists(atPath: standard.path) }
+        publisher.next(.sends(try Data(contentsOf: installed, options: .mappedIfSafe)))
+        try click("Download", of: whisper)
+        try expect(whisper, "574 MB · downloaded by RYM · works with RYM")
+        try check("the download is complete", files.contentsEqual(atPath: standard.path, andPath: target.path))
+        try expect("elsewhere.bin", "In use. Loaded.")
+        try click("Use", of: whisper)
+        try expect(whisper, "In use. Loaded.")
+        try dictate()
+        return print("PASS a deleted download can be downloaded again, and only then used")
     }
-    let old = try Data(contentsOf: shared, options: .mappedIfSafe)
+    let old = try Data(contentsOf: standard, options: .mappedIfSafe)
     func unchanged(_ when: String) throws {
-        try check("the old file stays \(when)", try Data(contentsOf: shared, options: .mappedIfSafe) == old)
+        try check("the old file stays \(when)", try Data(contentsOf: standard, options: .mappedIfSafe) == old)
         try waitFor("nothing to be left \(when)") { !files.fileExists(atPath: partial.path) }
     }
     try expect(whisper, "A download replaces it.")
