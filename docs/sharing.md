@@ -38,11 +38,13 @@ A session is the life of one `Broker`. It begins when the user turns sharing on,
 
 1. RYM removes the share, so no new request finds it, and closes its side of each connection that carries it. An answer in the middle breaks off, and `rym-mcp` throws an incomplete one away.
 2. `rym-mcp` waits until the client can take data, and only then asks RYM. So no answer waits in there for a client that does not read.
-3. `rym-mcp` looks at the connection right before it passes a complete answer on. If RYM closed its side, or is gone, the client gets "not shared" instead.
+3. `rym-mcp` looks at the connection right before it passes a complete answer on. If RYM closed its side, or is gone, the client gets "not shared" instead. An answer also has to start within 3 s after `rym-mcp` began to ask. RYM waits for it for 5 s, so it still does.
 4. It starts to write only if that is possible at once. If not, it drops the answer and begins again at step 2. An answer that has started is finished, also if the share ends in the meantime.
 5. It keeps the connection until the answer is written. `revoke` waits for that, so an answer that passed the check has started before `revoke` returns.
 
 A client that stalls can hold `revoke` up for half a second at most. That leaves one gap: if `rym-mcp` is suspended just between the check and the write, and for longer than that, it can still write that one answer when it goes on. To close it, RYM itself would have to write to the client.
+
+`rym-mcp` does not change the flags of its stdout, which the client may use too. It asks the system whether stdout takes data, and then writes at most `PIPE_BUF` bytes. The kernels of Linux and macOS take that much from a single writer without waiting, for a pipe and for a socket. A file never waits. There is one exception, according to the source of macOS: if all pipes of the system together use 16 MB, a pipe that is still small cannot grow, and the write can wait. An answer can then start late, as in the gap above.
 
 Revoking takes nothing back. **What the client has read, it keeps**, and may have sent to its provider.
 
@@ -57,10 +59,11 @@ It is `mcp/socket` in RYM's data folder.
 | --- | --- |
 | Shares | 32, each up to 256 KiB as JSON, about four hours of speech. A title has up to 200 characters |
 | Clients at once | 8. The next one is turned away |
-| Requests | 40 in a second, for all clients together. More are turned away. MCP asks servers for such a limit |
+| Requests | 40 in a second, for all clients together. The next ones are told to try again. MCP asks servers for such a limit |
 | A client says what it wants | Within 1 s, up to 1 KiB |
 | A client takes the answer | Within 5 s |
 | `rym-mcp` waits for RYM | 3 s. If too many others wait already, not at all |
+| The MCP client takes an answer that has started | Within 30 s, else `rym-mcp` ends. It waits without a limit for a client that has not begun to read, but holds no share then |
 | A message from the MCP client | 64 KiB. After a longer one, `rym-mcp` says so and ends |
 
 The path of a socket can only have 103 bytes on macOS. With RYM's usual data folder, that is enough for a home folder of up to 60. Else sharing does not start, and the error says why.
