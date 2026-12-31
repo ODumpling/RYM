@@ -50,6 +50,8 @@ pub enum Reading {
     /// It is replaced in a moment, so it must be fast.
     Provisional,
     Stable,
+    /// Also the words that the model itself doubts, for a caller who finds out whether anybody speaks.
+    Everything,
 }
 
 impl Transcriber {
@@ -133,6 +135,10 @@ impl Transcriber {
             // No second try at a doubtful text.
             params.set_temperature_inc(0.0);
         }
+        if reading == Reading::Everything {
+            // Else whisper.cpp leaves out what it doubts.
+            params.set_no_speech_thold(1.0);
+        }
         // `set_abort_callback_safe` of whisper-rs 0.16 calls the closure through a wrong pointer.
         unsafe extern "C" fn stopped(stop: *mut c_void) -> bool {
             unsafe { (*stop.cast::<&dyn Fn() -> bool>())() }
@@ -154,7 +160,8 @@ impl Transcriber {
         let mut segments = Vec::new();
         for segment in state.as_iter() {
             let text = segment.to_str_lossy()?.trim().to_owned();
-            let speech = segment.no_speech_probability() < NO_SPEECH;
+            let speech =
+                reading == Reading::Everything || segment.no_speech_probability() < NO_SPEECH;
             if speech && text.contains(char::is_alphanumeric) {
                 segments.push(Segment {
                     start: time(segment.start_timestamp()),

@@ -3096,6 +3096,7 @@ dependencies = [
  "cpal",
  "ctrlc",
  "hound",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",
@@ -3105,7 +3106,9 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation",
  "rubato",
+ "rusqlite",
  "serde",
+ "serde_json",
  "whisper-rs",
 ]
 

@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod audio;
 pub mod context;
 pub mod engine;
@@ -12,6 +13,7 @@ pub mod paste;
 pub mod run_loop;
 pub mod session;
 pub mod shortcut;
+pub mod speech;
 pub mod target;
 pub mod transcribe;
 
