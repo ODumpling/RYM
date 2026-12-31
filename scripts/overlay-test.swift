@@ -166,6 +166,15 @@ func hold<T>(in page: Page, while body: () throws -> T) throws -> T {
     return try body()
 }
 
+/// Without this menu, Command-V does nothing in this app.
+func addPasteMenu() {
+    let edit = NSMenu(title: "Edit")
+    edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    app.mainMenu = NSMenu()
+    let item = app.mainMenu!.addItem(withTitle: "Edit", action: nil, keyEquivalent: "")
+    item.submenu = edit
+}
+
 func test(_ rym: URL, _ wav: String, _ expected: String, _ shots: String?) throws {
     let clipboard = NSPasteboard.general
     let copied = (clipboard.pasteboardItems ?? []).map { item in
@@ -209,6 +218,7 @@ func test(_ rym: URL, _ wav: String, _ expected: String, _ shots: String?) throw
     }
 
     app.setActivationPolicy(.regular)
+    addPasteMenu()
     app.finishLaunching()
     let page = Page(on: NSScreen.screens[0], title: "first page")
     defer { page.window.close() }
