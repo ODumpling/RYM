@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
 use rym::audio::Clip;
+use rym::context::{Place, Sources};
 use rym::engine::{Engine, Event};
 use rym::format::{Formatter, Provider, Request, TIMEOUT};
 use rym::mode::{CustomMode, Mode};
@@ -19,6 +20,7 @@ fn custom(name: &str) -> Mode {
         name: name.into(),
         prompt: format!("prompt of {name}"),
         examples: Vec::new(),
+        context: Sources::default(),
     })
 }
 
@@ -37,6 +39,8 @@ impl Desk {
         let formatter = Formatter {
             mode: Box::new(move || active.lock().unwrap().clone()),
             provider: Box::new(provider),
+            context: Arc::new(|_| panic!("no mode here uses a source")),
+            consent: Box::new(|_| Sources::default()),
             ..Default::default()
         };
         let clip = Clip::from_interleaved(&[0.0], 1, Clip::RATE).unwrap();
@@ -89,7 +93,7 @@ fn describe(event: Event) -> String {
         Event::Recording { take, .. } => format!("{} recording", take.0),
         Event::Transcribing { take, .. } => format!("{} transcribing", take.0),
         Event::Transcribed { take, text, .. } => format!("{} said {text}", take.0),
-        Event::Formatting { take } => format!("{} formatting", take.0),
+        Event::Formatting { take, .. } => format!("{} formatting", take.0),
         Event::Formatted { take, text, .. } => format!("{} formatted {text}", take.0),
         Event::Cancelled { take } => format!("{} cancelled", take.0),
         Event::Delivered { take, .. } => format!("{} delivered", take.0),
@@ -129,6 +133,7 @@ fn slow(
             Ok(text.to_owned())
         };
         Some(Provider {
+            place: Place::Local,
             timeout,
             format: Box::new(format),
         })
@@ -152,7 +157,7 @@ const TAKE_2: [&str; 4] = [
 #[test]
 fn a_provider_gets_the_transcript_and_the_mode_of_the_take_and_its_text_is_pasted_once() {
     let desk = Desk::new(|_| {
-        Some(Provider::new(|request| {
+        Some(Provider::new(Place::Local, |request| {
             assert!(!request.is_cancelled());
             assert!(request.time_left() > TIMEOUT / 2);
             let Request {
@@ -179,6 +184,8 @@ fn plain_takes_empty_transcripts_and_cancelled_takes_never_ask_for_a_provider() 
     let formatter = |mode| Formatter {
         mode: Box::new(move || custom_or_plain(mode)),
         provider: Box::new(|_| panic!("asked for a provider")),
+        context: Arc::new(|_| panic!("no mode here uses a source")),
+        consent: Box::new(|_| Sources::default()),
         ..Default::default()
     };
     let clip = || Box::new(Clip::from_interleaved(&[0.0], 1, Clip::RATE).unwrap());
@@ -207,10 +214,11 @@ fn a_correction_applies_to_every_mode_and_keeps_what_was_heard() {
             mode: Box::new(move || custom_or_plain(mode)),
             correct: Box::new(|text| text.replace("github", "GitHub")),
             provider: Box::new(|_| {
-                Some(Provider::new(|request| {
+                Some(Provider::new(Place::Local, |request| {
                     Ok(format!("Dear {}", request.transcript))
                 }))
             }),
+            ..Default::default()
         };
         assert_eq!(
             dictate(formatter),
@@ -269,13 +277,14 @@ fn a_failed_provider_pastes_nothing_and_the_next_take_works() {
     let desk = Desk::new(|mode| {
         let name = mode.name.clone();
         assert_ne!(name, "no choice");
-        Some(Provider::new(move |request| match name.as_str() {
-            "unavailable" => {
-                Err(anyhow!("cannot send {}", request.transcript)).context("The model is missing.")
+        Some(Provider::new(Place::Local, move |request| {
+            match name.as_str() {
+                "unavailable" => Err(anyhow!("cannot send {}", request.transcript))
+                    .context("The model is missing."),
+                "blank" => Ok(" \n".into()),
+                "panics" => panic!("cannot format {}", request.transcript),
+                name => Ok(name.into()),
             }
-            "blank" => Ok(" \n".into()),
-            "panics" => panic!("cannot format {}", request.transcript),
-            name => Ok(name.into()),
         }))
     });
     for (take, (mode, outcome)) in [

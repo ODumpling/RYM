@@ -53,7 +53,26 @@ func testModes(_ wav: URL, _ expected: String) throws {
         AXUIElementPerformAction(field, "AXScrollToVisible" as CFString)
         try picture("modes-editor", rym, .normal)
     }
+    func source(_ name: String) throws -> AXUIElement {
+        guard let box = app.inSettings(kAXCheckBoxRole, name) else { throw Failure("no switch \(name)") }
+        return box
+    }
+    for name in ["Selected text", "Clipboard"] {
+        try check("\(name) is off at first", attribute(source(name), kAXValueAttribute) as? Int == 0)
+    }
+    try press(source("Selected text"))
+    try waitFor("the switch to be on") {
+        try attribute(source("Selected text"), kAXValueAttribute) as? Int == 1
+    }
+    try AXUIElementPerformAction(source("Clipboard"), "AXScrollToVisible" as CFString)
+    try picture("modes-context", rym, .normal)
     try app.click("Save")
+    try waitFor("the switch to be saved") {
+        let file = try? Data(contentsOf: rym.folder.appending(path: "settings/modes.json"))
+        let saved = try file.map { try JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let mode = (saved?["custom"] as? [[String: Any]])?.first
+        return mode?["context"] as? [String: String] == ["selected_text": "local", "clipboard": "off"]
+    }
     try expect("Plain", ["Plain", "Q&A email"], "after creating one")
     try app.click("Duplicate")
     try expect("Plain", ["Plain", "Q&A email", "Q&A email Copy"], "after duplicating it")

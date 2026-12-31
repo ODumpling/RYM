@@ -18,6 +18,7 @@ let tests: KeyValuePairs = [
     "modes": { try testModes(wav, expected) },
     "formatting": { try testFormatting(wav, expected) },
     "apps": { try testApps(wav, expected) },
+    "context": { try testContext(wav, expected) },
     "history": { try testHistory(wav, expected) },
     "vocabulary": { try testVocabulary(wav, expected) },
     "quit": { try testQuit() },

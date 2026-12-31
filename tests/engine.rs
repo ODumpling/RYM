@@ -111,6 +111,7 @@ fn describe(event: Event) -> String {
         Event::Failed { take, stage, error } => format!("{} {stage:?} failed: {error}", take.0),
         Event::Paused => "paused".into(),
         Event::Resumed => "resumed".into(),
+        Event::Context { .. } => panic!("no mode here uses a source"),
     }
 }
 
@@ -337,6 +338,7 @@ impl PickMode for Picks {
             name: String::new(),
             prompt: String::new(),
             examples: Vec::new(),
+            context: Default::default(),
         })
     }
 

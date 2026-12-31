@@ -53,7 +53,10 @@ impl Takes {
                 self.recording = None;
                 self.processing.insert(take);
             }
-            Event::Transcribed { .. } | Event::Formatting { .. } | Event::Formatted { .. } => {}
+            Event::Context { .. }
+            | Event::Transcribed { .. }
+            | Event::Formatting { .. }
+            | Event::Formatted { .. } => {}
             Event::Cancelled { take } | Event::NoSpeech { take } => self.end(take),
             Event::Delivered { take, delivery, .. } => {
                 self.end(take);
@@ -65,6 +68,11 @@ impl Takes {
                     }
                     Delivery::Skipped(Skipped::SecureField) => {
                         self.error = Some("RYM does not paste into password fields.".into());
+                    }
+                    Delivery::Skipped(Skipped::SelectionTruncated) => {
+                        self.error = Some(
+                            "RYM did not paste, because the selected text is too long.".into(),
+                        );
                     }
                 }
             }

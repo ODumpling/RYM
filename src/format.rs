@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, ensure};
 
+use crate::context::{self, Access, Context, Place, Sources};
 use crate::mode::{CustomMode, Mode, PickMode};
 
 /// Enough for a cold local model and some hundred words. The user can cancel earlier.
@@ -26,7 +27,14 @@ pub struct Formatter {
     pub correct: Box<dyn Fn(&str) -> String + Send>,
     /// Asked for each finished transcript of a custom mode.
     pub provider: Box<ChooseProvider>,
+    /// Asked when a take starts, for each source that its mode may use and for no other.
+    pub context: Arc<context::Read>,
+    /// What the mode may do with each source at this moment. Asked just before a remote provider runs,
+    /// so that taking back the consent also counts for a take that already started.
+    pub consent: Box<Consent>,
 }
+
+pub type Consent = dyn Fn(&CustomMode) -> Sources<Access> + Send;
 
 /// What applies the mode. With `None`, the transcript is delivered as it is.
 pub type ChooseProvider = dyn Fn(&CustomMode) -> Option<Provider> + Send;
@@ -38,12 +46,16 @@ impl Default for Formatter {
             mode: Box::new(|| Mode::Plain),
             correct: Box::new(str::to_owned),
             provider: Box::new(|_| None),
+            context: Arc::new(context::read),
+            consent: Box::new(|_| Sources::default()),
         }
     }
 }
 
 /// A local or remote language model.
 pub struct Provider {
+    /// Decides which context it gets. Everything that sends text to a server is `Remote`.
+    pub place: Place,
     /// Counts from the finished transcript. Then the engine gives up, even if `format` goes on.
     pub timeout: Duration,
     /// Returns the whole text. It has its own thread, so it may wait. Its error is shown to the user
@@ -55,8 +67,12 @@ pub struct Provider {
 pub type Format = dyn FnOnce(&Request) -> Result<String> + Send;
 
 impl Provider {
-    pub fn new(format: impl FnOnce(&Request) -> Result<String> + Send + 'static) -> Self {
+    pub fn new(
+        place: Place,
+        format: impl FnOnce(&Request) -> Result<String> + Send + 'static,
+    ) -> Self {
         Self {
+            place,
             timeout: TIMEOUT,
             format: Box::new(format),
         }
@@ -68,6 +84,8 @@ pub struct Request {
     pub transcript: String,
     /// The mode that was active when the take started.
     pub mode: CustomMode,
+    /// Only what the user lets this provider have. [`Context::quoted`] puts it into a prompt.
+    pub context: Context,
     deadline: Instant,
     given_up: Arc<AtomicBool>,
 }
@@ -120,12 +138,23 @@ impl Running {
 
 impl Attempt {
     /// Waits for the text, a cancel or the timeout, but never for a provider that hangs.
-    pub fn run(&self, provider: Provider, transcript: &str, mode: &CustomMode) -> Answer {
+    pub fn run(
+        &self,
+        provider: Provider,
+        transcript: &str,
+        mode: &CustomMode,
+        context: Context,
+    ) -> Answer {
+        // The user can cancel while the context is still read. Then the provider gets nothing.
+        if let Ok(answer) = self.answers.try_recv() {
+            return answer;
+        }
         let given_up = Arc::new(AtomicBool::new(false));
         let deadline = Instant::now() + provider.timeout;
         let request = Request {
             transcript: transcript.into(),
             mode: mode.clone(),
+            context,
             deadline,
             given_up: given_up.clone(),
         };

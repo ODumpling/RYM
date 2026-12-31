@@ -16,10 +16,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Error, Result, anyhow};
 
 use crate::audio::{Clip, Level, Recording, Source};
+use crate::context::{self, Access, Outcome, Reading, Sources, Summary};
 use crate::format::{Answer, Formatter, Provider, Running, quietly};
 use crate::hotkey;
 use crate::mode::{CustomMode, Mode, PickMode};
-use crate::paste::Delivery;
+use crate::paste::{Delivery, Skipped};
 use crate::session::{Action, Input, Session};
 use crate::shortcut::{Key, KeyEvent, Shortcuts, Taps};
 
@@ -37,6 +38,13 @@ pub enum Event {
         /// Time from the request to the open input.
         opened_in: Duration,
         level: Level,
+    },
+    /// How it went to read a source that the mode of this take may use. It comes during the recording,
+    /// or not at all.
+    Context {
+        take: TakeId,
+        source: context::Source,
+        outcome: Outcome,
     },
     /// The recording is complete and waits for the transcriber.
     Transcribing {
@@ -57,6 +65,8 @@ pub enum Event {
     /// A provider formats the transcript. This can take many seconds, and `cancel` ends it.
     Formatting {
         take: TakeId,
+        /// What the provider got besides the transcript.
+        context: Summary,
     },
     /// What a provider made of the transcript. It is delivered instead.
     Formatted {
@@ -95,6 +105,7 @@ impl fmt::Display for Event {
             Self::Recording { opened_in, .. } => {
                 write!(f, "recording, open after {} ms", opened_in.as_millis())
             }
+            Self::Context { .. } => f.write_str("context read"),
             Self::Transcribing { audio, .. } => write!(f, "{:.1} s clip", audio.as_secs_f32()),
             Self::Transcribed { latency, .. } => {
                 write!(f, "release->transcript {} ms", latency.as_millis())
@@ -142,6 +153,7 @@ const HOLD_CHECK: Duration = Duration::from_millis(250);
 
 enum Command {
     Session(Input, Instant),
+    Context(TakeId, context::Source, Outcome),
     Key(KeyEvent, Instant),
     WatchHotkey {
         shortcuts: Shortcuts,
@@ -156,6 +168,7 @@ enum Command {
 struct Job<D> {
     take: TakeId,
     mode: Mode,
+    context: Option<Reading>,
     clip: Clip,
     aiming: JoinHandle<D>,
     stopped: Instant,
@@ -190,6 +203,7 @@ impl Engine {
         let (command_tx, commands) = channel();
         let (event_tx, events) = channel();
         let shortcuts = Shortcuts::default();
+        let commands = (command_tx.clone(), commands);
         thread::spawn(move || {
             control(
                 shortcuts, source, formatter, transcribe, aim, commands, event_tx,
@@ -274,7 +288,7 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     formatter: Formatter,
     transcribe: impl FnMut(&Clip) -> Result<String> + Send + 'static,
     aim: impl Fn() -> D + Send + Sync + 'static,
-    commands: Receiver<Command>,
+    (own_commands, commands): (Sender<Command>, Receiver<Command>),
     events: Sender<Event>,
 ) {
     let stopping = Arc::new(AtomicBool::new(false));
@@ -282,15 +296,16 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     let (jobs, job_rx) = channel();
     let worker = {
         let (stopping, formatting, events) = (stopping.clone(), formatting.clone(), events.clone());
-        let (correct, provider) = (formatter.correct, formatter.provider);
+        let (correct, provider, consent) =
+            (formatter.correct, formatter.provider, formatter.consent);
         thread::spawn(move || {
             work(
                 transcribe,
                 correct,
                 provider,
+                consent,
                 job_rx,
-                &stopping,
-                &formatting,
+                (&stopping, &formatting),
                 &events,
             )
         })
@@ -298,12 +313,14 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     let mut capture = Capture {
         source,
         modes: formatter.mode,
+        read: formatter.context,
         aim: Arc::new(aim),
         formatting: formatting.clone(),
         session: Session::default(),
         current: None,
         last: TakeId(0),
         jobs,
+        commands: own_commands,
         events: events.clone(),
     };
     let mut hotkey = None;
@@ -323,6 +340,9 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
         let was_up = std::mem::take(&mut seen_up);
         match command {
             Ok(Command::Session(input, at)) => capture.on(input, at),
+            Ok(Command::Context(take, source, outcome)) => {
+                capture.show_context(take, source, outcome)
+            }
             Ok(Command::Key(KeyEvent::Missed, at)) => {
                 taps = Taps::default();
                 if held && !hotkey::is_down(shortcuts.hold()) {
@@ -405,6 +425,7 @@ fn pick(picks: Sender<Pick>, event: KeyEvent, tapped: Option<Key>) -> Option<Sen
 struct Take<D> {
     id: TakeId,
     mode: Mode,
+    context: Option<Reading>,
     recording: Box<dyn Recording>,
     aiming: JoinHandle<D>,
 }
@@ -412,12 +433,14 @@ struct Take<D> {
 struct Capture<A, D> {
     source: Box<dyn Source>,
     modes: Box<dyn PickMode>,
+    read: Arc<context::Read>,
     aim: Arc<A>,
     formatting: Running,
     session: Session,
     current: Option<Take<D>>,
     last: TakeId,
     jobs: Sender<Job<D>>,
+    commands: Sender<Command>,
     events: Sender<Event>,
 }
 
@@ -452,13 +475,24 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         let aim = self.aim.clone();
         let aiming = thread::spawn(move || aim());
         // At the same time, so that an app that is slow to say which one it is delays no sound.
-        let modes = &*self.modes;
-        let (opened, opened_in, mode) = thread::scope(|scope| {
-            let mode = scope.spawn(|| modes.pick());
+        let (modes, read, commands) = (&*self.modes, &self.read, &self.commands);
+        let (opened, opened_in, (mode, context)) = thread::scope(|scope| {
+            let picked = scope.spawn(|| {
+                let mode = modes.pick();
+                let Mode::Custom(custom) = &mode else {
+                    return (mode, None);
+                };
+                let commands = commands.clone();
+                let show = move |source, outcome| {
+                    let _ = commands.send(Command::Context(take, source, outcome));
+                };
+                let context = Reading::start(custom.context, read, show);
+                (mode, Some(context))
+            });
             let opened = caught(|| self.source.open());
             let opened_in = at.elapsed();
-            let mode = mode.join().unwrap_or_else(|panic| resume_unwind(panic));
-            (opened, opened_in, mode)
+            let picked = picked.join().unwrap_or_else(|panic| resume_unwind(panic));
+            (opened, opened_in, picked)
         });
         match opened {
             Ok(recording) => {
@@ -466,6 +500,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
                 self.current = Some(Take {
                     id: take,
                     mode: mode.clone(),
+                    context,
                     recording,
                     aiming,
                 });
@@ -487,6 +522,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         let Some(Take {
             id: take,
             mode,
+            context,
             recording,
             aiming,
         }) = self.current.take()
@@ -501,6 +537,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
                 let _ = self.jobs.send(Job {
                     take,
                     mode,
+                    context,
                     clip,
                     aiming,
                     stopped,
@@ -514,6 +551,17 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         if let Some(take) = self.current.take() {
             drop(take.recording);
             self.emit(Event::Cancelled { take: take.id });
+        }
+    }
+
+    /// The event of a take that has stopped comes with its formatting.
+    fn show_context(&self, take: TakeId, source: context::Source, outcome: Outcome) {
+        if self.current.as_ref().is_some_and(|now| now.id == take) {
+            self.emit(Event::Context {
+                take,
+                source,
+                outcome,
+            });
         }
     }
 
@@ -534,9 +582,9 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
     mut transcribe: impl FnMut(&Clip) -> Result<String>,
     correct: impl Fn(&str) -> String,
     provider: impl Fn(&CustomMode) -> Option<Provider>,
+    consent: impl Fn(&CustomMode) -> Sources<Access>,
     jobs: Receiver<Job<D>>,
-    stopping: &AtomicBool,
-    formatting: &Running,
+    (stopping, formatting): (&AtomicBool, &Running),
     events: &Sender<Event>,
 ) {
     let stopping = || stopping.load(Ordering::Relaxed);
@@ -577,9 +625,17 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
                 if stopping() {
                     return Event::Cancelled { take };
                 }
-                let _ = events.send(Event::Formatting { take });
+                let context = job
+                    .context
+                    .map(|reading| reading.finish(provider.place, || consent(mode)));
+                let context = context.unwrap_or_default();
+                let summary = context.summary();
+                let _ = events.send(Event::Formatting {
+                    take,
+                    context: summary,
+                });
                 let started = Instant::now();
-                match attempt.run(provider, &text, mode) {
+                match attempt.run(provider, &text, mode, context) {
                     Answer::Text(Ok(formatted)) => text = formatted,
                     Answer::Text(Err(error)) => return failed(Stage::Formatting, error),
                     Answer::Cancelled => return Event::Cancelled { take },
@@ -589,6 +645,13 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
                     text: text.clone(),
                     latency: started.elapsed(),
                 });
+                if summary.selected_text == Some(Outcome::Truncated) {
+                    return Event::Delivered {
+                        take,
+                        delivery: Delivery::Skipped(Skipped::SelectionTruncated),
+                        latency: job.stopped.elapsed(),
+                    };
+                }
             }
             Err(error) => return failed(Stage::Formatting, error),
         }
@@ -646,6 +709,7 @@ mod tests {
         let aim = || |_: &str| Ok(Delivery::Confirmed);
         let source = Box::new(Input(opens_in));
         let formatter = Formatter::default();
+        let commands = (command_tx.clone(), commands);
         thread::spawn(move || {
             control(
                 shortcuts, source, formatter, transcribe, aim, commands, event_tx,

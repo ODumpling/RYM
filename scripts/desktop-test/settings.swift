@@ -46,6 +46,15 @@ extension App {
         try press("the menu bar item") { tray }
         try waitFor("the menu") { menu() != nil }
     }
+
+    func setDefault(_ mode: String) throws {
+        try openMenu()
+        try press("\(mode) as the default mode") {
+            menu()
+                .flatMap { find($0) { title($0).hasPrefix("Default Mode: ") } }
+                .flatMap { find($0) { title($0) == mode } }
+        }
+    }
 }
 
 /// Saves a picture of RYM's own window at this level to the folder in `RYM_SCREENSHOTS`.

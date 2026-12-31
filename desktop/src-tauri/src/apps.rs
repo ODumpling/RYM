@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
+use crate::formatting;
 use crate::modes::{self, Modes};
 use crate::store::Store;
 use crate::tray;
@@ -144,7 +145,7 @@ impl PickMode for Picker {
             .map(|id| id.to_string());
         let modes = self.0.state::<Modes>();
         let modes = modes.current();
-        self.0.state::<Apps>().pick(&modes, app.as_deref())
+        formatting::mode(self.0.state::<Apps>().pick(&modes, app.as_deref()))
     }
 
     /// The event about it brings the menu bar up to date.
@@ -307,6 +308,7 @@ mod tests {
             name: (*id).into(),
             prompt: String::new(),
             examples: Vec::new(),
+            context: Default::default(),
         };
         modes::Current {
             selected: selected.into(),
