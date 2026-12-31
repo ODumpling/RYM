@@ -3,6 +3,7 @@
 //! To add a feature, give it a module here for its commands and state, a section in
 //! `desktop/src/sections`, and its own file in the [`store::Store`].
 
+mod apps;
 mod dictation;
 mod download;
 mod formatting;
@@ -23,6 +24,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
+use crate::apps::Apps;
 use crate::dictation::Dictation;
 use crate::formatting::LastTranscript;
 use crate::history::History;
@@ -45,6 +47,7 @@ fn main() -> Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .manage(ShortcutSettings::load(&store))
         .manage(Modes::load(&store))
+        .manage(Apps::load(&store))
         .manage(store)
         .manage(Dictation::default())
         .manage(Model::default())
@@ -65,6 +68,11 @@ fn main() -> Result<()> {
             modes::save_mode,
             modes::duplicate_mode,
             modes::delete_mode,
+            apps::apps,
+            apps::add_app,
+            apps::set_app_mode,
+            apps::enable_app,
+            apps::remove_app,
             overlay::overlay,
             overlay::overlay_drawn,
             overlay::overlay_sound,
@@ -85,6 +93,7 @@ fn main() -> Result<()> {
         ])
         .setup(|app| {
             tray::create(app.handle())?;
+            apps::watch(app.handle());
             overlay::create(app.handle())?;
             history::create(app.handle())?;
             permissions::watch(app.handle());

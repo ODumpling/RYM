@@ -18,7 +18,7 @@ use anyhow::{Context, Error, Result, anyhow};
 use crate::audio::{Clip, Level, Recording, Source};
 use crate::format::{Answer, Formatter, Provider, Running, quietly};
 use crate::hotkey;
-use crate::mode::{CustomMode, Mode};
+use crate::mode::{CustomMode, Mode, PickMode};
 use crate::paste::Delivery;
 use crate::session::{Action, Input, Session};
 use crate::shortcut::{Key, KeyEvent, Shortcuts, Taps};
@@ -33,6 +33,7 @@ pub enum Event {
     /// The input is open.
     Recording {
         take: TakeId,
+        mode: Mode,
         /// Time from the request to the open input.
         opened_in: Duration,
         level: Level,
@@ -293,7 +294,7 @@ fn control<D: FnOnce(&str) -> Result<Delivery> + Send + 'static>(
     };
     let mut capture = Capture {
         source,
-        mode: formatter.mode,
+        modes: formatter.mode,
         aim: Arc::new(aim),
         formatting: formatting.clone(),
         session: Session::default(),
@@ -407,7 +408,7 @@ struct Take<D> {
 
 struct Capture<A, D> {
     source: Box<dyn Source>,
-    mode: Box<dyn Fn() -> Mode>,
+    modes: Box<dyn PickMode>,
     aim: Arc<A>,
     formatting: Running,
     session: Session,
@@ -444,22 +445,31 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         self.discard();
         self.last.0 += 1;
         let take = self.last;
-        let mode = (self.mode)();
         // Aim before the open, which can take long enough for the user to switch apps.
         let aim = self.aim.clone();
         let aiming = thread::spawn(move || aim());
-        match caught(|| self.source.open()) {
+        // At the same time, so that an app that is slow to say which one it is delays no sound.
+        let modes = &*self.modes;
+        let (opened, opened_in, mode) = thread::scope(|scope| {
+            let mode = scope.spawn(|| modes.pick());
+            let opened = caught(|| self.source.open());
+            let opened_in = at.elapsed();
+            let mode = mode.join().unwrap_or_else(|panic| resume_unwind(panic));
+            (opened, opened_in, mode)
+        });
+        match opened {
             Ok(recording) => {
                 let level = recording.level();
                 self.current = Some(Take {
                     id: take,
-                    mode,
+                    mode: mode.clone(),
                     recording,
                     aiming,
                 });
                 self.emit(Event::Recording {
                     take,
-                    opened_in: at.elapsed(),
+                    mode,
+                    opened_in,
                     level,
                 });
             }
@@ -482,6 +492,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         };
         match caught(|| recording.finish()) {
             Ok(clip) => {
+                self.modes.recorded();
                 let audio = Duration::from_secs_f32(clip.seconds());
                 self.emit(Event::Transcribing { take, audio });
                 let _ = self.jobs.send(Job {

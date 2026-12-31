@@ -16,10 +16,10 @@ use rym::paste;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::apps::{self, Picker};
 use crate::formatting::{self, LastTranscript};
 use crate::history::History;
 use crate::model::{self, Model};
-use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
@@ -229,9 +229,8 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     };
     let handle = app.clone();
     let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
-    let handle = app.clone();
     let formatter = Formatter {
-        mode: Box::new(move || handle.state::<Modes>().active()),
+        mode: Box::new(Picker(app.clone())),
         provider: Box::new(formatting::provider),
     };
     let (engine, events) = Engine::with_formatter(source, formatter, transcribe, paste::aim);
@@ -270,6 +269,8 @@ fn publish(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || {
         let status = handle.state::<Dictation>().status();
         tray::show(&handle, &status);
+        // A take can have used up the mode that was chosen for it.
+        apps::show(&handle);
         let _ = handle.emit(STATUS_EVENT, status);
     });
 }

@@ -77,7 +77,7 @@ curl -L --fail --create-dirs \
 
 ## Run the app
 
-RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [mode](#modes), Copy Last Transcript, Pause, Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause, Settings and Quit.
 
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
@@ -97,10 +97,22 @@ A mode is a writing style, such as notes or a polite email. Plain is built in, c
 
 **RYM cannot apply your modes yet.** It keeps them and you can choose one, but every mode still pastes the plain transcript, and the overlay says so. [What will happen with a language model](docs/formatting.md) is already in place.
 
-- The menu shows the active mode. Choose another one there or in Settings. RYM remembers it.
+- RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or in Settings. RYM remembers it.
 - A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives.
-- If you delete the active mode, RYM goes back to Plain.
+- If you delete the default mode, RYM goes back to Plain.
 - They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain only and keeps a copy as `modes.json.unreadable`.
+
+### Modes for apps
+
+RYM can use another mode in some apps, such as one for email in Mail and Plain in a code editor. In Settings, choose Add App…, pick the app and choose its mode. The checkbox turns that off for a while.
+
+- For each dictation, RYM takes the mode that you chose for it alone, or else the one for the app, or else the default.
+- To choose a mode for one dictation, use Next Dictation in the menu. Automatic takes that back. A recording that you cancel, or that fails, does not use it up. One without speech does. RYM forgets it when it quits.
+- If you have modes of your own, the menu bar shows the one for the app in front, before you speak. While you record, the overlay shows the one that this dictation has.
+- What counts is the app that has the keyboard when the recording starts. For a panel over another app, such as Spotlight, that is the app of the panel, and only the overlay shows its mode.
+- RYM knows an app by its bundle identifier, and does not look into its windows for this. An app without one gets the default mode.
+- If you delete the mode of an app, that app gets the default mode until you choose another.
+- The list is in `~/Library/Application Support/rym/settings/apps.json`.
 
 ### History
 
@@ -115,7 +127,7 @@ RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it
 
 Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G opens a folder by its path.
 
-- `Application Support/rym` has the settings, your modes, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
+- `Application Support/rym` has the settings, your modes and apps, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
 macOS also remembers the permissions. To make it forget them, run this while `RYM.app` is still installed:
@@ -169,7 +181,7 @@ scripts/test.sh
 This checks everything that can run unattended. It needs the default model and Node, but no permission and no keyboard or window. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
 
 ```sh
-scripts/desktop-test.sh            # everything, about 8 min
+scripts/desktop-test.sh            # everything, about 9 min
 scripts/desktop-test.sh overlay    # one part
 ```
 
@@ -187,6 +199,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `shortcuts` | Every shortcut key, picked in Settings |
 | `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
 | `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
+| `apps` | An app picked in Settings gets its mode and the formatted text, and one dictation there Plain. An unknown app and a rule without its mode get the default |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |

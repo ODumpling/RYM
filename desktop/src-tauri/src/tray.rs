@@ -1,42 +1,66 @@
 //! The menu bar item.
 
+use std::sync::Mutex;
+
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use rym::mode::Mode;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, Wry, include_image};
 
+use crate::apps;
 use crate::dictation::{self, Dictation};
 use crate::formatting::LastTranscript;
-use crate::modes::{self, Modes};
+use crate::modes;
 use crate::show_settings;
 use crate::status::Status;
 
-/// Before the ID of a mode, in the ID of its menu item.
-const MODE: &str = "mode:";
+/// Before the ID of a mode, in the ID of its item in each menu.
+const DEFAULT: &str = "default:";
+const ONCE: &str = "once:";
+/// The item that leaves the mode of the next take to the app in use.
+const AUTOMATIC: &str = "automatic";
+
+/// The longest name next to the icon. macOS hides a menu bar item that has no room.
+const TITLE_LENGTH: usize = 20;
 
 struct Tray {
     icon: TrayIcon,
     status: MenuItem<Wry>,
-    modes: Submenu<Wry>,
+    once: Submenu<Wry>,
+    default: Submenu<Wry>,
     copy: MenuItem<Wry>,
     pause: MenuItem<Wry>,
+    shown: Mutex<Option<ModeMenu>>,
+}
+
+/// What the menu bar says about modes.
+#[derive(PartialEq)]
+pub struct ModeMenu {
+    pub modes: modes::Current,
+    /// The ID of the mode that the user chose for the next take only.
+    pub once: Option<String>,
+    /// What the next take gets in the app in front.
+    pub next: Mode,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let item = |id, text, enabled, key| MenuItem::with_id(app, id, text, enabled, key);
     let status = item("status", "", false, None)?;
     let pause = item("pause", "Pause", false, None)?;
-    let modes = Submenu::new(app, "", true)?;
+    let once = Submenu::new(app, "", true)?;
+    let default = Submenu::new(app, "", true)?;
     let copy = item("copy", "Copy Last Transcript", false, None)?;
     let menu = Menu::with_items(
         app,
         &[
             &status,
             &PredefinedMenuItem::separator(app)?,
-            &modes,
+            &once,
+            &default,
             &copy,
             &pause,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
@@ -55,8 +79,12 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "settings" => show_settings(app),
             "quit" => app.exit(0),
             id => {
-                if let Some(mode) = id.strip_prefix(MODE) {
+                // macOS has already changed the check mark.
+                app.state::<Tray>().shown.lock().unwrap().take();
+                if let Some(mode) = id.strip_prefix(DEFAULT) {
                     modes::select(app, mode);
+                } else {
+                    apps::use_once(app, id.strip_prefix(ONCE));
                 }
             }
         })
@@ -77,11 +105,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Tray {
         icon,
         status,
-        modes,
+        once,
+        default,
         copy,
         pause,
+        shown: Mutex::default(),
     });
-    show_modes(app, &app.state::<Modes>().current());
+    apps::show(app);
     Ok(())
 }
 
@@ -133,33 +163,52 @@ pub fn show(app: &AppHandle, status: &Status) {
     }
 }
 
-pub fn show_modes(app: &AppHandle, modes: &modes::Current) {
-    let menu = &app.state::<Tray>().modes;
-    let shown = || {
-        // A single & marks a shortcut on other systems, and macOS leaves it out.
-        let label = |name: &str| name.replace('&', "&&");
-        menu.set_text(format!("Mode: {}", label(modes.selected_name())))?;
-        while menu.remove_at(0)?.is_some() {}
-        let add = |id: &str, name: &str| {
-            let selected = id == modes.selected;
-            let id = format!("{MODE}{id}");
-            menu.append(&CheckMenuItem::with_id(
-                app,
-                id,
-                label(name),
-                true,
-                selected,
-                None::<&str>,
-            )?)
-        };
-        add(modes::PLAIN, modes::PLAIN_NAME)?;
-        modes
-            .custom
-            .iter()
-            .try_for_each(|mode| add(&mode.id, &mode.name))
+/// Does nothing if the menu bar already says so, because the menu can be open.
+pub fn show_modes(app: &AppHandle, new: ModeMenu) {
+    let tray = app.state::<Tray>();
+    let mut shown = tray.shown.lock().unwrap();
+    if shown.as_ref() == Some(&new) {
+        return;
+    }
+    let ModeMenu { modes, once, next } = &new;
+    // A single & marks a shortcut on other systems, and macOS leaves it out.
+    let label = |name: &str| name.replace('&', "&&");
+    let item = |id: &str, name: &str, checked| {
+        CheckMenuItem::with_id(app, id, label(name), true, checked, None::<&str>)
     };
-    if let Err::<(), tauri::Error>(error) = shown() {
+    let fill = |menu: &Submenu<Wry>, prefix: &str, checked: Option<&str>| {
+        let custom = modes.custom.iter().map(|mode| (&*mode.id, &*mode.name));
+        std::iter::once((modes::PLAIN, modes::PLAIN_NAME))
+            .chain(custom)
+            .try_for_each(|(id, name)| {
+                menu.append(&item(&format!("{prefix}{id}"), name, checked == Some(id))?)
+            })
+    };
+    let show = || {
+        for menu in [&tray.once, &tray.default] {
+            while menu.remove_at(0)?.is_some() {}
+        }
+        let name = label(modes::name(next));
+        tray.once.set_text(format!("Next Dictation: {name}"))?;
+        tray.once
+            .append(&item(AUTOMATIC, "Automatic", once.is_none())?)?;
+        tray.once.append(&PredefinedMenuItem::separator(app)?)?;
+        fill(&tray.once, ONCE, once.as_deref())?;
+        let name = label(modes::name(&modes.default_mode()));
+        tray.default.set_text(format!("Default Mode: {name}"))?;
+        fill(&tray.default, DEFAULT, Some(&modes.selected))?;
+        tray.icon.set_title(modes.label(next).map(title))
+    };
+    if let Err::<(), tauri::Error>(error) = show() {
         eprintln!("cannot update the modes in the menu bar: {error}");
+    }
+    *shown = Some(new);
+}
+
+fn title(name: &str) -> String {
+    match name.char_indices().nth(TITLE_LENGTH) {
+        Some((end, _)) => format!("{}…", name[..end].trim_end()),
+        None => name.into(),
     }
 }
 

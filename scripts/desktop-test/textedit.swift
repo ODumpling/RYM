@@ -49,6 +49,8 @@ final class Document: Target {
 
     func focus() throws {
         app.activate()
+        // macOS can refuse that while RYM is in front.
+        AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         if let window { AXUIElementPerformAction(window, kAXRaiseAction as CFString) }
         try waitFor("\(name) to be focused") { hasKeyboard }
     }

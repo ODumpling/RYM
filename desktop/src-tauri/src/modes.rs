@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+use crate::apps;
 use crate::store::Store;
-use crate::tray;
 
 /// The name of the settings file, and of the event with the new [`Current`] for every window.
 const NAME: &str = "modes";
@@ -23,7 +23,7 @@ pub struct Modes {
     current: Mutex<Current>,
 }
 
-/// Every ID and every name is there once, and `selected` is one of the IDs.
+/// Every ID and every name is there once, and `selected`, the default mode, is one of the IDs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Current {
@@ -55,9 +55,21 @@ impl Current {
         self.custom.iter().find(|mode| mode.id == id)
     }
 
-    pub fn selected_name(&self) -> &str {
-        self.find(&self.selected)
-            .map_or(PLAIN_NAME, |mode| &mode.name)
+    /// `None` if the user deleted it.
+    pub fn mode(&self, id: &str) -> Option<Mode> {
+        if id == PLAIN {
+            return Some(Mode::Plain);
+        }
+        self.find(id).cloned().map(Mode::Custom)
+    }
+
+    pub fn default_mode(&self) -> Mode {
+        self.mode(&self.selected).unwrap_or_default()
+    }
+
+    /// The name to show for the mode of a take, or `None` while Plain is the only mode.
+    pub fn label<'a>(&self, mode: &'a Mode) -> Option<&'a str> {
+        (!self.custom.is_empty()).then_some(name(mode))
     }
 
     /// Whether a mode other than `except` has the name. Case does not count.
@@ -163,6 +175,13 @@ impl Current {
     }
 }
 
+pub fn name(mode: &Mode) -> &str {
+    match mode {
+        Mode::Plain => PLAIN_NAME,
+        Mode::Custom(mode) => &mode.name,
+    }
+}
+
 fn new_id() -> String {
     NSUUID::UUID().UUIDString().to_string()
 }
@@ -184,13 +203,6 @@ impl Modes {
 
     pub fn current(&self) -> MutexGuard<'_, Current> {
         self.current.lock().unwrap()
-    }
-
-    /// The selected mode, for a take that starts now.
-    pub fn active(&self) -> Mode {
-        let current = self.current();
-        let mode = current.find(&current.selected).cloned();
-        mode.map_or(Mode::Plain, Mode::Custom)
     }
 
     /// Saves the change, or keeps everything as it was and says why.
@@ -215,7 +227,7 @@ fn change(
     change: impl FnOnce(&mut Current) -> Result<(), String>,
 ) -> Result<(), String> {
     let current = app.state::<Modes>().change(change)?;
-    tray::show_modes(app, &current);
+    apps::show(app);
     let _ = app.emit(NAME, current);
     Ok(())
 }
@@ -229,7 +241,7 @@ fn change_or_tell(app: &AppHandle, make: impl FnOnce(&mut Current)) {
     if let Err(problem) = changed {
         eprintln!("{problem}");
         // The menu has already moved its check mark.
-        tray::show_modes(app, &app.state::<Modes>().current());
+        apps::show(app);
         app.dialog()
             .message(problem)
             .title("RYM could not change the modes")
@@ -385,10 +397,7 @@ mod tests {
     }
 
     fn active_name(modes: &Modes) -> String {
-        match modes.active() {
-            Mode::Plain => PLAIN_NAME.into(),
-            Mode::Custom(mode) => mode.name,
-        }
+        name(&modes.current().default_mode()).into()
     }
 
     #[test]
@@ -396,7 +405,7 @@ mod tests {
         let data = Data::new("modes-upgrade");
         fs::write(data.0.join("dictation.json"), r#"{"paused":true}"#).unwrap();
         let modes = data.load();
-        assert_eq!(modes.active(), Mode::Plain);
+        assert_eq!(modes.current().default_mode(), Mode::Plain);
         assert!(!data.0.join("modes.json").exists());
         create(&modes, "Email");
         let old = fs::read_to_string(data.0.join("dictation.json")).unwrap();
@@ -437,7 +446,7 @@ mod tests {
         let current = modes.current().clone();
         assert_eq!(current.selected, id);
         assert_eq!(
-            modes.active(),
+            modes.current().default_mode(),
             Mode::Custom(CustomMode {
                 id,
                 name: "Letter".into(),
@@ -507,7 +516,7 @@ mod tests {
         let missing = json!({"selected": "gone", "custom": [{"id": "a", "name": "Email"}]});
         let data = Data::with("modes-missing", missing);
         let modes = data.load();
-        assert_eq!(modes.active(), Mode::Plain);
+        assert_eq!(modes.current().default_mode(), Mode::Plain);
         change(&modes, |current| current.select("gone"));
         assert_eq!(modes.current().selected, PLAIN);
 
@@ -516,7 +525,7 @@ mod tests {
         change(&modes, |current| current.delete(PLAIN));
         assert_eq!(active_name(&modes), "Email");
         change(&modes, |current| current.delete("a"));
-        assert_eq!(modes.active(), Mode::Plain);
+        assert_eq!(modes.current().default_mode(), Mode::Plain);
         assert_eq!(*data.load().current(), Current::default());
     }
 
@@ -547,7 +556,7 @@ mod tests {
         let (engine, events) = Engine::with_formatter(
             Box::new(clip),
             Formatter {
-                mode: Box::new(move || active.active()),
+                mode: Box::new(move || active.current().default_mode()),
                 ..Default::default()
             },
             move |_: &Clip| Ok(transcribed.recv()?),

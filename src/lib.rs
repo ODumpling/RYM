@@ -9,7 +9,7 @@ pub mod paste;
 pub mod run_loop;
 pub mod session;
 pub mod shortcut;
-mod target;
+pub mod target;
 pub mod transcribe;
 
 /// Where rym keeps its models and settings. Tests point `RYM_DATA_DIR` somewhere else.

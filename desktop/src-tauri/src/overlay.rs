@@ -19,6 +19,8 @@ use serde::Serialize;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
+use crate::modes::Modes;
+
 use self::panel::Panel;
 use self::takes::{Takes, View};
 
@@ -43,6 +45,8 @@ pub struct Shown {
     id: u64,
     take: u64,
     view: View,
+    /// The name of the mode during a recording, if there is more than one.
+    mode: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -69,6 +73,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
             id: 0,
             take: 0,
             view: View::Hidden,
+            mode: None,
         }),
         panel: MainThreadBound::new(panel, main),
     });
@@ -100,7 +105,7 @@ pub fn overlay_drawn(overlay: State<Overlay>, id: u64, width: f64, height: f64) 
 #[tauri::command]
 pub fn overlay_sound(overlay: State<Overlay>) -> Option<Sound> {
     let takes = overlay.takes();
-    let (since, level) = takes.recording()?;
+    let (since, level, _) = takes.recording()?;
     Some(Sound {
         seconds: since.elapsed().as_secs_f32(),
         peak: level.take_peak(),
@@ -128,9 +133,13 @@ pub fn overlay_dismiss(app: AppHandle, take: u64) {
 /// Brings the page and the panel up to date with the takes. Runs on the main thread.
 fn update(app: &AppHandle) {
     let overlay = app.state::<Overlay>();
-    let (take, view) = {
+    let (take, view, mode) = {
         let takes = overlay.takes();
-        (takes.shown().map_or(0, |take| take.0), takes.view())
+        let modes = app.state::<Modes>();
+        let mode = takes
+            .recording()
+            .and_then(|(.., mode)| modes.current().label(mode).map(str::to_owned));
+        (takes.shown().map_or(0, |take| take.0), takes.view(), mode)
     };
     let shown = {
         let mut shown = overlay.shown();
@@ -144,6 +153,7 @@ fn update(app: &AppHandle) {
             id: shown.id + 1,
             take,
             view,
+            mode,
         };
         shown.clone()
     };

@@ -48,6 +48,14 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
         try app.press("the menu bar item") { app.tray }
         try app.press("\(name) in the menu") { app.tray.flatMap { find($0) { isNamed(name, $0) } } }
     }
+    func setDefault(_ mode: String) throws {
+        try app.openMenu()
+        try app.press("\(mode) as the default mode") {
+            app.menu()
+                .flatMap { find($0) { title($0).hasPrefix("Default Mode: ") } }
+                .flatMap { find($0) { title($0) == mode } }
+        }
+    }
     /// Dictates into an empty page, and returns while RYM waits for the answer.
     func dictate(in page: Page) throws {
         try? FileManager.default.removeItem(at: answer)
@@ -181,7 +189,7 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     try picture("history", rym, .normal)
     print("PASS the history has the formatted text and offers the transcript")
 
-    try pressInMenu("Plain")
+    try setDefault("Plain")
     try? FileManager.default.removeItem(at: answer)
     let formatted = rym.count("formatting")
     page.text.string = ""
@@ -189,7 +197,7 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     try hold(in: page) { pump(0.4) }
     try waitFor("the plain transcript") { page.text.string == expected }
     try check("Plain asks for no formatting", rym.count("formatting") == formatted)
-    try pressInMenu("Email")
+    try setDefault("Email")
     try dictate(in: page)
     let quitting = Date()
     try rym.quit()
@@ -199,23 +207,4 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
         try check("the log has none of the texts", !rym.log.contains(secret))
     }
     print("PASS Plain never formats, quitting ends the formatting, and the log has no text")
-}
-
-/// Saves a picture of RYM's own window at this level to the folder in `RYM_SCREENSHOTS`.
-private func picture(_ name: String, _ rym: RYM, _ level: NSWindow.Level) throws {
-    guard let folder = ProcessInfo.processInfo.environment["RYM_SCREENSHOTS"] else { return }
-    let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[CFString: Any]]
-    let window = all.first {
-        // The menu bar item has the same level as the overlay, but is narrow.
-        $0[kCGWindowOwnerPID] as? pid_t == rym.process.processIdentifier
-            && $0[kCGWindowLayer] as? Int == level.rawValue
-            && ($0[kCGWindowBounds] as? [String: Double])?["Width"] ?? 0 > 80
-    }
-    guard let id = window?[kCGWindowNumber] as? Int else { throw Failure("no window for \(name)") }
-    pump(0.3)
-    let capture = Process()
-    capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "-o", "-l", "\(id)", "\(folder)/\(name).png"]
-    try capture.run()
-    while capture.isRunning { pump(0.01) }
 }

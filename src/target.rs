@@ -31,16 +31,7 @@ unsafe impl Send for Element {}
 
 impl Target {
     pub fn current() -> Option<Self> {
-        let system = unsafe { AXUIElement::new_system_wide() };
-        unsafe { system.set_messaging_timeout(ANSWER_TIMEOUT) };
-        let mut app = front_app()?;
-        // A panel such as Spotlight can have the keyboard without being in front. When this process
-        // is in front, macOS answers by calling AppKit on this thread, so do not ask.
-        if !is_this_process(app)
-            && let Some(focused) = read::<AXUIElement>(&system, "AXFocusedApplication")
-        {
-            unsafe { focused.pid((&mut app).into()) };
-        }
+        let app = app()?;
         ask(app, move || {
             let element = unsafe { AXUIElement::new_application(app) };
             Some(Self {
@@ -137,6 +128,22 @@ impl Cursor {
         }
         string(field, CFRange::new(self.selection.location, added))
     }
+}
+
+/// The process that receives keystrokes. This asks for nothing in its windows, and takes at most
+/// `ANSWER_TIMEOUT`.
+pub fn app() -> Option<i32> {
+    let mut app = front_app()?;
+    // A panel such as Spotlight can have the keyboard without being in front. When this process is
+    // in front, macOS answers by calling AppKit on this thread, so do not ask.
+    if !is_this_process(app) {
+        let system = unsafe { AXUIElement::new_system_wide() };
+        unsafe { system.set_messaging_timeout(ANSWER_TIMEOUT) };
+        if let Some(focused) = read::<AXUIElement>(&system, "AXFocusedApplication") {
+            unsafe { focused.pid((&mut app).into()) };
+        }
+    }
+    Some(app)
 }
 
 fn is_this_process(app: i32) -> bool {

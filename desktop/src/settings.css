@@ -188,6 +188,12 @@ textarea {
   width: 100%;
 }
 
+select {
+  max-width: 160px;
+  height: 24px;
+  font: inherit;
+}
+
 /* Lines up with the field, below its label. */
 .beside-field {
   margin-top: 22px;

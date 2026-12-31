@@ -4,7 +4,7 @@ import { useLive } from "../live";
 import { Recording } from "./Recording";
 
 /** Mirrors `Shown` in src-tauri/src/overlay.rs. */
-type Shown = { id: number; take: number; view: View };
+type Shown = { id: number; take: number; view: View; mode: string | null };
 
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
 type View =
@@ -30,17 +30,17 @@ export function Overlay() {
   if (!shown || shown.view.state === "hidden") return null;
   return (
     <div className="box" ref={box}>
-      <Content take={shown.take} view={shown.view} />
+      <Content {...shown} />
     </div>
   );
 }
 
-function Content({ take, view }: { take: number; view: View }) {
+function Content({ take, view, mode }: Shown) {
   switch (view.state) {
     case "hidden":
       return null;
     case "recording":
-      return <Recording key={take} />;
+      return <Recording key={take} mode={mode} />;
     case "transcribing":
       return <Busy text="Transcribing…" />;
     case "formatting":
