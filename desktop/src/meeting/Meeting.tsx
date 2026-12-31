@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { NOT_SAVED, type Source, useMeeting } from "../meeting";
+import { saved, useArchive } from "../archive";
+import { type Source, useMeeting } from "../meeting";
 import { clock, loudness } from "../sound";
 
 /** Mirrors `Sound` in src-tauri/src/meeting.rs. */
@@ -11,6 +12,7 @@ const INTERVAL_MS = 100;
 /** The controls of a meeting, for as long as it runs. */
 export function Meeting() {
   const meeting = useMeeting();
+  const archive = useArchive();
   const box = useRef<HTMLDivElement>(null);
   const [sound, setSound] = useState<Sound>({ seconds: 0, microphone: 0, system: 0 });
   const sources = meeting?.sources;
@@ -30,7 +32,7 @@ export function Meeting() {
     // The window takes this size and only then shows the page.
     const { width, height } = box.current.getBoundingClientRect();
     void invoke("meeting_drawn", { width: Math.ceil(width), height: Math.ceil(height) });
-  }, [meeting]);
+  }, [meeting, archive]);
 
   if (!sources) return null;
   const { muted } = meeting!;
@@ -49,7 +51,10 @@ export function Meeting() {
         <Row source={microphone} peak={sound.microphone} />
         <Row source={system} peak={sound.system} />
       </ul>
-      <p>{NOT_SAVED}</p>
+      {archive && <p>{saved(archive)}</p>}
+      <p className="warning" role="status">
+        {meeting!.warning}
+      </p>
       <div className="actions">
         <button onClick={() => invoke("pause_meeting", { paused: !paused })}>
           {paused ? "Resume" : "Pause"}

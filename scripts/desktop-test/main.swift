@@ -27,6 +27,8 @@ let tests: KeyValuePairs = [
     "paths": { try testPaths(wav, expected) },
     "models": { try testModels(wav, expected) },
     "meeting": { try testMeeting(wav, expected) },
+    "saved-meetings": { try testSavedMeetings(wav, expected) },
+    "full-disk": { try testFullDisk(wav) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
     "timings": {

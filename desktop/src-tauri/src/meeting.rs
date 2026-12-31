@@ -12,11 +12,13 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use dispatch2::MainThreadBound;
 use objc2::MainThreadMarker;
+use rym::archive::{Ended, Room};
 use rym::meeting::{self, CoreAudio, Event, Events, Track};
 use serde::Serialize;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
+use crate::archive::{self, Recording};
 use crate::panel::{self, Panel, Place};
 use crate::permissions::{self, Access, Permission};
 use crate::{dictation, show_settings};
@@ -57,6 +59,8 @@ struct Running {
     paused: bool,
     muted: bool,
     stopping: bool,
+    /// The disk has room only for this long.
+    left: Option<Duration>,
     clock: Clock,
     /// The loudest sample of each track since the window last asked.
     microphone: f32,
@@ -74,6 +78,8 @@ pub struct View {
     pub stage: Stage,
     pub muted: bool,
     problem: Option<String>,
+    /// What can soon end the meeting.
+    warning: Option<String>,
     sources: Option<Sources>,
 }
 
@@ -121,6 +127,7 @@ impl Meetings {
             stage: Stage::Idle,
             muted: false,
             problem: problem.clone(),
+            warning: None,
             sources: None,
         };
         match phase {
@@ -133,6 +140,7 @@ impl Meetings {
                     Stage::Recording
                 };
                 view.muted = running.muted;
+                view.warning = running.left.map(warning);
                 view.sources = Some(running.sources.clone());
             }
         }
@@ -169,6 +177,12 @@ impl Meetings {
             thread::sleep(Duration::from_millis(5));
         }
     }
+}
+
+fn warning(left: Duration) -> String {
+    let minutes = left.as_secs().div_ceil(60);
+    let unit = if minutes == 1 { "minute" } else { "minutes" };
+    format!("The disk is almost full. It has room for {minutes} more {unit} of this meeting.")
 }
 
 impl Running {
@@ -246,7 +260,7 @@ fn start(app: &AppHandle) {
     publish(app);
     let app = app.clone();
     thread::spawn(move || {
-        let ended = open(&app).and_then(|events| record(&app, events));
+        let ended = open(&app).and_then(|opened| record(&app, opened));
         match &mut *app.state::<Meetings>().lock() {
             Inner {
                 phase: Phase::Quitting,
@@ -271,7 +285,11 @@ fn stop(app: &AppHandle) {
     app.state::<Meetings>().change(app, Running::stop);
 }
 
-fn open(app: &AppHandle) -> Result<Option<Events>> {
+/// Returns nothing if the user does not want the meeting after all, or quits.
+fn open(app: &AppHandle) -> Result<Option<(Events, Recording)>> {
+    if !archive::explain(app) {
+        return Ok(None);
+    }
     let wanted = [Permission::Microphone, Permission::SystemAudio];
     let [microphone, system] = permissions::request_all(app, wanted)?;
     if microphone != Access::Allowed {
@@ -287,6 +305,7 @@ fn open(app: &AppHandle) -> Result<Option<Events>> {
     if !matches!(inner.phase, Phase::Starting) {
         return Ok(None);
     }
+    let recording = archive::record(app)?;
     let (meeting, events) = meeting::Meeting::start(Box::new(CoreAudio), tracks);
     inner.phase = Phase::Running(Box::new(Running {
         meeting,
@@ -294,6 +313,7 @@ fn open(app: &AppHandle) -> Result<Option<Events>> {
         paused: false,
         muted: false,
         stopping: false,
+        left: None,
         clock: Clock {
             counted: Duration::ZERO,
             since: Some(Instant::now()),
@@ -302,37 +322,77 @@ fn open(app: &AppHandle) -> Result<Option<Events>> {
         system: 0.0,
     }));
     drop(inner);
+    recording.follow(app);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || handle.state::<Window>().panel().aim());
     publish(app);
-    Ok(Some(events))
+    Ok(Some((events, recording)))
 }
 
-/// Follows the meeting to its end. The sound goes nowhere yet.
-fn record(app: &AppHandle, events: Option<Events>) -> Result<()> {
-    let Some(events) = events else { return Ok(()) };
+/// Saves the meeting until its end.
+fn record(app: &AppHandle, opened: Option<(Events, Recording)>) -> Result<()> {
+    let Some((mut events, mut recording)) = opened else {
+        return Ok(());
+    };
+    let saved = follow(app, &mut events, &mut recording);
+    if saved.is_err() {
+        // Nobody saves it any more, so both inputs must be released first.
+        app.state::<Meetings>().change(app, Running::stop);
+        events.for_each(drop);
+    }
+    let ended = if saved.is_ok() {
+        Ended::Stopped
+    } else {
+        Ended::Disk
+    };
+    let ended = recording.end(app, ended);
+    saved?;
+    ended.context("RYM could not save the end of the meeting. What it saved is below")?;
+    match &app.state::<Meetings>().lock().phase {
+        Phase::Running(running) if !running.stopping => {
+            bail!("The meeting stopped unexpectedly. RYM saved it until then.")
+        }
+        _ => Ok(()),
+    }
+}
+
+fn follow(app: &AppHandle, events: &mut Events, recording: &mut Recording) -> Result<()> {
     let mut dump = Dump::new()?;
     for event in events {
         if let Some(dump) = &mut dump {
             dump.write(&event)?;
         }
-        let news = match &mut app.state::<Meetings>().lock().phase {
-            Phase::Running(running) => running.on(&event),
-            _ => None,
+        let saved = recording.on(app, &event).context(
+            "RYM could not save more of the meeting, and stopped it. What it saved is below",
+        )?;
+        let left = match saved {
+            Some(Room::Full) => bail!(
+                "The disk is almost full, so RYM stopped the meeting. What it recorded is saved."
+            ),
+            Some(Room::Low(left)) => Some(Some(left)),
+            Some(Room::Enough) => Some(None),
+            None => None,
         };
-        if let Some(news) = news {
+        let mut news = Vec::new();
+        let mut changed = !matches!(event, Event::Audio(_) | Event::Dropped { .. });
+        if let Phase::Running(running) = &mut app.state::<Meetings>().lock().phase {
+            news.extend(running.on(&event));
+            if let Some(left) = left {
+                if running.left.is_none() {
+                    news.extend(left.map(warning));
+                }
+                changed |= running.left.map(warning) != left.map(warning);
+                running.left = left;
+            }
+        }
+        for news in news {
             let _ = app.run_on_main_thread(move || panel::announce(&news));
         }
-        if !matches!(event, Event::Audio(_) | Event::Dropped { .. }) {
+        if changed {
             publish(app);
         }
     }
-    match &app.state::<Meetings>().lock().phase {
-        Phase::Running(running) if !running.stopping => {
-            bail!("The meeting stopped unexpectedly.")
-        }
-        _ => Ok(()),
-    }
+    Ok(())
 }
 
 /// Shows the meeting at the time the main thread gets to it, so the last change always wins.

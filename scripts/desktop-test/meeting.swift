@@ -2,9 +2,9 @@ import AVFoundation
 import AppKit
 import CoreAudio
 
-private let system = AudioObjectID(kAudioObjectSystemObject)
+let system = AudioObjectID(kAudioObjectSystemObject)
 /// It plays what it gets into its own input, so it is a microphone that the test controls.
-private let loopback = "BlackHole 2ch"
+let loopback = "BlackHole 2ch"
 
 private func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress(
@@ -12,7 +12,7 @@ private func address(_ selector: AudioObjectPropertySelector) -> AudioObjectProp
         mElement: kAudioObjectPropertyElementMain)
 }
 
-private func devices() -> [AudioObjectID] {
+func devices() -> [AudioObjectID] {
     var (address, size) = (address(kAudioHardwarePropertyDevices), UInt32(0))
     AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size)
     var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
@@ -20,11 +20,11 @@ private func devices() -> [AudioObjectID] {
     return devices
 }
 
-private func text(_ device: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String {
+func text(_ device: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String {
     audio(device, selector, nil as Unmanaged<CFString>?).flatMap { $0?.takeRetainedValue() as String? } ?? ""
 }
 
-private func setDefault(_ selector: AudioObjectPropertySelector, _ device: AudioObjectID) throws {
+func setDefault(_ selector: AudioObjectPropertySelector, _ device: AudioObjectID) throws {
     var (address, device) = (address(selector), device)
     let size = UInt32(MemoryLayout<AudioObjectID>.size)
     let status = AudioObjectSetPropertyData(system, &address, 0, nil, size, &device)
@@ -221,7 +221,7 @@ private struct Recorded {
 }
 
 /// The window of a meeting.
-private struct Controls {
+struct Controls {
     let app: App
 
     var window: AXUIElement? { windows(app.element).first { isNamed("RYM Meeting", $0) } }
@@ -318,7 +318,7 @@ func testMeeting(_ wav: URL, _ expected: String) throws {
 
     try controls.choose("Start Meeting")
     try controls.expect("Recording a meeting")
-    try controls.expect("RYM does not save or transcribe meetings yet.")
+    try controls.expect("RYM saves the audio and the transcript on this Mac.")
     try controls.expect(loopback)
     try controls.expect("What you hear on this Mac")
     try indicators.expect(["mic", "aud"], "during a meeting")

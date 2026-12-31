@@ -5,6 +5,7 @@ export type Meeting = {
   stage: "idle" | "starting" | "recording" | "paused";
   muted: boolean;
   problem: string | null;
+  warning: string | null;
   sources: [microphone: Source, system: Source] | null;
 };
 
@@ -17,6 +18,3 @@ export type Source = {
 };
 
 export const useMeeting = () => useLive<Meeting>("meeting");
-
-/** What happens to the sound. Issue #23 changes this. */
-export const NOT_SAVED = "RYM does not save or transcribe meetings yet. It discards the sound.";

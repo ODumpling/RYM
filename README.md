@@ -168,7 +168,7 @@ The vocabulary does not help RYM to hear a name. [Measurements show why](docs/vo
 
 ### Meetings
 
-RYM can record a meeting: your microphone, and what you hear on this Mac, as two separate tracks. **It does not save or transcribe meetings yet. It discards the sound.** For now, this shows only that the recording works.
+RYM can record a meeting: your microphone, and what you hear on this Mac, as two separate tracks. It saves both and transcribes them on this Mac. There is no window to read the transcript yet.
 
 Choose Start Meeting in the menu or in Settings. RYM never starts one by itself. Ask the others before you record them: RYM does not tell them.
 
@@ -178,6 +178,14 @@ Choose Start Meeting in the menu or in Settings. RYM never starts one by itself.
 - If you connect a headset, or choose another microphone in System Settings, the meeting goes on with that one. The system audio does not depend on the output that you use. If a source is lost, RYM says so, records the other one, and keeps trying.
 - You can dictate during a meeting. Both hear your microphone, and the meeting has the dictation too. Pausing or muting one does not affect the other.
 - A meeting never pastes anything. Stop or quitting RYM ends it.
+
+RYM tells you this before the first meeting, and Settings shows each meeting:
+
+- An hour takes about 230 MB. The audio stays after RYM has transcribed it, so that you can check the text, until you delete it. Turn off "Keep the audio after transcription" to have RYM delete it then.
+- RYM transcribes during the meeting, and may need some time after it. A dictation comes first. If a part cannot be read, Settings says so and offers to try again.
+- If RYM or your Mac stops during a meeting, what was recorded is kept. RYM then offers to finish the transcript or to discard the meeting.
+- RYM warns you if the disk has room for less than 2 h more, and stops the meeting before the disk is full.
+- Meetings are in `~/Library/Application Support/rym/meetings`, which RYM does not encrypt. Only your macOS account can read them. Deleting one removes its audio and its transcript. A backup, such as Time Machine, can still have a copy.
 
 [How it works, what was tested, and a test by hand](docs/meetings.md).
 
@@ -194,7 +202,7 @@ RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it
 
 Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G opens a folder by its path.
 
-- `Application Support/rym` has the settings, your modes, apps and vocabulary, the history and the downloaded models. The command-line tool uses the speech model too. To keep the models, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
+- `Application Support/rym` has the settings, your modes, apps and vocabulary, the history, the meetings and the downloaded models. The command-line tool uses the speech model too. To keep the models, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
 If you added an API key, choose Remove Key… in Settings before you quit RYM, or delete `io.github.odumpling.rym.anthropic` in Keychain Access.
@@ -267,7 +275,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 - the default model
 - an unlocked desktop
 - Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. `quit` uses the microphone, for a second, and needs that permission too.
-- for `meeting`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone the part is skipped.
+- for `meeting`, `saved-meetings` and `full-disk`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone they are skipped.
 - no running RYM and no running TextEdit
 
 | Part | Checks |
@@ -287,10 +295,14 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `models` | Models switched, unloaded and removed in Settings, also during a dictation, with a look at the files after that. Downloads that are refused, wrong, cancelled or interrupted, from a server on this Mac. Works on copies of the default model |
 | `paths` | One dictation through Plain, the vocabulary, the language model on this Mac and a server in place of Anthropic: the mode, the text, a failure and the clipboard. Then a change of the mode or the app during a take, a late answer, and no trace of the texts in a file, a log or a request that may not have them. Without the language model, a file stands in for it |
 | `meeting` | A meeting with test tones: the two tracks stay apart and on one clock, a pause and a mute leave no sound, another input or output is followed, a dictation meanwhile gets its text, and nothing else is pasted. Stop, Quit and `kill -9` release both sources |
+| `saved-meetings` | What RYM says before the first meeting. `kill -9` during a meeting and during its transcription, then finishing or discarding it in Settings: no text or audio is lost or there twice. No audio is left if it is not to be kept, and nothing at all of a deleted meeting |
+| `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |
 
 It uses a temporary data folder. When it ends or fails, it closes what it opened and gives back your clipboard, keyboard layout and focus.
+
+`cargo run --release --example archive` saves and transcribes a meeting from two WAV files, faster than real time and without a window.
 
 Three more scripts measure one thing each. `scripts/bench.sh` compares every installed model, and `scripts/live.sh` compares [text while you speak](docs/live.md) with the text of the complete clip, both unattended. `scripts/capture.sh` plays sounds, records and changes the input for 2 min.
 
