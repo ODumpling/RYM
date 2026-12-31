@@ -97,9 +97,11 @@ pub fn provider(app: &AppHandle) -> Provider {
             Ok((service.url, key))
         },
         move |request| {
+            // Nobody can change the mode while RYM looks for the key.
             let modes = app.state::<Modes>();
-            let may_send = modes.current().may_send(&request.mode, &request.context);
-            may_send && Service::current().is_ok_and(|service| Item(service.item).exists())
+            let modes = modes.current();
+            modes.may_send(&request.mode, &request.context)
+                && Service::current().is_ok_and(|service| Item(service.item).exists())
         },
     )
 }
