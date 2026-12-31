@@ -1,6 +1,8 @@
 //! Starts, pauses and releases the engine.
 
 use std::ffi::OsString;
+use std::fmt::Display;
+use std::io::{self, Write};
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -131,7 +133,9 @@ pub fn start(app: &AppHandle, show_problems: bool) {
         }
         let next = match open(&app, allowed) {
             Ok(events) => {
+                log("ready");
                 for event in events {
+                    log(&event);
                     overlay::on(&app, &event);
                     app.state::<History>().on(&event);
                     if let Phase::Running(_, takes) = &mut *app.state::<Dictation>().phase() {
@@ -155,6 +159,12 @@ pub fn start(app: &AppHandle, show_problems: bool) {
         // A permission can have arrived since `open` read them.
         permissions::recheck(&app);
     });
+}
+
+/// For the tests and for `tauri dev`. Finder discards it. Unlike `eprintln`, it goes on without a
+/// terminal.
+fn log(line: impl Display) {
+    let _ = writeln!(io::stderr(), "{line}");
 }
 
 /// Starts the engine once every permission is there, and stops it when one is gone.

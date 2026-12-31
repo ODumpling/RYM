@@ -114,14 +114,33 @@ RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to
 ## Tests
 
 ```sh
-cargo test --release      # needs the default model
-cargo test --release -p rym-desktop
-scripts/textedit-test.sh  # types into TextEdit; quit TextEdit first, hands off for 30 s
-scripts/overlay-test.sh   # needs a built RYM.app; hands off for 60 s
-scripts/shortcuts-test.sh # picks keys in RYM's Settings and dictates; quit RYM first, hands off for 2 min
-scripts/bench.sh          # needs every model you want compared
-scripts/capture.sh        # plays sounds, records and changes the input for 2 min
+scripts/test.sh
 ```
+
+This checks everything that can run unattended, also over SSH or with the screen locked. It needs the default model and Node, but no permission. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
+
+```sh
+scripts/desktop-test.sh            # everything, about 6 min
+scripts/desktop-test.sh overlay    # one part
+```
+
+This one is opt-in, because it takes the keyboard, the clipboard and the focus. It builds RYM, then presses real keys and checks what arrives. Keep your hands off until it ends. It needs:
+
+- the default model
+- an unlocked desktop
+- Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. It never uses the microphone.
+- no running RYM and no running TextEdit
+
+| Part | Checks |
+| --- | --- |
+| `textedit-cli`, `textedit-app` | Takes into a disposable TextEdit document: back to back, cancelled, too short, silent, after a change of focus, into a password field, after a failed paste, and with something copied meanwhile |
+| `overlay` | The overlay of the app never takes the keyboard |
+| `shortcuts` | Every shortcut key, picked in Settings |
+| `timings` | [How fast the app and the tool are](docs/timings.md) |
+
+It uses a temporary data folder. When it ends or fails, it closes what it opened and gives back your clipboard, keyboard layout and focus.
+
+Two more scripts measure one thing each. `scripts/bench.sh` compares every installed model, unattended. `scripts/capture.sh` plays sounds, records and changes the input for 2 min.
 
 ## Known limits
 

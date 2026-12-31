@@ -12,7 +12,7 @@ use core_foundation::runloop::{
 };
 use rym::audio::{self, Clip, Microphone, Source};
 use rym::engine::{Engine, Event};
-use rym::paste::{Delivery, Skipped};
+use rym::paste::Delivery;
 use rym::shortcut::Shortcuts;
 use rym::transcribe::{self, Transcriber};
 use rym::{paste, run_loop};
@@ -65,7 +65,7 @@ fn main() -> Result<()> {
             ctrlc::set_handler(|| {})?;
             match paste::aim()(&text)? {
                 Delivery::Confirmed => Ok(()),
-                other => bail!("{}", explain(other)),
+                other => bail!("{other}"),
             }
         }
     }
@@ -128,37 +128,13 @@ fn run_main_loop() {
 }
 
 fn report(event: Event) {
+    eprintln!("{event}");
     match event {
-        Event::Recording { opened_in, .. } => {
-            eprintln!("recording, open after {} ms", opened_in.as_millis())
+        Event::Transcribed { text, .. } => println!("{text}"),
+        Event::Delivered { delivery, .. } if delivery != Delivery::Confirmed => {
+            eprintln!("the text is printed above");
         }
-        Event::Transcribing { audio, .. } => eprintln!("{:.1} s clip", audio.as_secs_f32()),
-        Event::Transcribed { text, latency, .. } => {
-            eprintln!("release->transcript {} ms", latency.as_millis());
-            println!("{text}");
-        }
-        Event::Cancelled { .. } => eprintln!("discarded"),
-        Event::NoSpeech { .. } => eprintln!("no speech"),
-        Event::Delivered {
-            delivery: Delivery::Confirmed,
-            latency,
-            ..
-        } => eprintln!("release->pasted {} ms", latency.as_millis()),
-        Event::Delivered { delivery, .. } => {
-            eprintln!("{}; the text is printed above", explain(delivery))
-        }
-        Event::Failed { error, .. } => eprintln!("error: {error:#}"),
-        Event::Paused => eprintln!("paused"),
-        Event::Resumed => eprintln!("resumed"),
-    }
-}
-
-fn explain(delivery: Delivery) -> &'static str {
-    match delivery {
-        Delivery::Confirmed => "pasted",
-        Delivery::Unconfirmed => "sent the paste, but cannot confirm that it arrived",
-        Delivery::Skipped(Skipped::FocusChanged) => "not pasted: the focus changed",
-        Delivery::Skipped(Skipped::SecureField) => "not pasted: this is a password field",
+        _ => {}
     }
 }
 
