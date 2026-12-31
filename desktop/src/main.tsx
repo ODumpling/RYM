@@ -4,8 +4,7 @@ import { AppsSection } from "./sections/AppsSection";
 import { CloudSection } from "./sections/CloudSection";
 import { DictationSection } from "./sections/DictationSection";
 import { HistorySection } from "./sections/HistorySection";
-import { LanguageModelSection } from "./sections/LanguageModelSection";
-import { ModelSection } from "./sections/ModelSection";
+import { ModelsSection } from "./sections/ModelsSection";
 import { ModesSection } from "./sections/ModesSection";
 import { PermissionsSection } from "./sections/PermissionsSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
@@ -16,10 +15,9 @@ import "./settings.css";
 const sections = [
   DictationSection,
   PermissionsSection,
-  ModelSection,
+  ModelsSection,
   CloudSection,
   ShortcutsSection,
-  LanguageModelSection,
   ModesSection,
   AppsSection,
   VocabularySection,

@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::apps::{self, Picker};
 use crate::formatting::{self, LastTranscript};
 use crate::history::History;
-use crate::model::{self, Model};
+use crate::model;
 use crate::modes::Modes;
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
@@ -74,6 +74,11 @@ impl Dictation {
             Phase::Checking | Phase::Loading | Phase::Quitting => Status::Starting,
             Phase::Running(_, takes) => takes.status(),
         }
+    }
+
+    /// Whether a take is not over yet, also while dictation is paused.
+    pub fn has_takes(&self) -> bool {
+        matches!(&*self.phase(), Phase::Running(_, takes) if takes.any())
     }
 
     /// Runs `ask` if the engine runs.
@@ -231,7 +236,7 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
         None => Box::new(Microphone::default()),
     };
     let handle = app.clone();
-    let transcribe = move |clip: &Clip| handle.state::<Model>().transcribe(clip);
+    let transcribe = move |clip: &Clip| model::transcribe(&handle, clip);
     let vocabulary = app.clone();
     let (providers, modes) = (app.clone(), app.clone());
     let formatter = Formatter {

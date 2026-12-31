@@ -10,7 +10,8 @@ let languageModel: URL? = {
 }()
 
 /// Loads a language model in Settings, then says “make this shorter” about a selected paragraph, also
-/// while the model is missing, killed or cancelled. Its process must not outlive that, or RYM. Saves
+/// while the model is missing, killed or cancelled, and while Settings unloads, switches or removes it.
+/// Its process must not outlive that, or RYM. Saves
 /// pictures to the folder in `RYM_SCREENSHOTS`.
 func testLanguageModel() throws {
     guard let model = languageModel else { return print("SKIP language-model: the model is not on this Mac") }
@@ -45,12 +46,17 @@ func testLanguageModel() throws {
         let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         return text.split(separator: "\n").compactMap { pid_t($0) }
     }
-    func button(_ label: String) -> AXUIElement? {
-        app.window.flatMap { find($0) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(label, $0) } }
+    /// A button of the model with this file.
+    func button(_ label: String, of file: URL? = nil) -> AXUIElement? {
+        app.row((file ?? model).lastPathComponent).flatMap {
+            find($0) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(label, $0) }
+        }
     }
+    /// Another one looks at a new file for a moment.
+    func waitForOneHelper() throws { try waitFor("one helper") { try helpers().count == 1 } }
     func waitForText(_ text: String) throws {
         try waitFor("Settings to say \(text)", timeout: 60) {
-            app.window.map { texts(tree($0)).contains { $0.contains(text) } } ?? false
+            app.row("Language model").map { texts(tree($0)).contains { $0.contains(text) } } ?? false
         }
     }
     func shot(_ name: String) throws {
@@ -106,8 +112,7 @@ func testLanguageModel() throws {
     try choose("/nowhere/missing.gguf")
     try rym.start()
     try app.openSettings()
-    try app.press("Load") { button("Load") }
-    try waitForText("the file is missing")
+    try waitForText("RYM cannot find this file.")
     try shot("missing")
     try check("no helper is left after a failure", try helpers().isEmpty)
     try page.focus()
@@ -118,10 +123,15 @@ func testLanguageModel() throws {
     print("PASS without the model file, RYM pastes nothing, says why and offers the transcript")
 
     try choose(model.path)
+    // RYM looks again when Settings gets the keyboard.
+    try app.openSettings()
+    try waitFor("Settings to offer the model, not \(app.row("Language model").map { texts(tree($0)) } ?? [])") {
+        button("Load") != nil
+    }
     try app.press("Load") { button("Load") }
     try waitForText("Loaded.")
     try shot("loaded")
-    try check("one helper runs", try helpers().count == 1)
+    try waitForOneHelper()
     try app.openSettings()
     try app.click("New Mode")
     try app.fill(kAXTextFieldRole, "Name", "Letter")
@@ -140,7 +150,7 @@ func testLanguageModel() throws {
     print("PASS a new mode uses the language model on this Mac once there is one")
 
     try app.press("Unload") { button("Unload") }
-    try waitForText("Not loaded.")
+    try waitForText("Not loaded:")
     try waitFor("the helper to end") { try helpers().isEmpty }
     print("PASS Settings shows a missing model, and loads and unloads one")
 
@@ -149,6 +159,7 @@ func testLanguageModel() throws {
     try dictate()
     try waitFor("the helper") { try !helpers().isEmpty }
     try check("the model still loads", app.window.map { texts(tree($0)).contains("Loading…") } ?? false)
+    try check("only Escape ends that", button("Cancel") == nil)
     let escaped = Date()
     try rym.logs("discarded") { tap(escape) }
     try waitFor("the offer") { overlay.text.hasPrefix("Formatting cancelled") }
@@ -179,6 +190,42 @@ func testLanguageModel() throws {
     }
     print("PASS “make this shorter” replaces the selected paragraph with a shorter one")
 
+    // MARK: Changes while the model writes
+
+    /// Dictates, and calls `change` once the loaded model has the text. The result must still arrive.
+    func dictate(_ what: String, _ change: () throws -> Void) throws {
+        try dictate()
+        try check("the model is loaded", try !helpers().isEmpty)
+        try change()
+        try check("the model still writes", overlay.text.contains("Formatting…"))
+        try waitFor("the answer after \(what), not \(overlay.text)", timeout: 60) {
+            page.text.string != "Before. \(paragraph) After."
+        }
+        try check("\(what) changes nothing in the text", page.text.string == text)
+    }
+    let other = rym.folder.appending(path: "other.gguf")
+    try FileManager.default.copyItem(at: model, to: other)
+    try dictate("an attempt to remove the model") {
+        try app.press("Remove…") { button("Remove…") }
+        try waitForText("Remove it when the dictation has ended.")
+    }
+    let files = ["files": [["purpose": "formatting", "path": other.path]]]
+    try JSONSerialization.data(withJSONObject: files).write(to: rym.folder.appending(path: "settings/models.json"))
+    try app.openSettings()
+    try waitFor("the other model") { button("Use", of: other) != nil }
+    try waitForOneHelper()
+    let first = try helpers()
+    try dictate("a switch") { try app.press("Use") { button("Use", of: other) } }
+    try waitFor("the other model to be loaded", timeout: 60) { button("Unload", of: other) != nil }
+    try waitForOneHelper()
+    try check("the first model left the memory", try helpers() != first)
+    try check("the first model is still there", button("Use") != nil)
+    try dictate("an unload") { try app.press("Unload") { button("Unload", of: other) } }
+    try waitFor("the helper to end") { try helpers().isEmpty }
+    print("PASS a dictation keeps its model while Settings switches or unloads it, and a removal has to wait")
+
+    try dictate()
+    try waitFor("the answer", timeout: 60) { page.text.string == text }
     let helper = try helpers()[0]
     try rym.quit()
     try waitFor("the helper to end with RYM") { kill(helper, 0) != 0 }

@@ -39,6 +39,8 @@ The helper also gives back all its memory when RYM ends it, and can lose rights 
 
 ## Why this model
 
+RYM offers Gemma 4 E2B as a download, like the speech model. Without that, a mode with a model on this Mac needs a trip to a terminal and the right one of two files. The size and the SHA-256 are the publisher's for one commit, and equal those of the file that we tested. It goes to `models/downloads` in RYM's data folder, where no user can have put a file of their own before.
+
 Each model got the same 23 dictations: with fillers and corrections, to rewrite as an email or a list, and with questions and requests that it must keep and not answer.
 
 | Model | File | Result |

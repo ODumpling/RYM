@@ -40,18 +40,7 @@ pub struct Model {
 impl Model {
     /// The model stays until the process ends.
     pub fn load(path: &Path) -> Result<Self, Problem> {
-        check(path)?;
-        unsafe { llama_cpp_sys_2::llama_log_set(Some(note), std::ptr::null_mut()) };
-        let backend = LlamaBackend::init().map_err(|_| Problem::Failed)?;
-        let needed = path.metadata().map_or(0, |file| file.len()) + OVERHEAD;
-        let limit = list_llama_ggml_backend_devices()
-            .into_iter()
-            .find(|device| device.device_type != LlamaBackendDeviceType::Cpu)
-            .map_or(u64::MAX, |device| device.memory_total as u64);
-        if needed > limit {
-            return Err(Problem::TooLarge { needed, limit });
-        }
-
+        let backend = inspect(path)?;
         let params = LlamaModelParams::default().with_n_gpu_layers(u32::MAX >> 1);
         let model = LlamaModel::load_from_file(&backend, path, &params).map_err(|_| cause())?;
         let model: &'static LlamaModel = Box::leak(Box::new(model));
@@ -176,8 +165,18 @@ impl Model {
     }
 }
 
+/// Finds out whether the file can be loaded, without its weights.
+pub fn check(path: &Path) -> Result<(), Problem> {
+    let backend = inspect(path)?;
+    let params = LlamaModelParams::default().with_vocab_only(true);
+    match LlamaModel::load_from_file(&backend, path, &params) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(cause()),
+    }
+}
+
 /// Finds the usual mistakes before the runtime allocates anything.
-fn check(path: &Path) -> Result<(), Problem> {
+fn inspect(path: &Path) -> Result<LlamaBackend, Problem> {
     let mut magic = [0; 4];
     let mut file = File::open(path).map_err(|_| Problem::Unreadable)?;
     file.read_exact(&mut magic).map_err(|_| Problem::NotGguf)?;
@@ -188,7 +187,18 @@ fn check(path: &Path) -> Result<(), Problem> {
     if header.find_key("tokenizer.chat_template") < 0 {
         return Err(Problem::NotChat);
     }
-    Ok(())
+
+    unsafe { llama_cpp_sys_2::llama_log_set(Some(note), std::ptr::null_mut()) };
+    let backend = LlamaBackend::init().map_err(|_| Problem::Failed)?;
+    let needed = path.metadata().map_or(0, |file| file.len()) + OVERHEAD;
+    let limit = list_llama_ggml_backend_devices()
+        .into_iter()
+        .find(|device| device.device_type != LlamaBackendDeviceType::Cpu)
+        .map_or(u64::MAX, |device| device.memory_total as u64);
+    if needed > limit {
+        return Err(Problem::TooLarge { needed, limit });
+    }
+    Ok(backend)
 }
 
 /// The errors of the runtime, which only reach its log. It logs no prompt.

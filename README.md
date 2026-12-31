@@ -52,12 +52,23 @@ This builds an app for every Mac with Apple silicon, checks it, and packs it. It
 
 ## Get a model
 
-In the app, open Settings and choose one:
+In the app, open Settings. Under Models, "Speech model" has two ways:
 
-- Download gets the default model, `ggml-large-v3-turbo-q5_0.bin` (574 MB), from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). RYM installs it only if its SHA-256 matches the one Hugging Face publishes. An interrupted download starts from the beginning.
-- Choose File uses a whisper.cpp model that you already have, from where it is. This works offline.
+- Download gets the default model, Whisper large-v3-turbo (`ggml-large-v3-turbo-q5_0.bin`, 574 MB), from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp).
+- Choose File… uses a whisper.cpp model that you already have, from where it is. This works offline.
 
-RYM loads and tests a new model before it lets go of the old one. If the file is missing or does not load, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed. RYM uses the network only for this download and for [Anthropic](#anthropic).
+RYM loads and tests a new model before it lets go of the old one. If the file is missing or does not load, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed.
+
+### Manage your models
+
+Models in Settings lists the speech and the language models with their size, whether RYM downloaded them, whether they work, and which one is in use and in memory. All of this works offline.
+
+- **Download** shows the size and the source first. RYM installs a file only if its size and SHA-256 match the ones Hugging Face publishes. Until then, or if the download fails, a file that is already there stays. An interrupted download starts from the beginning. RYM needs enough free disk space before it starts.
+- **Use** switches to another model. A dictation that you already began still arrives.
+- **Unload** frees the memory, after the dictation that uses the model. RYM loads it again for the next one, which takes longer then.
+- **Remove…** deletes a model that RYM downloaded, if its SHA-256 is still right. It only forgets a file of your own, wherever it is, and never deletes it. That includes a model that you put in the place of a download yourself, for example with `curl`. RYM names the modes that need the model. The speech model in use can only be removed once you use another one.
+
+RYM uses the network only for these downloads and for [Anthropic](#anthropic).
 
 For the command-line tool, use the default model that the app downloaded, or get it yourself:
 
@@ -77,13 +88,12 @@ curl -L --fail --create-dirs \
 
 ### Get a language model
 
-A language model on your Mac can clean up or rewrite a dictation. RYM comes without one and does not download one. In Settings, under "Language model", choose a chat model in the GGUF format that you already have. RYM uses it from where it is.
+A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. In Settings, under "Language model", there are two ways:
 
-RYM was tested with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google, under the Apache 2.0 license. Get `gemma-4-E2B_q4_0-it.gguf` (3.35 GB), not the file with `mmproj` in its name:
+- Download gets [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), under the Apache 2.0 license. RYM was tested with it.
+- Choose File… uses another chat model in the GGUF format that you already have, from where it is.
 
-```sh
-curl -L --fail -O https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf
-```
+What happens then:
 
 - RYM loads the model when you choose it, choose Load, or dictate in a mode that uses it. The first dictation takes some seconds longer then. RYM says so if the file is damaged, is not a chat model, or needs more memory than this Mac has for models.
 - The model stays in memory until you choose Unload or quit RYM. While it waits, it does not slow down speech recognition.
@@ -168,7 +178,7 @@ RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it
 
 Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G opens a folder by its path.
 
-- `Application Support/rym` has the settings, your modes, apps and vocabulary, the history and the downloaded model, which the command-line tool uses too. To keep the model, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
+- `Application Support/rym` has the settings, your modes, apps and vocabulary, the history and the downloaded models. The command-line tool uses the speech model too. To keep the models, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
 If you added an API key, choose Remove Key… in Settings before you quit RYM, or delete `io.github.odumpling.rym.anthropic` in Keychain Access.
@@ -214,7 +224,7 @@ npm run build         # checks the types and builds the frontend
 
 `desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
 
 ## Tests
 
@@ -224,7 +234,7 @@ scripts/test.sh
 
 This checks everything that can run unattended. It needs the default model and Node, but no permission and no keyboard or window. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
 
-The tests of real rewriting are apart, because they need the [language model](#get-a-language-model), in `~/.cache/rym-test-models` or at the path in `RYM_LANGUAGE_MODEL`:
+The tests of real rewriting are apart, because they need the [language model](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/blob/main/gemma-4-E2B_q4_0-it.gguf), in `~/.cache/rym-test-models` or at the path in `RYM_LANGUAGE_MODEL`:
 
 ```sh
 cargo test --release -p rym-desktop --test language_model -- --ignored --test-threads=1
@@ -254,7 +264,8 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `cloud` | A key added, tested and removed in Settings, and every request that a server in place of Anthropic gets: what is in it, and none for the other modes, without a key, or a second time after a failure |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart, and change what is pasted. What RYM heard can still be copied |
-| `language-model` | Loading and unloading the language model in Settings, a selected paragraph that it makes shorter, and a dictation while the model is missing, killed or cancelled. Its process ends with RYM. Skipped without the model as above |
+| `language-model` | Loading and unloading the language model in Settings, a selected paragraph that it makes shorter, and a dictation while the model is missing, killed or cancelled. A dictation arrives while Settings switches or unloads the model. Its process ends with RYM. Skipped without the model as above |
+| `models` | Models switched, unloaded and removed in Settings, also during a dictation, with a look at the files after that. Downloads that are refused, wrong, cancelled or interrupted, from a server on this Mac. Works on copies of the default model |
 | `paths` | One dictation through Plain, the vocabulary, the language model on this Mac and a server in place of Anthropic: the mode, the text, a failure and the clipboard. Then a change of the mode or the app during a take, a late answer, and no trace of the texts in a file, a log or a request that may not have them. Without the language model, a file stands in for it |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

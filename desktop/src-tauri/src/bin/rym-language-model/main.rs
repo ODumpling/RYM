@@ -54,6 +54,7 @@ fn main() -> Result<()> {
     for (number, request) in requests {
         let cancelled = || CANCELLED.load(Ordering::Relaxed) >= number;
         let reply = match (request, &mut model) {
+            (Request::Check(path), None) => model::check(&path).map(|()| Reply::Checked),
             (Request::Load(path), None) => Model::load(&path).map(|loaded| {
                 model = Some(loaded);
                 Reply::Loaded

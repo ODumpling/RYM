@@ -97,6 +97,32 @@ section > p:empty {
   font-variant-numeric: tabular-nums;
 }
 
+.group.models + .group.models {
+  margin-top: 8px;
+}
+
+h3 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.row p:empty {
+  display: none;
+}
+
+.download {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.download > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .key {
   display: block;
   margin-top: 2px;

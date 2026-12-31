@@ -364,6 +364,8 @@ final class RYM {
     var answer: URL?
     /// Stands in for the service of Anthropic.
     var cloud: URL?
+    /// Stands in for the publisher of the models.
+    var publisher: URL?
     /// Whether the app needs the keychain of the user. It is locked for what ssh starts, as in a VM.
     var usesKeychain = false
     let folder = FileManager.default.temporaryDirectory.appending(path: "rym-\(UUID().uuidString)")
@@ -408,6 +410,7 @@ final class RYM {
         environment["RYM_AUDIO_FILE"] = wav?.path
         environment["RYM_FORMAT_FILE"] = answer?.path
         environment["RYM_CLOUD_URL"] = cloud?.absoluteString
+        environment["RYM_DOWNLOAD_URL"] = publisher?.absoluteString
         process.environment = environment
         let id = "io.github.odumpling.rym"
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)

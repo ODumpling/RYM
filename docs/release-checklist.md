@@ -61,7 +61,7 @@ Not tested:
 
 1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the zip take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
 2. In a fresh clone, run `scripts/package.sh` with `APPLE_SIGNING_IDENTITY` set to a Developer ID Application identity.
-3. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud` and `paths`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac). Fill in the tables above.
+3. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud`, `paths` and `models`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac). Fill in the tables above.
 
 `scripts/package.sh` never uploads anything. These steps are left to the maintainer:
 
@@ -90,7 +90,7 @@ According to [Apple](https://support.apple.com/en-us/102445), a person who trust
 
 ## Offline
 
-`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online. `cloud` and a part of `paths` need a server on this Mac, so they are skipped:
+`RYM_OFFLINE=1` starts RYM through `sandbox-exec`, which denies the network to RYM and to all it starts. The rest of the Mac stays online. `cloud` and parts of `paths` and `models` need a server on this Mac, so they are skipped:
 
 ```sh
 RYM_OFFLINE=1 RYM_APP=target/package/release/bundle/macos/RYM.app scripts/desktop-test.sh
@@ -107,8 +107,8 @@ A new account on your own Mac works too, and has your real keyboard and micropho
 | | Do | Expect |
 | --- | --- | --- |
 | 1 | Turn the network off. | |
-| 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the zip to Downloads and open it there. Drag RYM to Applications and open it. | No warning. Settings opens. It says "No speech model" and lists the permissions. macOS asks nothing yet. |
-| 3 | Speech model: Choose File…, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
+| 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the zip to Downloads and open it there. Drag RYM to Applications and open it. | No warning. Settings opens. It says that you need to choose or download a speech model, and lists the permissions. macOS asks nothing yet. |
+| 3 | Models, Speech model: Choose File…, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
 | 4 | Permissions: choose Allow… next to each one that is not allowed, and do what macOS asks. Note which were already allowed. | After the microphone prompt, Settings is in front again. In the end all say "Allowed", and RYM is ready without a relaunch. It can say "Starting…" for about 10 s first. |
 | 5 | Open a new TextEdit document. Hold Right Option, say a sentence, release. | An overlay while you speak, then your sentence in the document. The orange dot in the menu bar goes away. |
 | 6 | Hold Right Option, speak, press Escape, release. | No text. |

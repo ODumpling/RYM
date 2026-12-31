@@ -15,17 +15,13 @@ use anyhow::{Context, Result, anyhow, ensure};
 use rym::context::Place;
 use rym::format::{Provider, Request};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager};
 
 use crate::formatting::Prompt;
-use crate::model::{display, name};
+use crate::library::{self, Asker, InUse, Memory, Purpose, name, publish};
 use crate::store::Store;
 use helper::{Failure, Helper};
 use protocol::Problem;
-
-/// Emitted to every window with the new [`View`].
-const LANGUAGE_MODEL_EVENT: &str = "language_model";
 
 /// The name of the settings file.
 const SETTINGS: &str = "language-model";
@@ -45,7 +41,7 @@ pub struct LanguageModel {
 struct Current {
     activity: Activity,
     /// Why the last attempt to load or use a model failed, for Settings.
-    failure: Option<String>,
+    failure: Option<library::Failure>,
     /// The app is exiting, so nothing may start.
     quitting: bool,
 }
@@ -56,10 +52,13 @@ enum Activity {
     Unloaded,
     /// The helper holds the model at this path.
     Loaded(Helper, PathBuf),
-    /// A thread loads or uses the model, and has the helper.
+    /// A thread loads or uses the model at this path, and has the helper.
     Busy {
+        path: PathBuf,
         loading: bool,
-        /// Asks that thread to give up and to unload the model.
+        /// For a take, which goes on until it is done.
+        take: bool,
+        /// Asks that thread to unload the model when it is done. If no take needs it, ends the loading.
         unload: Arc<AtomicBool>,
     },
 }
@@ -67,29 +66,6 @@ enum Activity {
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     path: Option<PathBuf>,
-}
-
-#[derive(Clone, Serialize)]
-pub struct View {
-    /// The model that the user chose.
-    model: Option<ModelView>,
-    state: StateView,
-    failure: Option<String>,
-}
-
-#[derive(Clone, Serialize)]
-struct ModelView {
-    name: String,
-    path: String,
-    size: Option<u64>,
-}
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum StateView {
-    Unloaded,
-    Loading,
-    Loaded,
 }
 
 impl LanguageModel {
@@ -106,7 +82,7 @@ impl LanguageModel {
             .unwrap()
     }
 
-    /// Ends what the model does and frees its memory. Does not wait.
+    /// Frees the memory of the model, once a take that needs it is done. Does not wait.
     fn unload(&self) {
         let mut current = self.current();
         current.failure = None;
@@ -117,7 +93,7 @@ impl LanguageModel {
         }
     }
 
-    /// Ends the helper before the app exits.
+    /// Ends the helper before the app exits, and what it does.
     pub fn release(&self) {
         self.current().quitting = true;
         self.unload();
@@ -125,35 +101,15 @@ impl LanguageModel {
     }
 }
 
-#[tauri::command]
-pub fn language_model(app: AppHandle) -> View {
-    view(&app)
+/// Loads the chosen model, in a worker.
+pub fn load_now(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || with_helper(&app, Need::Chosen, |_| Ok(())));
 }
 
-/// Asks for a file and changes to that model.
-#[tauri::command]
-pub fn choose_language_model(window: WebviewWindow) {
-    let app = window.app_handle().clone();
-    app.dialog()
-        .file()
-        .set_parent(&window)
-        .add_filter("GGUF model", &["gguf"])
-        .pick_file(move |file| {
-            if let Some(path) = file.and_then(|file| file.into_path().ok()) {
-                thread::spawn(move || change(&app, &path));
-            }
-        });
-}
-
-#[tauri::command]
-pub fn load_language_model(app: AppHandle) {
-    thread::spawn(move || with_helper(&app, None, &|| false, |_| Ok(())));
-}
-
-#[tauri::command]
-pub fn unload_language_model(app: AppHandle) {
+pub fn unload(app: &AppHandle) {
     app.state::<LanguageModel>().unload();
-    publish(&app);
+    publish(app);
 }
 
 /// Applies a mode with the chosen model, which it loads first if necessary.
@@ -169,7 +125,7 @@ fn format(app: &AppHandle, request: &Request) -> Result<String> {
     let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
     let texts = request.transcript.len() + request.context.quoted().len();
     let cancelled = || request.is_cancelled();
-    with_helper(app, None, &cancelled, |attempt| {
+    with_helper(app, Need::Take(&cancelled), |attempt| {
         let messages = helper::messages(prompt.task, prompt.examples, prompt.request);
         let Attempt { helper, give_up } = attempt;
         helper.generate(
@@ -181,24 +137,61 @@ fn format(app: &AppHandle, request: &Request) -> Result<String> {
     })
 }
 
-/// Loads the model at `path` and uses it from then on. The previous model stays the choice until
-/// that has worked, but leaves the memory first, because two can be too much for this Mac.
-fn change(app: &AppHandle, path: &Path) {
-    let model = app.state::<LanguageModel>();
-    model.unload();
-    let saved = with_helper(app, Some(path), &|| false, |_| {
-        // Before anyone else has a turn, who would load the previous model again.
-        let path = Some(path.to_owned());
-        let saved = app.state::<Store>().save(SETTINGS, &Saved { path });
-        if saved.is_err() {
-            model.unload();
+/// Loads the model at `path` and uses it from then on, in a worker. The previous model stays the choice
+/// until that has worked, but leaves the memory first, because two can be too much for this Mac. A take
+/// that uses the previous model finishes before that.
+pub fn change(app: &AppHandle, path: PathBuf, asker: Asker) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let model = app.state::<LanguageModel>();
+        let saved = with_helper(&app, Need::New(&path, asker), |_| {
+            // Before anyone else has a turn, who would load the previous model again.
+            let saved = choose(&app, &path);
+            if saved.is_err() {
+                model.unload();
+            }
+            Ok(saved)
+        });
+        if let Ok(Err(error)) = saved {
+            let message = format!("RYM cannot remember this model: {error:#}.");
+            model.current().failure = Some(library::Failure { path, message });
         }
-        Ok(saved)
+        publish(&app);
     });
-    if let Ok(Err(error)) = saved {
-        model.current().failure = Some(format!("RYM cannot remember this model: {error:#}."));
+}
+
+fn choose(app: &AppHandle, path: &Path) -> Result<()> {
+    library::remember(app, Purpose::Formatting, path)?;
+    let path = Some(path.to_owned());
+    app.state::<Store>().save(SETTINGS, &Saved { path })
+}
+
+/// See [`Purpose::remove`].
+pub fn remove(
+    app: &AppHandle,
+    path: &Path,
+    delete: impl FnOnce(&[&Path]) -> Result<()>,
+) -> Result<()> {
+    let model = app.state::<LanguageModel>();
+    // Nothing can start to load it while this has the lock.
+    let mut current = model.settle();
+    let chosen = saved(app);
+    let loaded = match &current.activity {
+        Activity::Loaded(_, loaded) => Some(loaded.clone()),
+        _ => None,
+    };
+    // The user can also have moved that file, which does not matter to a loaded model.
+    let was_there = loaded.as_ref().is_some_and(|loaded| loaded.exists());
+    let used = [&chosen, &loaded].into_iter().flatten();
+    delete(&used.map(PathBuf::as_path).collect::<Vec<_>>())?;
+    if loaded.is_some_and(|loaded| loaded == path || was_there && !loaded.exists()) {
+        current.activity = Activity::Unloaded;
     }
-    publish(app);
+    if chosen.as_deref() == Some(path) {
+        app.state::<Store>().save(SETTINGS, &Saved::default())?;
+    }
+    current.failure.take_if(|failure| failure.path == path);
+    Ok(())
 }
 
 /// The turn of one thread with the loaded model.
@@ -207,39 +200,60 @@ struct Attempt<'a> {
     give_up: &'a dyn Fn() -> bool,
 }
 
-/// Gives `work` the model at `path`, or else the chosen one, and loads it first if necessary. It waits
-/// for whoever has the model now, so do not call it on the main thread. `cancelled` tells that nobody
-/// waits for the result any more, which also ends the loading. The error is fit for the user.
+/// Who needs a model, and which one.
+#[derive(Clone, Copy)]
+enum Need<'a> {
+    /// A take, until this says that nobody waits for it any more.
+    Take(&'a dyn Fn() -> bool),
+    /// Settings, the chosen model.
+    Chosen,
+    /// Settings, this model, which is loaded anew.
+    New(&'a Path, Asker),
+}
+
+/// Gives `work` the model, which it loads if necessary. It waits for whoever has the model now, so do
+/// not call it on the main thread. The error is fit for the user.
 fn with_helper<T>(
     app: &AppHandle,
-    path: Option<&Path>,
-    cancelled: &dyn Fn() -> bool,
+    need: Need,
     work: impl FnOnce(Attempt) -> Result<T, Failure>,
 ) -> Result<T> {
     let model = app.state::<LanguageModel>();
     let unload = Arc::new(AtomicBool::new(false));
     let unloading = || unload.load(Ordering::Relaxed);
-    let give_up = || unloading() || cancelled();
+    let take = matches!(need, Need::Take(_));
+    let cancelled = || matches!(need, Need::Take(cancelled) if cancelled());
+    let give_up = || cancelled() || model.current().quitting;
     let (path, loaded) = {
         let mut current = model.settle();
         ensure!(!cancelled() && !current.quitting, STOPPED);
         // The choice can have changed during the wait.
-        let path = path.map(Path::to_owned).or_else(|| chosen(app));
+        let chosen = saved(app);
+        let (path, anew) = match need {
+            Need::New(path, asker) => {
+                ensure!(asker.may_replace(chosen.as_deref(), path), STOPPED);
+                (Some(path.to_owned()), true)
+            }
+            Need::Take(_) | Need::Chosen => (chosen, false),
+        };
         let path = path.context("Choose a language model in Settings.")?;
         let loaded = match std::mem::take(&mut current.activity) {
             // macOS can end the helper to get its memory back.
-            Activity::Loaded(helper, loaded) if loaded == path => helper.if_running(),
+            Activity::Loaded(helper, loaded) if loaded == path && !anew => helper.if_running(),
             _ => None,
         };
         current.failure = None;
         current.activity = Activity::Busy {
+            path: path.clone(),
             loading: loaded.is_none(),
+            take,
             unload: unload.clone(),
         };
         (path, loaded)
     };
     publish(app);
-    let (helper, result) = match loaded.map_or_else(|| load(&path, give_up), Ok) {
+    let stop_loading = || (!take && unloading()) || give_up();
+    let (helper, result) = match loaded.map_or_else(|| load(&path, stop_loading), Ok) {
         Ok(mut helper) => {
             if let Activity::Busy { loading, .. } = &mut model.current().activity {
                 *loading = false;
@@ -254,6 +268,7 @@ fn with_helper<T>(
         Err(failure) => (None, Err(failure)),
     };
 
+    let gave_up = stop_loading();
     let out_of_memory = matches!(result, Err(Failure::Problem(Problem::OutOfMemory)));
     let mut current = model.current();
     // With the lock, so that no request to unload it gets lost.
@@ -262,8 +277,11 @@ fn with_helper<T>(
         Some(helper) => Activity::Loaded(helper, path.clone()),
         None => Activity::Unloaded,
     };
-    if let (Err(failure), Activity::Unloaded, false) = (&result, &current.activity, give_up()) {
-        current.failure = Some(explain(failure, &path));
+    if let (Err(failure), Activity::Unloaded, false) = (&result, &current.activity, gave_up) {
+        current.failure = Some(library::Failure {
+            message: explain(failure, &path),
+            path: path.clone(),
+        });
     }
     drop(current);
     model.settled.notify_all();
@@ -272,8 +290,18 @@ fn with_helper<T>(
 }
 
 fn load(path: &Path, give_up: impl Fn() -> bool) -> Result<Helper, Failure> {
+    Helper::load(&program()?, path, give_up)
+}
+
+/// Returns what to tell the user if the file cannot be a language model for this Mac.
+pub fn check(path: &Path) -> Result<(), String> {
+    let checked = program().and_then(|program| Helper::check(&program, path));
+    checked.map_err(|failure| explain(&failure, path))
+}
+
+fn program() -> Result<PathBuf, Failure> {
     let app = std::env::current_exe().map_err(|_| Failure::Stopped)?;
-    Helper::load(&app.with_file_name("rym-language-model"), path, give_up)
+    Ok(app.with_file_name("rym-language-model"))
 }
 
 const STOPPED: &str = "The language model was stopped.";
@@ -311,32 +339,29 @@ fn explain(failure: &Failure, path: &Path) -> String {
     format!("RYM cannot use {}: {reason}.", name(path))
 }
 
-fn chosen(app: &AppHandle) -> Option<PathBuf> {
+/// The choice of the user.
+pub fn saved(app: &AppHandle) -> Option<PathBuf> {
     app.state::<Store>().load::<Saved>(SETTINGS).path
 }
 
-fn view(app: &AppHandle) -> View {
+pub fn in_use(app: &AppHandle) -> InUse {
     let model = app.state::<LanguageModel>();
     let current = model.current();
-    View {
-        model: chosen(app).map(|path| ModelView {
-            name: name(&path),
-            path: display(&path),
-            size: path.metadata().ok().map(|file| file.len()),
-        }),
-        state: match current.activity {
-            Activity::Unloaded => StateView::Unloaded,
-            Activity::Busy { loading: true, .. } => StateView::Loading,
-            Activity::Busy { .. } | Activity::Loaded(..) => StateView::Loaded,
+    InUse {
+        model: saved(app),
+        memory: match &current.activity {
+            Activity::Unloaded => Memory::Empty,
+            Activity::Busy {
+                path,
+                loading: true,
+                take,
+                ..
+            } => Memory::Loading {
+                path: path.clone(),
+                cancellable: !take,
+            },
+            Activity::Busy { path, .. } | Activity::Loaded(_, path) => Memory::Loaded(path.clone()),
         },
         failure: current.failure.clone(),
     }
-}
-
-/// Shows the state at the time the main thread gets to it, so the last change always wins.
-fn publish(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let _ = handle.emit(LANGUAGE_MODEL_EVENT, view(&handle));
-    });
 }
