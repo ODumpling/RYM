@@ -7,7 +7,7 @@ type Sound = { seconds: number; peak: number };
 const BARS = 20;
 const INTERVAL_MS = 50;
 
-export function Recording() {
+export function Recording({ mode }: { mode: string | null }) {
   const [seconds, setSeconds] = useState(0);
   /** From 0 to 1, the newest last. */
   const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
@@ -26,6 +26,7 @@ export function Recording() {
   return (
     <div className="line">
       <span className="sr-only">Recording</span>
+      {mode && <span className="mode">{mode}</span>}
       <div className="meter" aria-hidden="true">
         {levels.map((level, bar) => (
           <i

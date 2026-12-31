@@ -17,6 +17,7 @@ let tests: KeyValuePairs = [
     "shortcuts": { try testShortcuts() },
     "modes": { try testModes(wav, expected) },
     "formatting": { try testFormatting(wav, expected) },
+    "apps": { try testApps(wav, expected) },
     "history": { try testHistory(wav, expected) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },

@@ -7,7 +7,7 @@ type Example = { spoken: string; written: string };
 type Mode = { id: string; name: string; prompt: string; examples: Example[] };
 
 /** Mirrors `Current` in src-tauri/src/modes.rs. */
-type Modes = { selected: string; custom: Mode[] };
+export type Modes = { selected: string; custom: Mode[] };
 
 /** Mirrors `Draft` in src-tauri/src/modes.rs. */
 type Draft = Omit<Mode, "id"> & { id: string | null };
@@ -75,7 +75,8 @@ export function ModesSection() {
         )}
       </div>
       <p className="note">
-        You can also switch the mode in the menu bar. A dictation keeps the mode it started with.
+        The selected mode is the default. You can also change it in the menu bar. A dictation keeps
+        the mode it started with.
       </p>
     </section>
   );

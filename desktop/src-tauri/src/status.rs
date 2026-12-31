@@ -104,6 +104,7 @@ mod tests {
     use anyhow::anyhow;
     use rym::audio::Level;
     use rym::engine::Stage;
+    use rym::mode::Mode;
 
     use super::*;
 
@@ -112,6 +113,7 @@ mod tests {
     fn recording(take: u64) -> Event {
         Event::Recording {
             take: TakeId(take),
+            mode: Mode::Plain,
             opened_in: TIME,
             level: Level::default(),
         }

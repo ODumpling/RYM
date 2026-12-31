@@ -13,15 +13,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, ensure};
 
-use crate::mode::{CustomMode, Mode};
+use crate::mode::{CustomMode, Mode, PickMode};
 
 /// Enough for a cold local model and some hundred words. The user can cancel earlier.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How an engine formats its takes.
 pub struct Formatter {
-    /// The mode for a take that starts now. It runs before the input opens, so it must be quick.
-    pub mode: Box<dyn Fn() -> Mode + Send>,
+    pub mode: Box<dyn PickMode>,
     /// Asked for each finished transcript of a custom mode.
     pub provider: Box<ChooseProvider>,
 }

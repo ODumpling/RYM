@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use rym::audio::{Clip, Recording, Source};
 use rym::engine::{Engine, Event, TakeId};
+use rym::format::Formatter;
+use rym::mode::{CustomMode, Mode, PickMode};
 use rym::paste::Delivery;
 
 /// A `Source` whose takes hold their own number as the only sample.
@@ -315,6 +317,104 @@ fn a_slow_aim_delays_only_the_delivery() {
         delivered.recv_timeout(LIMIT).unwrap(),
         "text to the first app"
     );
+}
+
+/// Numbers the modes that it picks. The first pick waits for the test.
+struct Picks {
+    picked: AtomicUsize,
+    go: Mutex<Receiver<()>>,
+    recorded: Arc<Mutex<Vec<usize>>>,
+}
+
+impl PickMode for Picks {
+    fn pick(&self) -> Mode {
+        let pick = self.picked.fetch_add(1, Ordering::SeqCst) + 1;
+        if pick == 1 {
+            let _ = self.go.lock().unwrap().recv_timeout(LIMIT);
+        }
+        Mode::Custom(CustomMode {
+            id: pick.to_string(),
+            name: String::new(),
+            prompt: String::new(),
+            examples: Vec::new(),
+        })
+    }
+
+    fn recorded(&self) {
+        let last = self.picked.load(Ordering::SeqCst);
+        self.recorded.lock().unwrap().push(last);
+    }
+}
+
+#[test]
+fn a_slow_pick_of_the_mode_delays_only_the_announcement() {
+    let input = FakeInput {
+        cut_off: vec![3],
+        ..Default::default()
+    };
+    let open_now = input.open_now.clone();
+    let (go, wait) = channel();
+    let recorded = Arc::default();
+    let picks = Picks {
+        picked: AtomicUsize::new(0),
+        go: Mutex::new(wait),
+        recorded: Arc::clone(&recorded),
+    };
+    let transcribe = |_: &Clip| Ok("text".to_owned());
+    let (aim, _delivered) = delivery();
+    let formatter = Formatter {
+        mode: Box::new(picks),
+        ..Default::default()
+    };
+    let (engine, events) = Engine::with_formatter(Box::new(input), formatter, transcribe, aim);
+
+    engine.start();
+    let started = Instant::now();
+    while open_now.load(Ordering::SeqCst) == 0 {
+        assert!(started.elapsed() < LIMIT, "the input waits for the mode");
+        std::thread::yield_now();
+    }
+    assert!(events.try_recv().is_err());
+    go.send(()).unwrap();
+    engine.cancel();
+    for _ in 0..3 {
+        engine.start();
+        engine.stop();
+    }
+
+    let id = |mode: Mode| match mode {
+        Mode::Custom(mode) => mode.id,
+        Mode::Plain => panic!("not picked"),
+    };
+    let mut modes = Vec::new();
+    loop {
+        match events.recv_timeout(LIMIT).unwrap() {
+            Event::Recording { take, mode, .. } => {
+                modes.push(format!("{} starts {}", take.0, id(mode)))
+            }
+            Event::Transcribed { take, mode, .. } => {
+                modes.push(format!("{} ends {}", take.0, id(mode)))
+            }
+            Event::Delivered {
+                take: TakeId(4), ..
+            } => break,
+            _ => {}
+        }
+    }
+    modes.sort();
+    assert_eq!(
+        modes,
+        [
+            "1 starts 1",
+            "2 ends 2",
+            "2 starts 2",
+            "3 starts 3",
+            "4 ends 4",
+            "4 starts 4"
+        ]
+    );
+    // Not the first, which was cancelled, nor the third, whose input failed.
+    assert_eq!(*recorded.lock().unwrap(), [2, 4]);
 }
 
 #[test]

@@ -32,3 +32,20 @@ pub struct Example {
     /// What RYM should write for it.
     pub written: String,
 }
+
+/// Picks the mode of each take. The engine calls these one after the other.
+pub trait PickMode: Send + Sync + 'static {
+    /// The mode for the take that starts now. It runs while the input opens, and the take is not
+    /// announced before it returns.
+    fn pick(&self) -> Mode;
+
+    /// The take with the last picked mode has recorded to its end. A take that is cancelled before,
+    /// or whose input fails, never gets here.
+    fn recorded(&self) {}
+}
+
+impl<F: Fn() -> Mode + Send + Sync + 'static> PickMode for F {
+    fn pick(&self) -> Mode {
+        self()
+    }
+}

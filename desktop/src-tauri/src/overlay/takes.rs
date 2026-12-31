@@ -19,6 +19,7 @@ enum Take {
     Recording {
         since: Instant,
         level: Level,
+        mode: Mode,
     },
     Transcribing,
     /// The text is the transcript.
@@ -79,7 +80,9 @@ const RECOVERY: &str = "RYM pasted nothing. You can copy the plain transcript.";
 impl Takes {
     pub fn on(&mut self, event: &Event) {
         match event {
-            Event::Recording { take, level, .. } => {
+            Event::Recording {
+                take, mode, level, ..
+            } => {
                 // The user has moved on, so keep only what would otherwise be lost.
                 self.0.retain(|_, take| match take {
                     Take::Ended(notice) => matches!(notice, Notice::NotPasted { .. }),
@@ -87,7 +90,8 @@ impl Takes {
                 });
                 let since = Instant::now();
                 let level = level.clone();
-                self.0.insert(*take, Take::Recording { since, level });
+                let mode = mode.clone();
+                self.0.insert(*take, Take::Recording { since, level, mode });
             }
             Event::Transcribing { take, .. } => {
                 self.0.insert(*take, Take::Transcribing);
@@ -226,10 +230,10 @@ impl Takes {
         }
     }
 
-    /// How long the newest take has recorded, and its level.
-    pub fn recording(&self) -> Option<(Instant, &Level)> {
+    /// When the newest take began to record, its level and its mode.
+    pub fn recording(&self) -> Option<(Instant, &Level, &Mode)> {
         match self.0.last_key_value()?.1 {
-            Take::Recording { since, level } => Some((*since, level)),
+            Take::Recording { since, level, mode } => Some((*since, level, mode)),
             _ => None,
         }
     }
@@ -284,6 +288,7 @@ mod tests {
     fn recording(take: u64) -> Event {
         Event::Recording {
             take: TakeId(take),
+            mode: Mode::Plain,
             opened_in: TIME,
             level: Level::default(),
         }
