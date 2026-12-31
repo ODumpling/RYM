@@ -2,7 +2,7 @@
 
 # RYM
 
-Offline dictation for macOS. Hold Right Option, speak, release. The text is pasted into the focused app. Audio never leaves the Mac.
+Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac.
 
 Created in [T3 Code](https://t3.codes).
 
@@ -58,6 +58,10 @@ curl -L --fail --create-dirs \
 Move `RYM.app` to Applications and open it. It lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has Pause, Settings and Quit.
 
 - If Settings says "Setup required", do what it lists and choose Check Again. macOS applies some permissions only after you quit and reopen RYM.
+- Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
+- A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu.
+- A hands-free modifier key counts when you press and release it alone. Command-C or an Option-click does not start a recording.
+- Changing a shortcut discards a recording in progress.
 - Closing Settings does not stop dictation. Open the app again to bring Settings back.
 - Pause discards a recording in progress. RYM does not record until you choose Resume, even if you quit and reopen it.
 - Opening a second copy does nothing while RYM runs.
@@ -100,6 +104,7 @@ RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to
 cargo test --release      # needs the default model
 cargo test --release -p rym-desktop
 scripts/textedit-test.sh  # types into TextEdit; quit TextEdit first, hands off for 30 s
+scripts/shortcuts-test.sh # picks keys in RYM's Settings and dictates; quit RYM first, hands off for 2 min
 scripts/bench.sh          # needs every model you want compared
 scripts/capture.sh        # plays sounds, records and changes the input for 2 min
 ```
@@ -111,5 +116,5 @@ scripts/capture.sh        # plays sounds, records and changes the input for 2 mi
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
-- While a password field has focus, macOS may hide the hotkey from `rym`.
+- While a password field has focus, macOS hides every key but the modifier keys from `rym`. A hold still ends when you release the key. A hands-free recording with one of F13 to F20 goes on until you press the key outside the field, or choose Pause.
 - Killing `rym` with `kill -9` in the moment between paste and restore loses the previous clipboard.
