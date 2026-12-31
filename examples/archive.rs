@@ -4,11 +4,12 @@
 //! ```text
 //! archive record <folder> <model> <speed> <microphone.wav> <system.wav>
 //! archive resume <folder> <model>
+//! archive speakers <folder> <speaker model>
 //! archive show <folder>
 //! ```
 //!
 //! The WAV files need one channel of 16-bit samples at 16 kHz. The process can be killed at any time.
-//! `resume` then finishes what is there.
+//! `resume` then finishes what is there. `resume` and `speakers` take the newest meeting.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -21,6 +22,7 @@ use hound::{SampleFormat, WavReader, WavSpec};
 use rym::archive::{Archive, Ended, Heard, Record, Recorder, Step, Transcript};
 use rym::audio::Clip;
 use rym::meeting::{Buffer, Event, HostTime, Track};
+use rym::speakers::{self, Found, Network};
 use rym::speech::Detector;
 use rym::transcribe::{Reading, Transcriber};
 
@@ -46,10 +48,19 @@ fn main() -> Result<()> {
         ["resume", folder, model] => {
             let archive = Archive::new(folder.into());
             println!("interrupted: {}", archive.recover()?.len());
-            let meeting = archive.list()?.into_iter().next();
-            let record = archive.open(meeting.context("no meeting")?.id)?;
+            let record = newest(&archive)?;
             record.resume()?;
             finish(record, model.as_ref())
+        }
+        ["speakers", folder, model] => {
+            let record = newest(&Archive::new(folder.into()))?;
+            let started = Instant::now();
+            let network = Network::load(model.as_ref())?;
+            if let Some(analysis) = speakers::find(&record, &network, &mut |_| true)? {
+                Found::save(&record, analysis)?;
+            }
+            println!("found the speakers in {:.1?}", started.elapsed());
+            Ok(())
         }
         ["show", folder] => {
             let archive = Archive::new(folder.into());
@@ -59,17 +70,28 @@ fn main() -> Result<()> {
                 for missing in record.missing()? {
                     println!("# {missing:?}");
                 }
-                for segment in record.segments()? {
+                for (segment, label) in speakers::labels(&record)?.segments {
                     let (start, end) = (segment.start.as_secs_f64(), segment.end.as_secs_f64());
                     let (id, track, text) = (segment.id.0, segment.track, segment.text);
                     let doubt = if segment.unclear { "unclear" } else { "" };
-                    println!("{id}\t{track:?}\t{start:.2}\t{end:.2}\t{doubt}\t{text}");
+                    let guess = if label.is_sure() { "" } else { "?" };
+                    let speaker = match label.speaker {
+                        Some(speaker) => format!("{speaker}{guess}"),
+                        None if label.echo => "echo".into(),
+                        None => "nobody".into(),
+                    };
+                    println!("{id}\t{track:?}\t{start:.2}\t{end:.2}\t{doubt}\t{speaker}\t{text}");
                 }
             }
             Ok(())
         }
         _ => bail!("see the top of examples/archive.rs"),
     }
+}
+
+fn newest(archive: &Archive) -> Result<Record> {
+    let meeting = archive.list()?.into_iter().next();
+    archive.open(meeting.context("no meeting")?.id)
 }
 
 type Wav = WavReader<BufReader<File>>;

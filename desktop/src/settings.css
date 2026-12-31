@@ -336,9 +336,6 @@ select {
   gap: 8px;
   margin: 0;
   padding: 8px 0;
-  /* An hour can have 1700 of them. */
-  content-visibility: auto;
-  contain-intrinsic-height: auto 40px;
 }
 
 .speakers .entries p {

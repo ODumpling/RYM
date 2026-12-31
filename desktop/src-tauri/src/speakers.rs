@@ -91,10 +91,10 @@ pub fn find(
 ) -> Result<Outcome> {
     let dictation = app.state::<Dictation>();
     let mut go_on = |time| {
+        heard(time);
         while dictation.has_takes() && !ended() {
             thread::sleep(Duration::from_millis(50));
         }
-        heard(time);
         !ended()
     };
     let found =

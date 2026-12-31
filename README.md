@@ -181,11 +181,18 @@ Choose Start Meeting in the menu or in Settings. RYM never starts one by itself.
 
 RYM tells you this before the first meeting, and Settings shows each meeting:
 
-- An hour takes about 230 MB. The audio stays after RYM has transcribed it, so that you can check the text, until you delete it. Turn off "Keep the audio after transcription" to have RYM delete it then.
+- An hour takes about 230 MB. The audio stays after RYM has transcribed it, so that you can check the text or find the speakers later, until you delete it. Turn off "Keep the audio after transcription" to have RYM delete it then.
 - RYM transcribes during the meeting, and may need some time after it. A dictation comes first. If a part cannot be read, Settings says so and offers to try again.
 - If RYM or your Mac stops during a meeting, what was recorded is kept. RYM then offers to finish the transcript or to discard the meeting.
 - RYM warns you if the disk has room for less than 2 h more, and stops the meeting before the disk is full.
 - Meetings are in `~/Library/Application Support/rym/meetings`, which RYM does not encrypt. Only your macOS account can read them. Deleting one removes its audio and its transcript. A backup, such as Time Machine, can still have a copy.
+
+RYM can also find out who said what, on this Mac. That needs a speaker model of 107 MB, which you download or choose under Models in Settings. Without one, a meeting has no speakers:
+
+- RYM finds the speakers once the meeting is over, and calls them Speaker 1, Speaker 2 and so on. It never knows a name.
+- Choose Show Speakers to give them names, to say that two of them are the same person, or to correct a single part. RYM keeps that when you choose Find Speakers Again.
+- RYM says where it is not sure, and who else speaks at the same time. It can take two people for one if their voices are alike, or if more than eight speak. [How often it is wrong](docs/speakers.md).
+- If it fails, the transcript is still complete. The audio then stays until you try again or delete it, even if RYM is not to keep it. You can also find the speakers of an old meeting, if it still has its audio.
 
 [How it works, what was tested, and a test by hand](docs/meetings.md).
 
@@ -277,7 +284,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 - the default model
 - an unlocked desktop
 - Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. `quit` uses the microphone, for a second, and needs that permission too.
-- for `meeting`, `saved-meetings` and `full-disk`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone they are skipped.
+- for `meeting`, `saved-meetings`, `speakers` and `full-disk`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone they are skipped.
 - no running RYM and no running TextEdit
 
 | Part | Checks |
@@ -298,6 +305,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `paths` | One dictation through Plain, the vocabulary, the language model on this Mac and a server in place of Anthropic: the mode, the text, a failure and the clipboard. Then a change of the mode or the app during a take, a late answer, and no trace of the texts in a file, a log or a request that may not have them. Without the language model, a file stands in for it |
 | `meeting` | A meeting with test tones: the two tracks stay apart and on one clock, a pause and a mute leave no sound, another input or output is followed, a dictation meanwhile gets its text, and nothing else is pasted. Stop, Quit and `kill -9` release both sources |
 | `saved-meetings` | What RYM says before the first meeting. `kill -9` during a meeting and during its transcription, then finishing or discarding it in Settings: no text or audio is lost or there twice. No audio is left if it is not to be kept, and nothing at all of a deleted meeting |
+| `speakers` | A meeting of two voices, first without a speaker model. The model is downloaded from a server on this Mac, and the speakers are found, named, merged and corrected. That stays after a new analysis and a restart. A broken model, a dictation meanwhile, `kill -9`, and the audio after each of them. Skipped without the [speaker model](docs/speakers.md#try-it) |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

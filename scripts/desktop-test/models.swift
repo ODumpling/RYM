@@ -3,7 +3,7 @@ import ApplicationServices
 import Network
 
 /// Stands in for the publisher of the models on this Mac.
-private final class Publisher {
+final class Publisher {
     enum Answer {
         /// The first bytes of a file of this size, then nothing.
         case stalls(size: Int)

@@ -4,7 +4,7 @@ import ApplicationServices
 
 /// Runs a tool of macOS and returns what it prints.
 @discardableResult
-private func run(_ tool: String, _ arguments: [String]) throws -> String {
+func run(_ tool: String, _ arguments: [String]) throws -> String {
     let (process, output) = (Process(), Pipe())
     process.executableURL = URL(filePath: tool)
     process.arguments = arguments
@@ -17,7 +17,7 @@ private func run(_ tool: String, _ arguments: [String]) throws -> String {
 }
 
 /// What RYM has saved.
-private struct Saved {
+struct Saved {
     struct Segment: Equatable {
         let id: Int
         let track: String
@@ -70,7 +70,7 @@ private struct Saved {
 }
 
 /// Uses `loopback` as the microphone while `body` runs.
-private func withMicrophone(_ body: (AudioObjectID) throws -> Void) throws {
+func withMicrophone(_ body: (AudioObjectID) throws -> Void) throws {
     if ProcessInfo.processInfo.environment["RYM_OFFLINE"] == "1" {
         return print("SKIP needs RYM.app's own permissions, which it does not have in a sandbox")
     }
@@ -85,7 +85,7 @@ private func withMicrophone(_ body: (AudioObjectID) throws -> Void) throws {
 
 extension App {
     /// The sheet of Settings that has this text.
-    fileprivate func question(_ text: String) -> AXUIElement? {
+    func question(_ text: String) -> AXUIElement? {
         window.flatMap { window in
             children(window).first {
                 string($0, kAXRoleAttribute) == kAXSheetRole && texts(tree($0)).contains { $0.contains(text) }
@@ -94,7 +94,7 @@ extension App {
     }
 
     /// Presses a button of that sheet.
-    fileprivate func answer(_ button: String, to text: String) throws {
+    func answer(_ button: String, to text: String) throws {
         try press("\(button) under \(text)") {
             question(text).flatMap {
                 find($0) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(button, $0) }
@@ -102,10 +102,14 @@ extension App {
         }
     }
 
-    fileprivate var settingsSay: String { window.map { texts(tree($0)).joined(separator: " ") } ?? "" }
+    /// WebKit gives a sentence in several parts, with their spaces.
+    var settingsSay: String {
+        let parts = window.map { texts(tree($0)) } ?? []
+        return parts.joined(separator: " ").split(separator: " ").joined(separator: " ")
+    }
 
-    fileprivate func expect(_ text: String, timeout: Double = 10) throws {
-        try waitFor("Settings to say \(text)", timeout: timeout) { settingsSay.contains(text) }
+    func expect(_ text: String, timeout: Double = 10) throws {
+        try waitFor("Settings to say \(text), not \(settingsSay)", timeout: timeout) { settingsSay.contains(text) }
     }
 }
 
