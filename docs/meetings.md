@@ -108,7 +108,7 @@ The detector is in RYM, so nothing is downloaded: 0.9 MB, `ggml-silero-v6.2.0.bi
 
 ## What stays, and for how long
 
-- **The audio stays after transcription, unless you choose otherwise.** It is the only way to check a doubtful text, to retry a part that failed, or to find out who spoke. It is only on this Mac, and Settings shows how much each meeting takes. If you switch it off, RYM deletes the audio of a meeting as soon as all of it is transcribed. If a part is missing, the audio stays until you retry or delete it.
+- **The audio stays after transcription, unless you choose otherwise.** It is the only way to check a doubtful text, to retry a part that failed, or to find out who spoke. It is only on this Mac, and Settings shows how much each meeting takes. If you switch it off, RYM deletes the audio of a meeting as soon as all of it is transcribed and its [speakers](speakers.md#in-a-meeting) are found. If a part is missing or the search for the speakers failed, the audio stays until you retry or delete it. Without a speaker model, RYM does not wait for one.
 - **RYM says all this before the first meeting**, and records nothing until you agree.
 - **After a crash or a loss of power**, RYM opens Settings and offers to finish the transcript or to discard the meeting. It does neither by itself.
 - **A disk with little room** gives a warning when there is less than 2 h left. With 250 MB free, RYM stops the meeting and keeps what it has. No other starts until there is room.

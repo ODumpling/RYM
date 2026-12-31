@@ -45,6 +45,17 @@ pub const CATALOG: &[Entry] = &[
             sha256: "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
         },
     },
+    Entry {
+        purpose: Purpose::Speakers,
+        title: "Nemotron 3 Diarization",
+        file: "downloads/Nemotron-3-Diarization.q8_0.gguf",
+        page: "huggingface.co/nvidia/Nemotron-3-Diarization",
+        remote: Remote {
+            url: "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/Nemotron-3-Diarization.q8_0.gguf",
+            size: 107_012_128,
+            sha256: "08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1",
+        },
+    },
 ];
 
 /// A file that RYM downloaded, with the right content, so it can be downloaded again.

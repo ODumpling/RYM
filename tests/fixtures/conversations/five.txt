@@ -1,0 +1,17 @@
+# Five voices, some of them with little to say.
+Moira | 0.5 | Welcome to the third meeting about the garden. We have a lot to get through this evening.
+Rishi | 0.3 | Before we start, can I say something about the gate? It does not close any more.
+Samantha | 0.4 | My husband can repair that at the weekend. He has the tools for it.
+Moira | 0.2 | That would be wonderful, thank you.
+Daniel | 0.8 | What about the apple trees? Two of them did not flower this year, and I fear that they are dead.
+Karen | 0.3 | I would wait another year. Trees sometimes rest.
+Daniel | -0.6 | They have rested for three years now.
+Rishi | 0.4 | We could plant pears instead. They like the soil better, and the birds leave them alone.
+Moira | 3.5 | Let us vote on that next time. Karen, how much money do we have left?
+Karen | 0.5 | About four hundred. The water bill was lower than we thought, so there is a little more than last year.
+Samantha | 0.3 | Then we can buy the bench at last.
+Rishi | -0.5 | And a second hose.
+Daniel | 0.4 | A bench and a hose will cost more than four hundred, I am sorry to say. I looked at the prices last week.
+Moira | 0.3 | Then the hose first. We need it in summer, and the bench can wait until autumn.
+Samantha | 0.4 | Agreed.
+Karen | 0.2 | Agreed. I will order it tomorrow.

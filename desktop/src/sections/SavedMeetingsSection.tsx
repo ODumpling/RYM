@@ -1,13 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
+import { useState } from "react";
 import { type SavedMeeting, useArchive } from "../archive";
+import { hasModel, useModels } from "../models";
 import { clock } from "../sound";
+import { SpeakerEditor } from "../SpeakerEditor";
+import { RequiredModel } from "./ModelsSection";
 
 export function SavedMeetingsSection() {
   const archive = useArchive();
+  const models = useModels();
+  const hasSpeakerModel = hasModel(models ?? [], "speakers");
   const rows = (isInterrupted: boolean) =>
     archive?.meetings
       .filter(({ state }) => (state === "interrupted") === isInterrupted)
-      .map((meeting) => <Row key={meeting.id} meeting={meeting} keepAudio={archive.keepAudio} />);
+      .map((meeting) => (
+        <Row key={meeting.id} {...{ meeting, hasSpeakerModel }} keepAudio={archive.keepAudio} />
+      ));
   return (
     <section aria-labelledby="saved-meetings">
       <h2 id="saved-meetings">Saved Meetings</h2>
@@ -26,8 +34,9 @@ export function SavedMeetingsSection() {
                   transcribes it on this Mac. Nothing is sent anywhere.
                 </p>
                 <p>
-                  With the audio, you can check a doubtful text. If this is off, RYM deletes the audio once
-                  all of it is transcribed. If a part fails, the audio stays until you retry or delete it.
+                  With the audio, you can check a doubtful text, or find the speakers later. If this is off,
+                  RYM deletes the audio once all of it is transcribed and the speakers are found. If
+                  something fails, the audio stays until you retry or delete it.
                 </p>
                 <p>Saves to {archive.path}</p>
               </div>
@@ -41,6 +50,16 @@ export function SavedMeetingsSection() {
               onChange={(event) => invoke("keep_meeting_audio", { keep: event.target.checked })}
             />
           </div>
+          <div className="row">
+            <div>
+              <strong>Find the speakers</strong>
+              <p>
+                After a meeting, RYM finds out on this Mac which parts are from the same person. Only you can
+                give them names.
+              </p>
+              {models && !hasSpeakerModel && <RequiredModel purpose="speakers" />}
+            </div>
+          </div>
           {rows(false)}
         </div>
       )}
@@ -48,11 +67,15 @@ export function SavedMeetingsSection() {
   );
 }
 
-function Row({ meeting, keepAudio }: { meeting: SavedMeeting; keepAudio: boolean }) {
-  const { id, state, seconds, settled, missing, audio, problem } = meeting;
+function Row(props: { meeting: SavedMeeting; keepAudio: boolean; hasSpeakerModel: boolean }) {
+  const { meeting, keepAudio, hasSpeakerModel } = props;
+  const { id, state, seconds, settled, missing, audio, problem, speakers } = meeting;
+  const [showsSpeakers, setShowsSpeakers] = useState(false);
   const started = dates.format(id);
   const resume = () => invoke("resume_meeting", { id });
   const hasAudio = audio > 0;
+  const isDone = state === "done";
+  const isFinding = speakers.heard !== null;
   return (
     <div className="row" role="group" aria-label={`Meeting of ${started}`}>
       <div>
@@ -66,18 +89,39 @@ function Row({ meeting, keepAudio }: { meeting: SavedMeeting; keepAudio: boolean
           <p>{describe(meeting)}</p>
         </div>
         {problem && <p>{problem}</p>}
-        {state === "processing" && (
-          <progress aria-label="Transcribed" value={settled} max={Math.max(seconds, 1)} />
+        {(state === "processing" || isFinding) && (
+          <progress
+            aria-label={isFinding ? "Heard" : "Transcribed"}
+            value={speakers.heard ?? settled}
+            max={Math.max(seconds, 1)}
+          />
         )}
-        {state === "done" && missing > 0 && hasAudio && !keepAudio && (
-          <p>The audio is still there, because it is the only copy of what is missing.</p>
+        {isDone && !isFinding && speakers.problem && (
+          <p>{`RYM could not find the speakers. ${speakers.problem}.`}</p>
+        )}
+        {isDone && !isFinding && hasAudio && !keepAudio && (missing > 0 || speakers.problem) && (
+          <p>
+            {missing > 0
+              ? "The audio is still there, because it is the only copy of what is missing."
+              : "The audio is still there, so that you can try again."}
+          </p>
         )}
         {state !== "recording" && (
           <div className="actions below">
             {state === "interrupted" && hasAudio && <button onClick={resume}>Finish Transcript</button>}
             {state === "failed" && hasAudio && <button onClick={resume}>Try Again</button>}
-            {state === "done" && missing > 0 && hasAudio && <button onClick={resume}>Retry Missing Parts</button>}
-            {state === "done" && hasAudio && (
+            {isDone && missing > 0 && hasAudio && <button onClick={resume}>Retry Missing Parts</button>}
+            {isDone && speakers.found && (
+              <button aria-expanded={showsSpeakers} onClick={() => setShowsSpeakers(!showsSpeakers)}>
+                {showsSpeakers ? "Hide Speakers" : "Show Speakers"}
+              </button>
+            )}
+            {isDone && !isFinding && hasAudio && hasSpeakerModel && (
+              <button onClick={() => invoke("find_speakers", { id })}>
+                {speakers.found ? "Find Speakers Again" : "Find Speakers"}
+              </button>
+            )}
+            {isDone && hasAudio && (
               <button onClick={() => invoke("delete_meeting_audio", { id })}>Delete Audio…</button>
             )}
             <button onClick={() => invoke("delete_meeting", { id })}>
@@ -85,19 +129,23 @@ function Row({ meeting, keepAudio }: { meeting: SavedMeeting; keepAudio: boolean
             </button>
           </div>
         )}
+        {isDone && speakers.found && showsSpeakers && <SpeakerEditor meeting={id} />}
       </div>
     </div>
   );
 }
 
-function describe({ state, ended, settled, seconds, missing }: SavedMeeting) {
+function describe({ state, ended, settled, seconds, missing, speakers }: SavedMeeting) {
   const cut = ended === "disk" ? "The recording ended early, because the disk was full. " : "";
   const lost = ended === "interrupted" ? "RYM closed during the recording. " : "";
+  if (speakers.heard !== null) return `Finding the speakers: ${clock(speakers.heard)} of ${clock(seconds)}`;
   switch (state) {
     case "recording":
       return settled > 0 ? `Recording. Transcribed until ${clock(settled)}.` : "Recording";
     case "interrupted":
-      return `${lost || cut}The transcript is not finished: ${clock(settled)} of ${clock(seconds)}.`;
+      return settled < seconds
+        ? `${lost || cut}The transcript is not finished: ${clock(settled)} of ${clock(seconds)}.`
+        : `${lost || cut}RYM closed before it was done with the meeting.`;
     case "processing":
       return `Transcribing: ${clock(settled)} of ${clock(seconds)}`;
     case "failed":

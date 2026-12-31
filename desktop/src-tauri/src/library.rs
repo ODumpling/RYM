@@ -26,7 +26,7 @@ use crate::dictation::Dictation;
 use crate::download::{self, Cancel, Download};
 use crate::modes::Modes;
 use crate::store::Store;
-use crate::{language_model, model};
+use crate::{language_model, model, speaker_model};
 use files::{CATALOG, Entry, Files};
 
 /// The name of the settings file, and of the event with all [`Group`]s for every window.
@@ -40,6 +40,8 @@ pub enum Purpose {
     Speech,
     /// Rewrites the text of a mode.
     Formatting,
+    /// Finds out who speaks when in a meeting.
+    Speakers,
 }
 
 /// How a purpose uses its models now.
@@ -87,12 +89,13 @@ impl Asker {
 }
 
 impl Purpose {
-    const ALL: [Self; 2] = [Self::Speech, Self::Formatting];
+    const ALL: [Self; 3] = [Self::Speech, Self::Formatting, Self::Speakers];
 
     fn in_use(self, app: &AppHandle) -> InUse {
         match self {
             Self::Speech => model::in_use(app),
             Self::Formatting => language_model::in_use(app),
+            Self::Speakers => speaker_model::in_use(app),
         }
     }
 
@@ -101,6 +104,7 @@ impl Purpose {
         match self {
             Self::Speech => model::saved(app),
             Self::Formatting => language_model::saved(app),
+            Self::Speakers => speaker_model::saved(app),
         }
     }
 
@@ -110,6 +114,7 @@ impl Purpose {
         match self {
             Self::Speech => model::change(app, path, asker),
             Self::Formatting => language_model::change(app, path, asker),
+            Self::Speakers => speaker_model::change(app, path, asker),
         }
     }
 
@@ -117,6 +122,7 @@ impl Purpose {
         match self {
             Self::Speech => model::load_now(app),
             Self::Formatting => language_model::load_now(app),
+            Self::Speakers => speaker_model::load_now(app),
         }
     }
 
@@ -125,6 +131,7 @@ impl Purpose {
         match self {
             Self::Speech => model::unload(app),
             Self::Formatting => language_model::unload(app),
+            Self::Speakers => speaker_model::unload(app),
         }
     }
 
@@ -139,6 +146,7 @@ impl Purpose {
         match self {
             Self::Speech => model::remove(app, path, delete),
             Self::Formatting => language_model::remove(app, path, delete),
+            Self::Speakers => speaker_model::remove(app, path, delete),
         }
     }
 
@@ -147,6 +155,7 @@ impl Purpose {
         match self {
             Self::Speech => model::check(path),
             Self::Formatting => language_model::check(path),
+            Self::Speakers => speaker_model::check(path),
         }
     }
 
@@ -154,7 +163,7 @@ impl Purpose {
     fn is_vital(self) -> bool {
         match self {
             Self::Speech => true,
-            Self::Formatting => false,
+            Self::Formatting | Self::Speakers => false,
         }
     }
 
@@ -163,6 +172,8 @@ impl Purpose {
         match self {
             // The last one cannot be removed.
             Self::Speech => Vec::new(),
+            // A meeting keeps its transcript without one.
+            Self::Speakers => Vec::new(),
             Self::Formatting => {
                 let modes = app.state::<Modes>();
                 let modes = modes.current();
@@ -177,7 +188,7 @@ impl Purpose {
     fn kind(self) -> (&'static str, &'static str) {
         match self {
             Self::Speech => ("whisper.cpp model", "bin"),
-            Self::Formatting => ("GGUF model", "gguf"),
+            Self::Formatting | Self::Speakers => ("GGUF model", "gguf"),
         }
     }
 }

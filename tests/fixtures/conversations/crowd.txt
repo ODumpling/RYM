@@ -1,0 +1,17 @@
+# Ten voices, which is more than the network can keep apart.
+Samantha | 0.5 | Welcome to all of you. Please say in one sentence what you do here.
+Daniel | 0.4 | I am the one who repairs the machines when they stop, usually at night.
+Karen | 0.4 | I write the letters to the customers, and I read what they answer.
+Rishi | 0.4 | I count the money, and once a month I write a report about it.
+Moira | 0.4 | I started on Monday, so I still learn how everything works.
+Fred | 0.4 | I drive the big truck between the two warehouses every morning.
+Kathy | 0.4 | I plan the work of the drivers, and I answer the phone for them.
+Tessa | 0.4 | I buy the paper, the ink and everything else that we need.
+Ralph | 0.4 | I look after the building, the heating and the garden behind it.
+Flo (English (UK)) | 0.4 | I teach the new people, so I will see one of you again tomorrow.
+Samantha | 0.4 | Thank you. Now you know each other a little better.
+Daniel | 0.4 | One question. Who has the key for the room with the machines?
+Ralph | 0.3 | I do. You can fetch it from me at any time.
+Karen | 0.4 | I need it too, on the first day of every month.
+Fred | 0.4 | And I would like to know where the truck can stay at night.
+Kathy | 0.3 | Behind the building, next to the garden. I sent you a map.

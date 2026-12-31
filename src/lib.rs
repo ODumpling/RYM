@@ -13,6 +13,7 @@ pub mod paste;
 pub mod run_loop;
 pub mod session;
 pub mod shortcut;
+pub mod speakers;
 pub mod speech;
 pub mod target;
 pub mod transcribe;
