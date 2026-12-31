@@ -1,10 +1,21 @@
-//! The speaker analysis with the real model. Get it in Settings, then run
-//! `cargo test --release --test speakers -- --ignored`.
+//! The speaker analysis with the real model, which is in `~/.cache/rym-test-models` or at
+//! `RYM_SPEAKER_MODEL`: `cargo test --release --test speakers -- --ignored`.
 
+use std::path::PathBuf;
 use std::process::Command;
 
 use rym::audio::Clip;
 use rym::speakers::{Analysis, Analyzer, Network, Place};
+
+fn model() -> PathBuf {
+    std::env::var_os("RYM_SPEAKER_MODEL").map_or_else(
+        || {
+            let home = std::env::home_dir().unwrap();
+            home.join(".cache/rym-test-models/Nemotron-3-Diarization.q8_0.gguf")
+        },
+        PathBuf::from,
+    )
+}
 
 fn say(voice: &str, text: &str) -> Vec<f32> {
     let file = std::env::temp_dir().join(format!("rym-{voice}-{}.wav", std::process::id()));
@@ -29,8 +40,7 @@ fn analyze(network: &Network, [microphone, system]: &[Vec<f32>; 2], piece: usize
 #[test]
 #[ignore = "needs the speaker model"]
 fn finds_the_same_speakers_however_the_audio_comes() {
-    let model = "models/downloads/Nemotron-3-Diarization.q8_0.gguf";
-    let network = Network::load(&rym::data_dir().unwrap().join(model)).unwrap();
+    let network = Network::load(&model()).unwrap();
     let mut tracks = [Vec::new(), Vec::new()];
     // Longer than what the network hears at once.
     for _ in 0..4 {
