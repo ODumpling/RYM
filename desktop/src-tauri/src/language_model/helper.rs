@@ -66,7 +66,7 @@ impl Helper {
         }
     }
 
-    /// Has `program` look for the usual mistakes in the file at `path`, without loading it.
+    /// Has `program` find out whether the file at `path` can be loaded, without its weights.
     pub fn check(program: &Path, path: &Path) -> Result<(), Failure> {
         let request = Request::Check(path.to_owned());
         match Self::start(program)?.ask(&request, CHECK_TIMEOUT, || false)? {

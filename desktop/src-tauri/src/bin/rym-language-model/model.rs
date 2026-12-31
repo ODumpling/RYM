@@ -40,7 +40,7 @@ pub struct Model {
 impl Model {
     /// The model stays until the process ends.
     pub fn load(path: &Path) -> Result<Self, Problem> {
-        let backend = check(path)?;
+        let backend = inspect(path)?;
         let params = LlamaModelParams::default().with_n_gpu_layers(u32::MAX >> 1);
         let model = LlamaModel::load_from_file(&backend, path, &params).map_err(|_| cause())?;
         let model: &'static LlamaModel = Box::leak(Box::new(model));
@@ -165,8 +165,18 @@ impl Model {
     }
 }
 
+/// Finds out whether the file can be loaded, without its weights.
+pub fn check(path: &Path) -> Result<(), Problem> {
+    let backend = inspect(path)?;
+    let params = LlamaModelParams::default().with_vocab_only(true);
+    match LlamaModel::load_from_file(&backend, path, &params) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(cause()),
+    }
+}
+
 /// Finds the usual mistakes before the runtime allocates anything.
-pub fn check(path: &Path) -> Result<LlamaBackend, Problem> {
+fn inspect(path: &Path) -> Result<LlamaBackend, Problem> {
     let mut magic = [0; 4];
     let mut file = File::open(path).map_err(|_| Problem::Unreadable)?;
     file.read_exact(&mut magic).map_err(|_| Problem::NotGguf)?;

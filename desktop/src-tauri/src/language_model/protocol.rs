@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
-    /// Finds the usual mistakes in a file, without loading it.
+    /// Finds out whether a file can be loaded, without its weights.
     Check(PathBuf),
     Load(PathBuf),
     Generate {
