@@ -35,6 +35,15 @@ h2 {
   font-weight: 600;
 }
 
+section > p {
+  margin: 0 0 8px;
+  color: var(--secondary);
+}
+
+section > p:empty {
+  margin: 0;
+}
+
 .group {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -145,6 +154,15 @@ input[type="search"] {
 .note {
   margin: 8px 12px 0;
   color: var(--secondary);
+}
+
+.allowed {
+  flex-shrink: 0;
+  color: var(--secondary);
+}
+
+.allowed::before {
+  content: "✓ " / "";
 }
 
 button {

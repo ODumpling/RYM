@@ -9,10 +9,12 @@ use serde::Serialize;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Status {
-    /// Dictation cannot run until each problem is solved.
+    /// Dictation cannot run until each problem is solved and every permission is there.
     SetupRequired {
         problems: Vec<String>,
     },
+    /// Dictation cannot run until RYM is opened again.
+    RelaunchRequired,
     Starting,
     Ready,
     Recording,

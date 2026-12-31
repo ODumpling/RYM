@@ -57,8 +57,9 @@ curl -L --fail --create-dirs \
 
 Move `RYM.app` to Applications and open it. It lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has Pause, Settings and Quit.
 
+- The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
+- If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
 - While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
-- If Settings says "Setup required", do what it lists and choose Check Again. macOS applies some permissions only after you quit and reopen RYM.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
 - A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu.
 - A hands-free modifier key counts when you press and release it alone. Command-C or an Option-click does not start a recording.
@@ -90,11 +91,13 @@ The text goes to the field that had focus when the hold began. If the focus has 
 
 ## Permissions
 
-macOS grants these to `RYM.app`, or to the app that launches `rym`, such as your terminal. Set them in System Settings > Privacy & Security, then restart that app.
+macOS grants these to `RYM.app`, or to the app that launches `rym`, such as your terminal.
 
 - Microphone, to record
-- Input Monitoring, to see the hotkey
 - Accessibility, to paste, and to check the focused field
+- Input Monitoring, to see the hotkey. macOS usually allows this together with Accessibility.
+
+Settings in `RYM.app` shows each one and opens the right pane of System Settings. For `rym`, set them in System Settings > Privacy & Security, then restart the app that launches it.
 
 ## Develop the app
 

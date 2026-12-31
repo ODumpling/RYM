@@ -1,14 +1,15 @@
 //! Starts, pauses and releases the engine.
 
+use std::ffi::OsString;
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
-use rym::audio::{self, Clip, Microphone, Source};
+use rym::audio::{Clip, Microphone, Source};
 use rym::engine::{Engine, Event};
-use rym::{hotkey, paste};
+use rym::paste;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -17,7 +18,7 @@ use crate::model::{self, Model};
 use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
-use crate::{overlay, show_settings, tray};
+use crate::{overlay, permissions, show_settings, tray};
 
 /// Emitted to every window with the new [`Status`].
 const STATUS_EVENT: &str = "status";
@@ -26,8 +27,12 @@ const STATUS_EVENT: &str = "status";
 pub struct Dictation(Mutex<Phase>);
 
 enum Phase {
-    /// The problems that kept the engine from starting.
+    /// The problems that kept the engine from starting. Empty if only permissions are missing.
     Stopped(Vec<String>),
+    /// Shutting the engine down, because macOS took a permission away.
+    Draining,
+    /// macOS took a permission away while the engine ran, or did not honor one.
+    RelaunchRequired,
     Checking,
     /// Loading the model, which must end before the app may exit.
     Loading,
@@ -57,6 +62,7 @@ impl Dictation {
             Phase::Stopped(problems) => Status::SetupRequired {
                 problems: problems.clone(),
             },
+            Phase::Draining | Phase::RelaunchRequired => Status::RelaunchRequired,
             Phase::Checking | Phase::Loading | Phase::Quitting => Status::Starting,
             Phase::Running(_, takes) => takes.status(),
         }
@@ -75,7 +81,7 @@ impl Dictation {
     pub fn release(&self) {
         loop {
             match &mut *self.phase() {
-                Phase::Loading => {}
+                Phase::Loading | Phase::Draining => {}
                 Phase::Running(engine, _) => engine.shutdown(),
                 phase => {
                     *phase = Phase::Quitting;
@@ -113,7 +119,17 @@ pub fn start(app: &AppHandle, show_problems: bool) {
     publish(app);
     let app = app.clone();
     thread::spawn(move || {
-        let problems = match open(&app) {
+        let show = || {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || show_settings(&handle));
+        };
+        let allowed = permissions::allowed(&app);
+        // At once, because a new model can take many seconds to load.
+        let shown = show_problems && !matches!(allowed, Ok(true));
+        if shown {
+            show();
+        }
+        let next = match open(&app, allowed) {
             Ok(events) => {
                 for event in events {
                     overlay::on(&app, &event);
@@ -123,18 +139,44 @@ pub fn start(app: &AppHandle, show_problems: bool) {
                     }
                     publish(&app);
                 }
-                vec!["Dictation stopped unexpectedly.".into()]
-            }
-            Err(problems) => {
-                if show_problems {
-                    let handle = app.clone();
-                    let _ = app.run_on_main_thread(move || show_settings(&handle));
+                match &*app.state::<Dictation>().phase() {
+                    Phase::Draining => Phase::RelaunchRequired,
+                    _ => Phase::Stopped(vec!["Dictation stopped unexpectedly.".into()]),
                 }
-                problems
+            }
+            Err(phase) => {
+                if show_problems && !shown {
+                    show();
+                }
+                phase
             }
         };
-        enter(&app, Phase::Stopped(problems));
+        enter(&app, next);
+        // A permission can have arrived since `open` read them.
+        permissions::recheck(&app);
     });
+}
+
+/// Starts the engine once every permission is there, and stops it when one is gone.
+pub fn follow_permissions(app: &AppHandle, complete: bool) {
+    match &mut *app.state::<Dictation>().phase() {
+        Phase::Stopped(problems) if complete && problems.is_empty() => {}
+        // Dropping the engine shuts it down.
+        phase @ Phase::Running(..) if !complete => *phase = Phase::Draining,
+        _ => return,
+    }
+    publish(app);
+    // Does nothing while the engine shuts down.
+    start(app, false);
+}
+
+/// Whether takes come from the microphone, or from the WAV file that stands in for it.
+pub fn uses_microphone() -> bool {
+    audio_file().is_none()
+}
+
+fn audio_file() -> Option<OsString> {
+    std::env::var_os("RYM_AUDIO_FILE")
 }
 
 /// A pause lasts until it is resumed, also across a restart of the app.
@@ -151,22 +193,23 @@ pub fn pause(app: &AppHandle, paused: bool) {
     }
 }
 
-fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
-    let problem = |error: anyhow::Error| vec![format!("{error:#}")];
-    let audio_file = std::env::var_os("RYM_AUDIO_FILE");
-    let mut problems = missing_permissions(audio_file.is_none());
+/// Returns the phase to enter if the engine cannot start.
+fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event>, Phase> {
+    let problem = |error: anyhow::Error| Phase::Stopped(vec![format!("{error:#}")]);
+    let allowed = allowed.map_err(problem)?;
 
     if !enter(app, Phase::Loading) {
-        return Err(Vec::new());
+        return Err(Phase::Quitting);
     }
     // Also without the permissions, so that Settings can show whether the model works.
     if !model::open(app).map_err(problem)? {
-        problems.insert(0, "Choose or download a speech model below.".into());
+        let problem = "Choose or download a speech model below.";
+        return Err(Phase::Stopped(vec![problem.into()]));
     }
-    if !problems.is_empty() {
-        return Err(problems);
+    if !allowed {
+        return Err(Phase::Stopped(Vec::new()));
     }
-    let source: Box<dyn Source> = match audio_file {
+    let source: Box<dyn Source> = match audio_file() {
         Some(path) => Box::new(Clip::from_wav(path.as_ref()).map_err(problem)?),
         None => Box::new(Microphone::default()),
     };
@@ -184,27 +227,12 @@ fn open(app: &AppHandle) -> Result<Receiver<Event>, Vec<String>> {
     });
     if let Err(error) = watching {
         events.iter().for_each(drop);
-        return Err(problem(error));
+        eprintln!("{error:#}");
+        return Err(Phase::RelaunchRequired);
     }
+    // The model took a moment to load, and a permission can be gone since.
+    permissions::recheck(app);
     Ok(events)
-}
-
-/// macOS asks for each permission the first time only.
-fn missing_permissions(microphone: bool) -> Vec<String> {
-    let permission = |pane: &str, purpose: &str| {
-        format!("Allow RYM in System Settings > Privacy & Security > {pane} {purpose}.")
-    };
-    let mut problems = Vec::new();
-    if microphone && audio::ensure_microphone_access().is_err() {
-        problems.push(permission("Microphone", "to record your voice"));
-    }
-    if hotkey::ensure_access().is_err() {
-        problems.push(permission("Input Monitoring", "to see the dictation key"));
-    }
-    if paste::ensure_access().is_err() {
-        problems.push(permission("Accessibility", "to paste the text"));
-    }
-    problems
 }
 
 /// Returns false if the app is exiting.
