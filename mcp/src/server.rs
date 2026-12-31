@@ -124,6 +124,9 @@ impl Server {
 
     fn result(&mut self, method: &str, params: &Value) -> Result<Reply, Failure> {
         let meta = &params["_meta"];
+        if !meta.is_object() && params.get("_meta").is_some() {
+            return Err(failure(INVALID_PARAMS, "_meta is not an object"));
+        }
         let version = &meta["io.modelcontextprotocol/protocolVersion"];
         // Not every key with this prefix, because 2025-11-25 has some too.
         let keys = [
@@ -147,6 +150,15 @@ impl Server {
                 });
             }
         } else if method == "initialize" {
+            let client = &params["clientInfo"];
+            let strings = [
+                &params["protocolVersion"],
+                &client["name"],
+                &client["version"],
+            ];
+            if !strings.iter().all(|it| it.is_string()) || !params["capabilities"].is_object() {
+                return Err(failure(INVALID_PARAMS, "Incomplete initialize"));
+            }
             self.shook_hands = true;
             return Ok(Reply::Result(json!({
                 "protocolVersion": HANDSHAKE_VERSION,
