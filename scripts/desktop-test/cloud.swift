@@ -184,8 +184,9 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         try choose("Anthropic", Key(name: "A", code: 0))
         try waitFor("the destination") { shows("at api.anthropic.com") && shows("Add an API key") }
         try check("but may send neither", !isAllowed("Selected text") && !isAllowed("Clipboard"))
-        try app.inSettings(kAXPopUpButtonRole, "Language model").map {
+        try app.inSettings(kAXButtonRole, "Save").map {
             AXUIElementPerformAction($0, "AXScrollToVisible" as CFString)
+            pump(0.5)
             try picture("cloud-mode", rym, .normal)
         }
     }

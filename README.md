@@ -115,7 +115,7 @@ Each mode says which language model rewrites your words. With "On this Mac", it 
 
 - RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or in Settings. RYM remembers it.
 - A mode can have [extra text to work with](docs/formatting.md#extra-text): the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.
-- A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives.
+- A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives. Only what may go to [Anthropic](docs/formatting.md#anthropic) follows your last change.
 - If you delete the default mode, RYM goes back to Plain.
 - They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain only and keeps a copy as `modes.json.unreadable`.
 
