@@ -83,7 +83,7 @@ fn run(model: Option<PathBuf>, audio_file: Option<PathBuf>) -> Result<()> {
         Some(path) => Box::new(Clip::from_wav(&path)?),
         None => {
             audio::ensure_microphone_access()?;
-            Box::new(Microphone)
+            Box::new(Microphone::default())
         }
     };
     paste::ensure_access()?;

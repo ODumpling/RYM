@@ -75,11 +75,25 @@ pub trait Recording {
 }
 
 /// The default input device. Call [`ensure_microphone_access`] first.
-pub struct Microphone;
+pub struct Microphone {
+    host: cpal::Host,
+}
+
+impl Microphone {
+    pub fn new(host: cpal::Host) -> Self {
+        Self { host }
+    }
+}
+
+impl Default for Microphone {
+    fn default() -> Self {
+        Self::new(cpal::default_host())
+    }
+}
 
 impl Source for Microphone {
     fn open(&mut self) -> Result<Box<dyn Recording>> {
-        Ok(Box::new(Recorder::start()?))
+        Ok(Box::new(Recorder::start(&self.host)?))
     }
 }
 
@@ -109,8 +123,8 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn start() -> Result<Self> {
-        let device = cpal::default_host()
+    fn start(host: &cpal::Host) -> Result<Self> {
+        let device = host
             .default_input_device()
             .ok_or_else(|| anyhow!("no audio input device; connect or enable a microphone"))?;
         let config = device
