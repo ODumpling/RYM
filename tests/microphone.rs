@@ -318,6 +318,26 @@ fn a_take_holds_only_what_was_heard_while_it_was_open() {
 }
 
 #[test]
+fn a_level_follows_only_its_own_take() {
+    let hardware = Hardware::with(BUILT_IN);
+    let mut microphone = hardware.microphone();
+    let first = microphone.open().unwrap();
+    let level = first.level();
+    hardware.hear(&STALE);
+    assert_eq!(level.take_peak(), 0.0);
+    hardware.hear(&[0.1, -0.5]);
+    hardware.hear(&[0.2]);
+    assert_eq!(level.take_peak(), 0.5);
+    assert_eq!(level.take_peak(), 0.0);
+    first.finish().unwrap();
+
+    let second = microphone.open().unwrap();
+    hardware.hear(&STALE);
+    hardware.hear(&[0.3]);
+    assert_eq!((level.take_peak(), second.level().take_peak()), (0.0, 0.3));
+}
+
+#[test]
 fn an_error_fails_its_take_and_the_next_one_starts_clean() {
     for kind in [ErrorKind::DeviceNotAvailable, ErrorKind::StreamInvalidated] {
         let hardware = Hardware::with(BUILT_IN);

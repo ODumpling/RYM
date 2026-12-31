@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Error, Result, anyhow};
 
-use crate::audio::{Clip, Recording, Source};
+use crate::audio::{Clip, Level, Recording, Source};
 use crate::hotkey;
 use crate::paste::Delivery;
 use crate::session::{Action, Input, Session};
@@ -31,6 +31,7 @@ pub enum Event {
         take: TakeId,
         /// Time from the request to the open input.
         opened_in: Duration,
+        level: Level,
     },
     /// The recording is complete and waits for the transcriber.
     Transcribing {
@@ -349,9 +350,13 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
         let aiming = thread::spawn(move || aim());
         match caught(|| self.source.open()) {
             Ok(recording) => {
+                let level = recording.level();
                 self.current = Some((take, recording, aiming));
-                let opened_in = at.elapsed();
-                self.emit(Event::Recording { take, opened_in });
+                self.emit(Event::Recording {
+                    take,
+                    opened_in: at.elapsed(),
+                    level,
+                });
             }
             Err(error) => {
                 self.session.on(Input::Cancel, at);

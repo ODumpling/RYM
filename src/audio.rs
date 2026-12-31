@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -69,8 +70,30 @@ pub trait Source: Send {
     fn open(&mut self) -> Result<Box<dyn Recording>>;
 }
 
+/// How loud a take is while it records. Every clone reads the same take.
+#[derive(Clone, Debug, Default)]
+pub struct Level(Arc<AtomicU32>);
+
+impl Level {
+    /// The loudest sample since the last call, where 1.0 is full scale, or 0.0 without new audio.
+    pub fn take_peak(&self) -> f32 {
+        f32::from_bits(self.0.swap(0, Ordering::Relaxed))
+    }
+
+    fn hear(&self, samples: &[f32]) {
+        let peak = samples.iter().fold(0.0, |peak: f32, s| peak.max(s.abs()));
+        // The bits of positive floats sort like the floats.
+        self.0.fetch_max(peak.to_bits(), Ordering::Relaxed);
+    }
+}
+
 /// One open take. Dropping it discards the audio and releases the input.
 pub trait Recording {
+    /// Stays silent for an input that has no live sound.
+    fn level(&self) -> Level {
+        Level::default()
+    }
+
     fn finish(self: Box<Self>) -> Result<Clip>;
 }
 
@@ -152,6 +175,10 @@ fn default_input(host: &cpal::Host) -> Result<(cpal::Device, cpal::StreamConfig)
 /// is the end of an earlier take or another app's recording.
 const STALE_FRAMES: usize = 512;
 
+fn stale_samples(config: &cpal::StreamConfig) -> usize {
+    STALE_FRAMES * usize::from(config.channels)
+}
+
 /// Buffers come every 11 ms or so. After this long without one, the input has stopped.
 const STALLED: Duration = Duration::from_millis(250);
 
@@ -167,6 +194,7 @@ struct Input {
 struct Capture {
     /// The samples of the open take. Audio that arrives without one is dropped.
     take: Option<Vec<f32>>,
+    level: Level,
     last_heard: Option<Instant>,
     error: Option<cpal::Error>,
 }
@@ -175,12 +203,16 @@ impl Input {
     fn build(device: cpal::Device, config: cpal::StreamConfig) -> Result<Self> {
         let capture = Arc::new(Mutex::new(Capture::default()));
         let (on_data, on_error) = (capture.clone(), capture.clone());
+        let stale = stale_samples(&config);
         let stream = device
             .build_input_stream(
                 config,
                 move |data: &[f32], _| {
-                    let mut capture = on_data.lock().unwrap();
+                    let capture = &mut *on_data.lock().unwrap();
                     if let Some(samples) = &mut capture.take {
+                        if samples.len() >= stale {
+                            capture.level.hear(data);
+                        }
                         samples.extend_from_slice(data);
                         capture.last_heard = Some(Instant::now());
                     }
@@ -248,11 +280,18 @@ struct Take {
 }
 
 impl Recording for Take {
+    fn level(&self) -> Level {
+        let input = self.input.as_ref();
+        input.map_or_else(Level::default, |input| {
+            input.capture.lock().unwrap().level.clone()
+        })
+    }
+
     fn finish(mut self: Box<Self>) -> Result<Clip> {
         let input = self.input.take().context("the take has ended")?;
         let config = input.config;
         let samples = input.stop(&self.ready)?;
-        let stale = STALE_FRAMES * usize::from(config.channels);
+        let stale = stale_samples(&config);
         if samples.len() <= stale {
             *self.ready.lock().unwrap() = None;
             bail!("the microphone sent no audio; try again");
