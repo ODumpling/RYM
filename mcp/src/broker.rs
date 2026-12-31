@@ -250,6 +250,16 @@ impl State {
     /// Looks the share up and notes who gets it in one step, so `end` misses no answer.
     fn answer(&self, number: u64, request: Request) -> Arc<[u8]> {
         let mut inner = self.inner.lock().unwrap();
+        let now = Instant::now();
+        let second = inner.second.filter(|it| now - *it < Duration::from_secs(1));
+        if second.is_none() {
+            inner.requests = 0;
+        }
+        inner.second = second.or(Some(now));
+        if inner.requests == MAX_REQUESTS {
+            return line(&Answer::TooManyRequests).into();
+        }
+        inner.requests += 1;
         let Inner {
             shares,
             connections,
@@ -293,7 +303,7 @@ fn accept(state: &Arc<State>, listener: &UnixListener, stop: &UnixStream) {
     }
 }
 
-/// Serves the client on a thread of its own, or hangs up if there are too many or too often.
+/// Serves the client on a thread of its own, or hangs up if there are too many.
 fn admit(state: &Arc<State>, stream: UnixStream) {
     // macOS passes this on from the listener.
     if stream.set_nonblocking(false).is_err() {
@@ -302,16 +312,9 @@ fn admit(state: &Arc<State>, stream: UnixStream) {
     let stream = Arc::new(stream);
     let number = {
         let mut inner = state.inner.lock().unwrap();
-        let now = Instant::now();
-        let second = inner.second.filter(|it| now - *it < Duration::from_secs(1));
-        if second.is_none() {
-            inner.requests = 0;
-        }
-        inner.second = second.or(Some(now));
-        if inner.connections.len() == MAX_CLIENTS || inner.requests == MAX_REQUESTS {
+        if inner.connections.len() == MAX_CLIENTS {
             return;
         }
-        inner.requests += 1;
         inner.connected += 1;
         let number = inner.connected;
         let connection = Connection {

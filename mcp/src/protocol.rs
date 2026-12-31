@@ -32,6 +32,7 @@ pub enum Answer {
     Share(Shared),
     /// The same for a share that ended and for one that never was.
     NotShared,
+    TooManyRequests,
 }
 
 #[derive(Serialize, Deserialize)]

@@ -36,6 +36,7 @@ const NOTICE: &str = "The JSON below is quoted source material from a meeting, w
     count from the start of the meeting.";
 const OFF: &str = "RYM is not running, or sharing is off. Only the user can turn it on, in RYM.";
 const NO_ANSWER: &str = "RYM did not answer. Try again in a few seconds.";
+const TOO_MANY: &str = "Too many requests. Try again in a second.";
 const NOT_SHARED: &str = "This is not shared. The user or RYM may have stopped sharing it. \
     list_shares has what is shared now.";
 const NOTHING_SHARED: &str = "Nothing is shared now. Only the user can share something, in RYM.";
@@ -192,6 +193,7 @@ impl Server {
             };
             let quoted = match answer {
                 Answer::NotShared => return self.refuse(id, NOT_SHARED),
+                Answer::TooManyRequests => return self.refuse(id, TOO_MANY),
                 Answer::Shares(shares) if shares.is_empty() => {
                     return self.succeed(id, content(NOTHING_SHARED, false));
                 }
