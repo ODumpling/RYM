@@ -21,13 +21,12 @@ impl Word<'_> {
     /// Whether this first word of a sentence can be a name, from the word after it: "Sarah will", "Sarah
     /// to". Words that everybody uses are not, nor are those in `common`.
     pub fn may_be_name(&self, next: Option<&Word>, common: &HashSet<String>) -> bool {
-        const AFTER: [&str; 23] = [
+        const AFTER: [&str; 22] = [
             "will",
             "to",
             "has",
             "is",
             "was",
-            "and",
             "should",
             "can",
             "must",
@@ -146,13 +145,14 @@ pub fn number(words: &[Word]) -> Option<(String, usize)> {
     let mut length = 0;
     for (index, word) in words.iter().enumerate() {
         let fits = match value(&word.lower) {
-            Some(1000) if part > 0 => {
-                total += part * 1000;
+            // "a thousand" and "a hundred" have no number before them.
+            Some(1000) if total == 0 => {
+                total = part.max(1) * 1000;
                 part = 0;
                 true
             }
-            Some(100) if (1..10).contains(&part) => {
-                part *= 100;
+            Some(100) if part < 10 => {
+                part = part.max(1) * 100;
                 true
             }
             Some(100 | 1000) => false,
@@ -258,6 +258,9 @@ mod tests {
             ("12th", "12"),
             ("thirtieth", "30"),
             ("two hundred and seventy", "270"),
+            ("hundred and ten", "110"),
+            ("two thousand three hundred", "2300"),
+            ("thousand", "1000"),
             ("twenty-six", "26"),
             ("4.4", "4.4"),
             ("nineteen", "19"),

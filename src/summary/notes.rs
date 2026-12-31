@@ -117,8 +117,9 @@ fn said(value: &str) -> Option<String> {
         "someone",
         "somebody",
     ];
-    let value = clean(value);
-    let value = value.trim_matches(['.', '-', '"', '(', ')', '<', '>', ']']);
+    // "none (nobody took it)"
+    let value = clean(value.split('(').next()?);
+    let value = value.trim_matches(['.', '-', '"', ')', '<', '>', ']']);
     let nothing = NOTHING.contains(&value.to_lowercase().as_str());
     (!nothing).then(|| value.to_owned())
 }

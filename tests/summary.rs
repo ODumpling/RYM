@@ -141,7 +141,7 @@ fn reads_the_forms_that_small_models_use() {
          DECISION: none\n\
          - TASK: Anna will book the room [1]\n\
          * TASK: Sweep the yard [OWNER: Anna] | DUE: by Monday. [2]\n\
-         TASK: Feed the horses [3] [4], [5] | OWNER: Unassigned | DUE: Not specified\n\
+         TASK: Feed the horses [3] [4], [5] | OWNER: None (volunteer needed) | DUE: Not specified\n\
          3. TASK: Somebody will paint the door [6-8]\n\
          Sure, here you are!",
         "All [1]",
