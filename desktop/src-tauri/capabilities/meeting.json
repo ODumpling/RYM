@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "meeting",
+  "description": "What the window of a meeting may use besides RYM's own commands",
+  "windows": ["meeting"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

@@ -91,8 +91,10 @@ impl Inputs for CoreAudio {
                 let device = default_input().context("no microphone; connect or enable one")?;
                 let name = name(device).unwrap_or_else(|_| "Microphone".into());
                 let rate = sample_rate(device)?;
-                let running = Running::start(device, STALE_FRAMES, rate, sink)
-                    .with_context(|| format!("cannot start {name}"))?;
+                let running = Running::start(device, STALE_FRAMES, rate, move |at, samples| {
+                    sink.hear(at, samples)
+                })
+                .with_context(|| format!("cannot start {name}"))?;
                 Ok(Opened {
                     name,
                     rate,
@@ -102,8 +104,10 @@ impl Inputs for CoreAudio {
             Track::System => {
                 let tap = Tap::new().context("cannot open the system audio")?;
                 let rate = sample_rate(tap.device)?;
-                let running = Running::start(tap.device, 0, rate, sink)
-                    .context("cannot start the system audio")?;
+                let running = Running::start(tap.device, 0, rate, move |at, samples| {
+                    sink.hear(at, samples)
+                })
+                .context("cannot start the system audio")?;
                 Ok(Opened {
                     name: "System audio".into(),
                     rate,
@@ -115,16 +119,27 @@ impl Inputs for CoreAudio {
     }
 }
 
-/// A device that sends its sound to a sink until this is dropped.
+/// Has macOS ask the user if it has not yet, and waits for the answer. macOS then waits a minute.
+pub fn ask_for_system_audio() -> Result<()> {
+    let tap = Tap::new()?;
+    Running::start(tap.device, 0, 1, |_, _| {}).map(drop)
+}
+
+/// A device that calls back with its sound until this is dropped.
 struct Running {
     device: AudioObjectID,
     callback: AudioDeviceIOProcID,
 }
 
 impl Running {
-    fn start(device: AudioObjectID, skip: usize, rate: u32, sink: Sink) -> Result<Self> {
+    fn start(
+        device: AudioObjectID,
+        skip: usize,
+        rate: u32,
+        hear: impl Fn(HostTime, Vec<f32>) + 'static,
+    ) -> Result<Self> {
         let left = Cell::new(skip);
-        let hear = RcBlock::new(
+        let on_sound = RcBlock::new(
             move |_: NonNull<AudioTimeStamp>,
                   input: NonNull<AudioBufferList>,
                   time: NonNull<AudioTimeStamp>,
@@ -137,7 +152,7 @@ impl Running {
                 if !samples.is_empty() {
                     let at = from_ticks(unsafe { time.as_ref() }.mHostTime);
                     let stale = stale as u64 * 1_000_000_000 / u64::from(rate);
-                    sink.hear(HostTime(at.0 + stale), samples);
+                    hear(HostTime(at.0 + stale), samples);
                 }
             },
         );
@@ -148,7 +163,7 @@ impl Running {
                 NonNull::from(&mut callback),
                 device,
                 None,
-                RcBlock::as_ptr(&hear),
+                RcBlock::as_ptr(&on_sound),
             )
         })?;
         let running = Self { device, callback };

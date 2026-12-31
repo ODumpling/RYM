@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-pub use self::core_audio::CoreAudio;
+pub use self::core_audio::{CoreAudio, ask_for_system_audio};
 pub use self::queue::Events;
 use self::queue::Queue;
 use self::timeline::{Piece, Timeline};

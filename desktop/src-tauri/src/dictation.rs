@@ -278,7 +278,7 @@ fn enter(app: &AppHandle, next: Phase) -> bool {
 }
 
 /// Shows the status at the time the main thread gets to it, so the last change always wins.
-fn publish(app: &AppHandle) {
+pub fn publish(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let status = handle.state::<Dictation>().status();

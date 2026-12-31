@@ -11,9 +11,11 @@ mod formatting;
 mod history;
 mod language_model;
 mod library;
+mod meeting;
 mod model;
 mod modes;
 mod overlay;
+mod panel;
 mod permissions;
 mod preview;
 mod shortcuts;
@@ -36,6 +38,7 @@ use crate::formatting::LastTranscript;
 use crate::history::History;
 use crate::language_model::LanguageModel;
 use crate::library::Library;
+use crate::meeting::Meetings;
 use crate::model::Model;
 use crate::modes::Modes;
 use crate::preview::Preview;
@@ -67,6 +70,7 @@ fn main() -> Result<()> {
         .manage(LastTranscript::default())
         .manage(LanguageModel::default())
         .manage(Cloud::default())
+        .manage(Meetings::default())
         // Without a window at launch, the activation would wait for the overlay and take the keyboard.
         .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
@@ -81,6 +85,14 @@ fn main() -> Result<()> {
             library::download_model,
             library::cancel_download,
             library::remove_model,
+            meeting::meeting,
+            meeting::start_meeting,
+            meeting::pause_meeting,
+            meeting::mute_meeting,
+            meeting::stop_meeting,
+            meeting::meeting_sound,
+            meeting::meeting_drawn,
+            meeting::meeting_shifted,
             modes::modes,
             modes::select_mode,
             modes::save_mode,
@@ -124,6 +136,7 @@ fn main() -> Result<()> {
             tray::create(app.handle())?;
             apps::watch(app.handle());
             overlay::create(app.handle())?;
+            meeting::create(app.handle())?;
             history::create(app.handle())?;
             permissions::watch(app.handle());
             dictation::start(app.handle(), true);
@@ -153,6 +166,7 @@ fn main() -> Result<()> {
         } => shortcuts::cancel(app),
         // Every way out ends here: Quit in either menu, or a logout.
         RunEvent::Exit => {
+            app.state::<Meetings>().release();
             app.state::<Dictation>().release();
             app.state::<Library>().release();
             app.state::<LanguageModel>().release();

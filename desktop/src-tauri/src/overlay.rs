@@ -3,7 +3,6 @@
 //! The engine's events change [`Takes`]. The page draws the view and reports its size, and only
 //! then does the panel show it, so that the panel never shows what the page drew before.
 
-mod panel;
 mod takes;
 
 use std::sync::{Mutex, MutexGuard};
@@ -20,8 +19,8 @@ use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use crate::modes::Modes;
+use crate::panel::{self, Panel, Place};
 
-use self::panel::Panel;
 use self::takes::{Takes, View};
 
 /// The window, and the event it gets with each new [`Shown`].
@@ -66,7 +65,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
         // macOS suspends a page that nobody has seen for some minutes.
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .build()?;
-    let panel = Panel::adopt(&window, main)?;
+    let panel = Panel::adopt(&window, "RYM", Place::Bottom, main)?;
     app.manage(Overlay {
         takes: Mutex::default(),
         shown: Mutex::new(Shown {

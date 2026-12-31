@@ -1,6 +1,6 @@
 //! A floating window that never takes the keyboard.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use anyhow::{Context, Result};
 use dispatch2::MainThreadBound;
@@ -10,27 +10,47 @@ use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
     NSAccessibilityPostNotificationWithUserInfo, NSApplication, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSScreen, NSStatusWindowLevel, NSView,
-    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSEvent, NSFloatingWindowLevel, NSPanel, NSScreen,
+    NSStatusWindowLevel, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSPointInRect, NSRect, NSSize, NSString};
 use tauri::WebviewWindow;
 
-/// Between the panel and the Dock or the edge of the screen.
+/// Between a panel at the bottom and the Dock or the edge of the screen.
 const MARGIN: f64 = 24.0;
+/// Between a panel in the corner and the Dock or the edges of the screen.
+const CORNER_MARGIN: f64 = 12.0;
 const CORNER_RADIUS: f64 = 14.0;
+
+/// Where the panel is until the user moves it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// In the middle at the bottom, over everything.
+    Bottom,
+    /// At the bottom right, because macOS shows its notifications at the top.
+    Corner,
+}
 
 /// macOS lets a click pass without activating the app only if the window was made as a
 /// non-activating panel, which Tauri cannot do. A panel without a title bar never becomes key.
 pub struct Panel {
     panel: Retained<NSPanel>,
+    place: Place,
+    /// How far the user moved it.
+    moved: Cell<NSPoint>,
     /// Where the panel appears next, and stays until the next call to `aim`.
     screen: RefCell<Option<Retained<NSScreen>>>,
 }
 
 impl Panel {
     /// Moves the web page of the hidden `window` into a panel.
-    pub fn adopt(window: &WebviewWindow, main: MainThreadMarker) -> Result<Self> {
+    pub fn adopt(
+        window: &WebviewWindow,
+        title: &str,
+        place: Place,
+        main: MainThreadMarker,
+    ) -> Result<Self> {
         let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(main),
             NSRect::ZERO,
@@ -39,8 +59,11 @@ impl Panel {
             false,
         );
         unsafe { panel.setReleasedWhenClosed(false) };
-        panel.setTitle(&NSString::from_str("RYM"));
-        panel.setLevel(NSStatusWindowLevel);
+        panel.setTitle(&NSString::from_str(title));
+        panel.setLevel(match place {
+            Place::Bottom => NSStatusWindowLevel,
+            Place::Corner => NSFloatingWindowLevel,
+        });
         panel.setCollectionBehavior(
             NSWindowCollectionBehavior::CanJoinAllSpaces
                 | NSWindowCollectionBehavior::FullScreenAuxiliary
@@ -72,6 +95,8 @@ impl Panel {
         })?;
         Ok(Self {
             panel,
+            place,
+            moved: Cell::new(NSPoint::ZERO),
             screen: RefCell::default(),
         })
     }
@@ -85,14 +110,31 @@ impl Panel {
     pub fn show(&self, width: f64, height: f64, clickable: bool) {
         let screen = self.screen.borrow();
         let Some(screen) = &*screen else { return };
-        let area = screen.visibleFrame();
-        let x = area.origin.x + (area.size.width - width) / 2.0;
-        let origin = NSPoint::new(x.round(), area.origin.y + MARGIN);
+        let NSRect { origin, size } = screen.visibleFrame();
+        let (x, y) = match self.place {
+            Place::Bottom => (origin.x + (size.width - width) / 2.0, origin.y + MARGIN),
+            Place::Corner => (
+                origin.x + size.width - width - CORNER_MARGIN,
+                origin.y + CORNER_MARGIN,
+            ),
+        };
+        let moved = self.moved.get();
+        let origin = NSPoint::new((x + moved.x).round(), (y + moved.y).round());
         let frame = NSRect::new(origin, NSSize::new(width, height));
         self.panel.setIgnoresMouseEvents(!clickable);
         self.panel.setFrame_display(frame, true);
         self.panel.orderFrontRegardless();
         self.panel.invalidateShadow();
+    }
+
+    /// Follows the mouse, right and down. It stays there the next time.
+    pub fn shift(&self, right: f64, down: f64) {
+        let moved = self.moved.get();
+        self.moved
+            .set(NSPoint::new(moved.x + right, moved.y - down));
+        let origin = self.panel.frame().origin;
+        self.panel
+            .setFrameOrigin(NSPoint::new(origin.x + right, origin.y - down));
     }
 
     pub fn hide(&self) {

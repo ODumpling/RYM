@@ -14,10 +14,13 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use block2::RcBlock;
+use core_foundation::base::TCFType;
+use core_foundation::dictionary::CFDictionaryRef;
+use core_foundation::string::{CFString, CFStringRef};
 use objc2_app_kit::{NSWorkspace, NSWorkspaceDidActivateApplicationNotification};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_foundation::NSNotification;
-use rym::{audio, hotkey, paste};
+use rym::{audio, hotkey, meeting, paste};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, WebviewWindow};
 
@@ -44,6 +47,8 @@ pub enum Permission {
     Microphone,
     Accessibility,
     InputMonitoring,
+    /// What other apps play. Only meetings use it, and they go on without it.
+    SystemAudio,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +58,8 @@ pub enum Access {
     Denied,
     /// macOS has not asked the user yet.
     NotAsked,
+    /// macOS does not tell.
+    Unknown,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,13 +69,22 @@ pub struct Grant {
 }
 
 impl Permission {
-    /// Those that dictation needs, in the order to ask for them. macOS derives Input Monitoring
-    /// from Accessibility once it has an answer for that. After a "no" it neither asks about Input
-    /// Monitoring nor lists RYM there, so Accessibility comes first.
-    fn needed() -> impl Iterator<Item = Self> {
-        [Self::Microphone, Self::Accessibility, Self::InputMonitoring]
-            .into_iter()
-            .filter(|permission| *permission != Self::Microphone || dictation::uses_microphone())
+    /// In the order to ask for them. macOS derives Input Monitoring from Accessibility once it has
+    /// an answer for that. After a "no" it neither asks about Input Monitoring nor lists RYM there,
+    /// so Accessibility comes first.
+    const ALL: [Self; 4] = [
+        Self::Microphone,
+        Self::Accessibility,
+        Self::InputMonitoring,
+        Self::SystemAudio,
+    ];
+
+    fn dictation_needs(self) -> bool {
+        match self {
+            Self::Microphone => dictation::uses_microphone(),
+            Self::Accessibility | Self::InputMonitoring => true,
+            Self::SystemAudio => false,
+        }
     }
 
     /// Never prompts and leaves no trace. `AXIsProcessTrusted` would add RYM to the list in System
@@ -92,16 +108,18 @@ impl Permission {
             }
             Self::Accessibility => events(POST_EVENTS),
             Self::InputMonitoring => events(LISTEN_TO_EVENTS),
+            Self::SystemAudio => system_audio_access(),
         }
     }
 
-    /// Has macOS ask the user. Waits for the answer only for the microphone.
+    /// Has macOS ask the user. Waits for the answer only for the microphone and the system audio.
     fn request(self) {
         // An error says "no", which `access` reports as well.
         let _ = match self {
             Self::Microphone => audio::ensure_microphone_access(),
             Self::Accessibility => paste::ensure_access(),
             Self::InputMonitoring => hotkey::ensure_access(),
+            Self::SystemAudio => meeting::ask_for_system_audio(),
         };
     }
 
@@ -110,7 +128,32 @@ impl Permission {
             Self::Microphone => "Privacy_Microphone",
             Self::Accessibility => "Privacy_Accessibility",
             Self::InputMonitoring => "Privacy_ListenEvent",
+            Self::SystemAudio => "Privacy_ScreenCapture",
         }
+    }
+}
+
+/// macOS has no public way to ask. A tap without the permission works but hears silence, so without
+/// this function, RYM can only try, and explain a silence.
+fn system_audio_access() -> Access {
+    let library = c"/System/Library/PrivateFrameworks/TCC.framework/TCC";
+    let check = unsafe {
+        let library = libc::dlopen(library.as_ptr(), libc::RTLD_LAZY);
+        if library.is_null() {
+            return Access::Unknown;
+        }
+        libc::dlsym(library, c"TCCAccessPreflight".as_ptr())
+    };
+    if check.is_null() {
+        return Access::Unknown;
+    }
+    type Check = unsafe extern "C" fn(CFStringRef, CFDictionaryRef) -> i32;
+    let check: Check = unsafe { std::mem::transmute(check) };
+    let service = CFString::from_static_string("kTCCServiceAudioCapture");
+    match unsafe { check(service.as_concrete_TypeRef(), std::ptr::null()) } {
+        0 => Access::Allowed,
+        1 => Access::Denied,
+        _ => Access::NotAsked,
     }
 }
 
@@ -119,7 +162,8 @@ pub fn answer(request: Option<String>) -> Result<()> {
     if let Some(permission) = request {
         serde_json::from_str::<Permission>(&permission)?.request();
     }
-    let grants: Vec<_> = Permission::needed()
+    let grants: Vec<_> = Permission::ALL
+        .into_iter()
         .map(|permission| Grant {
             permission,
             access: permission.access(),
@@ -151,7 +195,10 @@ fn refresh(app: &AppHandle) -> Result<Vec<Grant>> {
 }
 
 fn complete(grants: &[Grant]) -> bool {
-    grants.iter().all(|grant| grant.access == Access::Allowed)
+    grants
+        .iter()
+        .filter(|grant| grant.permission.dictation_needs())
+        .all(|grant| grant.access == Access::Allowed)
 }
 
 /// Whether macOS allows everything that dictation needs.
@@ -207,21 +254,11 @@ pub fn request_permission(
 ) -> Result<(), String> {
     let request = || -> Result<()> {
         // The other prompts lead to System Settings, where the user goes on.
-        let was_in_front = permission == Permission::Microphone && settings.is_focused()?;
+        let has_answer = matches!(permission, Permission::Microphone | Permission::SystemAudio);
+        let was_in_front = has_answer && settings.is_focused()?;
         let before = ask(None)?;
-        ask(Some(permission))?;
-        let mut after = Vec::new();
-        // macOS records that it asked a moment after it shows the prompt.
-        for _ in 0..10 {
-            let asked =
-                |grant: &Grant| grant.permission != permission || grant.access != Access::NotAsked;
-            after = refresh(&app)?;
-            if after.iter().all(asked) {
-                break;
-            }
-            thread::sleep(Duration::from_millis(200));
-        }
-        if was_in_front && answered_microphone_prompt(&before, &after) {
+        let after = request_and_refresh(&app, permission)?;
+        if was_in_front && answered_prompt(permission, &before, &after) {
             let every = Duration::from_millis(100);
             bring_back(|| settings.is_focused(), || settings.set_focus(), every)?;
         }
@@ -230,13 +267,44 @@ pub fn request_permission(
     request().map_err(|error| format!("{error:#}"))
 }
 
-fn answered_microphone_prompt(before: &[Grant], after: &[Grant]) -> bool {
-    let not_asked = |grants: &[Grant]| {
-        let mut microphone = grants
-            .iter()
-            .filter(|grant| grant.permission == Permission::Microphone);
-        microphone.any(|grant| grant.access == Access::NotAsked)
-    };
+fn request_and_refresh(app: &AppHandle, permission: Permission) -> Result<Vec<Grant>> {
+    ask(Some(permission))?;
+    // macOS records that it asked a moment after it shows the prompt.
+    for _ in 0..9 {
+        let grants = refresh(app)?;
+        if access(&grants, permission) != Access::NotAsked {
+            return Ok(grants);
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    refresh(app)
+}
+
+/// Has macOS ask for these if it has not yet, one after the other, and returns the answers.
+pub fn request_all<const N: usize>(
+    app: &AppHandle,
+    permissions: [Permission; N],
+) -> Result<[Access; N]> {
+    let mut grants = refresh(app)?;
+    for permission in permissions {
+        if matches!(
+            access(&grants, permission),
+            Access::NotAsked | Access::Unknown
+        ) {
+            grants = request_and_refresh(app, permission)?;
+        }
+    }
+    Ok(permissions.map(|permission| access(&grants, permission)))
+}
+
+fn access(grants: &[Grant], permission: Permission) -> Access {
+    let mut grants = grants.iter();
+    let grant = grants.find(|grant| grant.permission == permission);
+    grant.map_or(Access::Unknown, |grant| grant.access)
+}
+
+fn answered_prompt(permission: Permission, before: &[Grant], after: &[Grant]) -> bool {
+    let not_asked = |grants| access(grants, permission) == Access::NotAsked;
     not_asked(before) && !not_asked(after)
 }
 
@@ -287,25 +355,24 @@ mod tests {
         .into()
     }
 
+    fn was_answered(before: &[Grant], after: &[Grant]) -> bool {
+        answered_prompt(Permission::Microphone, before, after)
+    }
+
     #[test]
     fn only_an_answered_microphone_prompt_brings_settings_back() {
         use Access::*;
         let new = grants(NotAsked, NotAsked);
         for answer in [Allowed, Denied] {
             let answered = grants(answer, NotAsked);
-            assert!(answered_microphone_prompt(&new, &answered));
+            assert!(was_answered(&new, &answered));
             // Without a prompt, because macOS had the answer.
-            assert!(!answered_microphone_prompt(&answered, &answered));
-            assert!(!answered_microphone_prompt(
-                &answered,
-                &grants(answer, Denied)
-            ));
+            assert!(!was_answered(&answered, &answered));
+            assert!(!was_answered(&answered, &grants(answer, Denied)));
         }
         // Nobody answered.
-        assert!(!answered_microphone_prompt(&new, &new));
-        assert!(!answered_microphone_prompt(&new, &grants(NotAsked, Denied)));
-        // The microphone is not needed.
-        assert!(!answered_microphone_prompt(&[], &[]));
+        assert!(!was_answered(&new, &new));
+        assert!(!was_answered(&new, &grants(NotAsked, Denied)));
     }
 
     /// Returns how often Settings took the focus and how often it was looked at. Another app comes

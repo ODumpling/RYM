@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type CSSProperties, useEffect, useState } from "react";
+import { clock, loudness } from "../sound";
 
 /** Mirrors `Sound` in src-tauri/src/overlay.rs. */
 type Sound = { seconds: number; peak: number };
@@ -43,13 +44,3 @@ export function Recording({ mode }: { mode: string | null }) {
   );
 }
 
-/** A quiet room is near 0 and speech close to the microphone near 1. */
-function loudness(peak: number) {
-  const decibels = 20 * Math.log10(peak);
-  return Math.min(1, Math.max(0, (decibels + 50) / 45));
-}
-
-function clock(seconds: number) {
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
