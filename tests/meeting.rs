@@ -19,12 +19,35 @@ struct Hardware(Arc<Mutex<State>>);
 struct State {
     /// The device that each track would open, and its level.
     devices: HashMap<Track, (u64, f32)>,
-    open: Vec<(Track, f32, Sink)>,
+    open: Vec<Source>,
     next: u64,
     opened: usize,
     stalled: bool,
     /// How long the microphone takes to close.
     closing: Duration,
+    /// The microphones have a third of the usual sample rate.
+    slow: bool,
+    /// An app plays, or keeps its output open.
+    playing: bool,
+    /// The number of the first input that hears the system audio. The ones before it are stuck.
+    working: usize,
+}
+
+struct Source {
+    number: usize,
+    track: Track,
+    level: f32,
+    sink: Sink,
+}
+
+impl State {
+    fn rate(&self, track: Track) -> u32 {
+        if self.slow && track == Track::Microphone {
+            16_000
+        } else {
+            48_000
+        }
+    }
 }
 
 impl Hardware {
@@ -40,9 +63,13 @@ impl Hardware {
                 let to = HostTime::now();
                 let count = (to - from).as_nanos() as usize * 48 / 1_000_000;
                 let state = state.lock().unwrap();
-                for (_, level, sink) in &state.open {
+                for source in &state.open {
                     if !state.stalled {
-                        sink.hear(from, vec![*level; count]);
+                        let count = count * state.rate(source.track) as usize / 48_000;
+                        let is_stuck =
+                            source.track == Track::System && source.number < state.working;
+                        let level = if is_stuck { 0.0 } else { source.level };
+                        source.sink.hear(from, vec![level; count]);
                     }
                 }
                 drop(state);
@@ -73,7 +100,14 @@ impl Hardware {
     }
 
     fn open(&self) -> Vec<Track> {
-        let mut open: Vec<_> = self.0.lock().unwrap().open.iter().map(|it| it.0).collect();
+        let mut open: Vec<_> = self
+            .0
+            .lock()
+            .unwrap()
+            .open
+            .iter()
+            .map(|it| it.track)
+            .collect();
         open.sort();
         open
     }
@@ -87,7 +121,7 @@ impl Hardware {
     }
 }
 
-struct Guard(Hardware, Track);
+struct Guard(Hardware, Track, usize);
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -95,13 +129,19 @@ impl Drop for Guard {
         if self.1 == Track::Microphone {
             thread::sleep(closing);
         }
-        self.0.0.lock().unwrap().open.retain(|it| it.0 != self.1);
+        self.0
+            .0
+            .lock()
+            .unwrap()
+            .open
+            .retain(|it| it.number != self.2);
     }
 }
 
 impl Inputs for Hardware {
     fn current(&mut self, track: Track) -> Option<u64> {
-        Some(self.0.lock().unwrap().devices.get(&track)?.0)
+        let state = self.0.lock().unwrap();
+        Some(state.devices.get(&track)?.0 << 32 | u64::from(state.rate(track)))
     }
 
     fn open(&mut self, track: Track, sink: Sink) -> Result<Opened> {
@@ -110,12 +150,22 @@ impl Inputs for Hardware {
         let Some((id, level)) = state.devices.get(&track).copied() else {
             bail!("nothing is connected");
         };
-        state.open.push((track, level, sink));
+        let number = state.opened;
+        state.open.push(Source {
+            number,
+            track,
+            level,
+            sink,
+        });
         Ok(Opened {
             name: format!("device {id}"),
-            rate: 48_000,
-            guard: Box::new(Guard(self.clone(), track)),
+            rate: state.rate(track),
+            guard: Box::new(Guard(self.clone(), track, number)),
         })
+    }
+
+    fn is_playing(&mut self) -> bool {
+        self.0.lock().unwrap().playing
     }
 }
 
@@ -303,6 +353,82 @@ fn a_new_default_input_is_followed() {
     assert_eq!(covered(&events, Track::System).len(), 1);
 }
 
+/// The open input goes on with the new rate, as Core Audio does. Read with the old one, its sound is
+/// too fast and has holes, or it is too slow.
+#[test]
+fn a_new_sample_rate_never_mixes_with_the_old_one() {
+    let hardware = Hardware::new();
+    let (meeting, events) = hardware.meeting(&[Track::Microphone]);
+    for slow in [true, false] {
+        wait(400);
+        hardware.0.lock().unwrap().slow = slow;
+    }
+    wait(400);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    let dropped = |event: &&Event| matches!(event, Event::Dropped { .. });
+    assert_eq!(events.iter().filter(dropped).count(), 0, "{events:?}");
+    assert_eq!(
+        whys(&events, Track::Microphone),
+        [Why::InputChanged, Why::InputChanged, Why::Stopped]
+    );
+    let spans = covered(&events, Track::Microphone);
+    for pair in spans.windows(2) {
+        let gap = pair[1].0 - pair[0].1;
+        assert!(gap < Duration::from_millis(100), "{gap:?}");
+    }
+}
+
+/// The system audio goes on, but as nothing or in pieces, while the user still hears the app.
+#[test]
+fn a_stuck_system_audio_is_opened_again_without_a_hole() {
+    let hardware = Hardware::new();
+    hardware.0.lock().unwrap().playing = true;
+    let (meeting, events) = hardware.meeting(&BOTH);
+    wait(400);
+    let stuck = HostTime::now();
+    let opened = hardware.opened();
+    hardware.0.lock().unwrap().working = opened + 1;
+    wait(1900);
+    assert_eq!(hardware.opened(), opened + 1);
+    assert_eq!(hardware.open(), BOTH, "the old one is released");
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    assert_eq!(covered(&events, Track::System).len(), 1);
+    assert_eq!(whys(&events, Track::System), [Why::Stopped]);
+    let sound = of(&events, Track::System);
+    assert!(
+        !sound
+            .iter()
+            .any(|event| matches!(event, Event::Dropped { .. })),
+        "a hole"
+    );
+    let back = sound.iter().find_map(|event| match event {
+        Event::Audio(buffer) if buffer.at > stuck + Duration::from_millis(300) => {
+            (buffer.peak() > 0.4).then_some(buffer.at)
+        }
+        _ => None,
+    });
+    let lost = back.expect("the sound never came back") - stuck;
+    assert!(lost < Duration::from_millis(1500), "{lost:?}");
+}
+
+#[test]
+fn a_real_silence_is_looked_at_less_and_less() {
+    let hardware = Hardware::new();
+    hardware.connect(Track::System, 0.0);
+    let (meeting, events) = hardware.meeting(&[Track::System]);
+    wait(1500);
+    assert_eq!(hardware.opened(), 1, "nothing plays");
+    hardware.0.lock().unwrap().playing = true;
+    wait(4500);
+    // After 1 s and 2 s more.
+    assert_eq!(hardware.opened(), 3);
+    meeting.stop();
+    let events: Vec<_> = events.collect();
+    assert_eq!(covered(&events, Track::System).len(), 1);
+}
+
 #[test]
 fn a_lost_input_is_reported_once_and_comes_back() {
     let hardware = Hardware::new();
@@ -383,7 +509,7 @@ fn a_long_silence_is_reported_until_something_is_heard() {
     hardware.connect(Track::System, 0.0);
     let (meeting, events) = hardware.meeting(&[Track::System]);
     wait(10_500);
-    hardware.0.lock().unwrap().open[0].1 = 0.5;
+    hardware.0.lock().unwrap().open[0].level = 0.5;
     wait(400);
     meeting.stop();
     let events: Vec<_> = events
@@ -422,6 +548,10 @@ fn a_reader_that_is_stuck_costs_sound_and_not_memory() {
                 rate: 16_000,
                 guard: Box::new(self.0.take()),
             })
+        }
+
+        fn is_playing(&mut self) -> bool {
+            false
         }
     }
     let (meeting, events) = Meeting::start(Box::new(Flood(None)), &[Track::System]);

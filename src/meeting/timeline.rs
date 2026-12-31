@@ -37,6 +37,12 @@ impl Timeline {
         })
     }
 
+    /// Takes over from another input, whose sound went to `end`.
+    pub fn go_on_from(&mut self, end: HostTime) {
+        self.start = end;
+        self.end = Some(end);
+    }
+
     pub fn end_at(&mut self, stop: HostTime) {
         self.stop = Some(stop);
     }

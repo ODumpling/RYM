@@ -5,6 +5,7 @@
 
 mod core_audio;
 mod queue;
+mod stuck;
 mod timeline;
 
 use std::collections::VecDeque;
@@ -20,6 +21,7 @@ use anyhow::Result;
 pub use self::core_audio::{CoreAudio, ask_for_system_audio};
 pub use self::queue::Events;
 use self::queue::Queue;
+use self::stuck::Watch;
 use self::timeline::{Piece, Timeline};
 use crate::audio::Clip;
 use crate::engine::caught;
@@ -151,6 +153,9 @@ pub trait Inputs: Send {
 
     /// Starts an input. Dropping it stops the sound and releases everything.
     fn open(&mut self, track: Track, sink: Sink) -> Result<Opened>;
+
+    /// Whether any app plays, so that the system audio should have sound.
+    fn is_playing(&mut self) -> bool;
 }
 
 pub struct Opened {
@@ -213,6 +218,8 @@ impl Meeting {
         let tracks = tracks.iter().map(|track| Channel {
             track: *track,
             input: None,
+            next: None,
+            watch: Watch::new(),
             off: None,
             tried: None,
         });
@@ -294,6 +301,10 @@ struct Recorder {
 struct Channel {
     track: Track,
     input: Option<Input>,
+    /// Takes over once it has sound, so that nothing is missing between the two.
+    next: Option<Input>,
+    /// Of the system audio only.
+    watch: Watch,
     /// Why there is no sound, as the last event said.
     off: Option<Why>,
     tried: Option<Instant>,
@@ -324,7 +335,11 @@ impl Recorder {
         let mut checked = Instant::now();
         loop {
             match self.mail.next(CHECK.saturating_sub(checked.elapsed())) {
-                Some(Message::Sound { input, at, samples }) => self.hear(input, at, &samples),
+                Some(Message::Sound { input, at, samples }) => {
+                    if !self.hear(input, at, &samples) {
+                        self.follow(HostTime::now(), false);
+                    }
+                }
                 Some(Message::User(Command::Stop, at)) => {
                     for index in 0..self.tracks.len() {
                         self.turn_off(index, at, Why::Stopped);
@@ -366,6 +381,7 @@ impl Recorder {
             let device = self.inputs.current(track);
             if let Some(input) = &self.tracks[index].input {
                 let Some(why) = input.fault(device) else {
+                    self.renew_if_stuck(index, device);
                     continue;
                 };
                 self.turn_off(index, HostTime::now(), why);
@@ -380,6 +396,56 @@ impl Recorder {
     }
 
     fn turn_on(&mut self, index: usize, device: Option<u64>) {
+        let opened = self.open(index, device);
+        self.tracks[index].tried = Some(Instant::now());
+        match opened {
+            Ok(input) => {
+                self.tracks[index].input = Some(input);
+                self.tracks[index].watch = Watch::new();
+            }
+            Err(error) => self.show_off(index, HostTime::now(), Why::Lost(format!("{error:#}"))),
+        }
+    }
+
+    /// Opens the system audio again beside the open one, which may have lost the sound of an app. If
+    /// that fails, the open one goes on until the next time.
+    fn renew_if_stuck(&mut self, index: usize, device: Option<u64>) {
+        let Channel { track, watch, .. } = &self.tracks[index];
+        if *track == Track::System && watch.suspects() && self.inputs.is_playing() {
+            self.tracks[index].next = self.open(index, device).ok();
+            self.tracks[index].watch.renew();
+        }
+    }
+
+    /// The new input has sound from `at` on, so the old one can go.
+    fn take_over(&mut self, index: usize, at: HostTime) {
+        let Some(old) = &mut self.tracks[index].input else {
+            return;
+        };
+        let id = old.id;
+        old.guard = Box::new(());
+        old.timeline.end_at(at);
+        for (at, samples) in self.mail.sound_of(id) {
+            self.hear(id, at, &samples);
+        }
+        let Channel { input, next, .. } = &mut self.tracks[index];
+        let (Some(old), Some(mut new)) = (input, next.take()) else {
+            return;
+        };
+        let rest = old.timeline.finish();
+        if let Some(end) = old.timeline.end() {
+            new.timeline.go_on_from(end);
+        }
+        self.give(index, rest);
+        self.tracks[index].input = self.tracks[index].input.take().map(|old| Input {
+            is_on: old.is_on,
+            quiet_since: old.quiet_since,
+            silent: old.silent,
+            ..new
+        });
+    }
+
+    fn open(&mut self, index: usize, device: Option<u64>) -> Result<Input> {
         let track = self.tracks[index].track;
         self.last_input += 1;
         let sink = Sink {
@@ -388,32 +454,24 @@ impl Recorder {
             messages: self.messages.clone(),
         };
         let from = HostTime::now();
-        let opened = caught(|| self.inputs.open(track, sink)).and_then(|opened| {
-            let timeline = Timeline::new(opened.rate, from)?;
-            Ok((opened, timeline))
-        });
-        self.tracks[index].tried = Some(Instant::now());
-        match opened {
-            Ok((opened, timeline)) => {
-                self.tracks[index].input = Some(Input {
-                    id: self.last_input,
-                    device,
-                    name: opened.name,
-                    timeline,
-                    is_on: false,
-                    opened: HostTime::now(),
-                    quiet_since: None,
-                    silent: false,
-                    guard: opened.guard,
-                });
-            }
-            Err(error) => self.show_off(index, HostTime::now(), Why::Lost(format!("{error:#}"))),
-        }
+        let opened = caught(|| self.inputs.open(track, sink))?;
+        Ok(Input {
+            id: self.last_input,
+            device,
+            name: opened.name,
+            timeline: Timeline::new(opened.rate, from)?,
+            is_on: false,
+            opened: HostTime::now(),
+            quiet_since: None,
+            silent: false,
+            guard: opened.guard,
+        })
     }
 
     /// Releases the input, then gives out what it heard until `at`.
     fn turn_off(&mut self, index: usize, at: HostTime, why: Why) {
         let mut end = at;
+        self.tracks[index].next = None;
         if let Some(input) = &mut self.tracks[index].input {
             let id = input.id;
             // No more sound arrives once this is gone.
@@ -446,17 +504,32 @@ impl Recorder {
         }
     }
 
-    fn hear(&mut self, id: u64, at: HostTime, samples: &[f32]) {
+    /// Returns whether this sound still comes from what the track should record. After a new sample
+    /// rate, the open input goes on with that one, and its sound would be too fast or too slow.
+    fn hear(&mut self, id: u64, at: HostTime, samples: &[f32]) -> bool {
         self.waiting.fetch_sub(1, Ordering::Relaxed);
         // Sound of an input that has closed is of no use.
         for index in 0..self.tracks.len() {
-            if let Some(input) = &mut self.tracks[index].input
+            let track = self.tracks[index].track;
+            let next = &self.tracks[index].next;
+            if next.as_ref().is_some_and(|next| next.id == id) {
+                self.take_over(index, at);
+            }
+            let Channel { input, watch, .. } = &mut self.tracks[index];
+            if let Some(input) = input
                 && input.id == id
             {
+                if self.inputs.current(track) != input.device {
+                    return false;
+                }
+                if track == Track::System {
+                    watch.hear(at, samples);
+                }
                 let pieces = input.timeline.hear(at, samples);
                 self.give(index, pieces);
             }
         }
+        true
     }
 
     fn give(&mut self, index: usize, pieces: Vec<Piece>) {

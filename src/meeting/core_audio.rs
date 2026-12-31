@@ -17,12 +17,14 @@ use objc2::{Message, msg_send};
 use objc2_core_audio::{
     AudioDeviceCreateIOProcIDWithBlock, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID,
     AudioDeviceStart, AudioDeviceStop, AudioHardwareCreateAggregateDevice,
-    AudioHardwareDestroyAggregateDevice, AudioObjectGetPropertyData, AudioObjectID,
-    AudioObjectPropertyAddress, AudioObjectPropertySelector, kAudioAggregateDeviceIsPrivateKey,
-    kAudioAggregateDeviceNameKey, kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey,
+    AudioHardwareDestroyAggregateDevice, AudioObjectGetPropertyData,
+    AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
+    AudioObjectPropertySelector, kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,
+    kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey,
     kAudioDevicePropertyNominalSampleRate, kAudioHardwarePropertyDefaultInputDevice,
-    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
-    kAudioObjectSystemObject, kAudioObjectUnknown, kAudioSubTapUIDKey,
+    kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
+    kAudioObjectUnknown, kAudioProcessPropertyIsRunningOutput, kAudioSubTapUIDKey,
 };
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
@@ -116,6 +118,14 @@ impl Inputs for CoreAudio {
                 })
             }
         }
+    }
+
+    fn is_playing(&mut self) -> bool {
+        let processes = list(SYSTEM, kAudioHardwarePropertyProcessObjectList);
+        processes.into_iter().any(|process| {
+            let runs = unsafe { get(process, kAudioProcessPropertyIsRunningOutput, 0u32) };
+            runs.is_ok_and(|runs| runs == 1)
+        })
     }
 }
 
@@ -317,11 +327,7 @@ unsafe fn get<T>(
     selector: AudioObjectPropertySelector,
     mut value: T,
 ) -> Result<T> {
-    let address = AudioObjectPropertyAddress {
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
+    let address = global(selector);
     let mut size = size_of::<T>() as u32;
     ok(unsafe {
         AudioObjectGetPropertyData(
@@ -334,6 +340,46 @@ unsafe fn get<T>(
         )
     })?;
     Ok(value)
+}
+
+/// The objects in a property, or none if it cannot be read.
+fn list(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Vec<AudioObjectID> {
+    let address = global(selector);
+    let mut size = 0;
+    let read = unsafe {
+        AudioObjectGetPropertyDataSize(
+            object,
+            NonNull::from(&address),
+            0,
+            null(),
+            NonNull::from(&mut size),
+        )
+    };
+    let mut objects = vec![kAudioObjectUnknown; size as usize / size_of::<AudioObjectID>()];
+    let Some(first) = objects.first_mut().filter(|_| read == 0) else {
+        return Vec::new();
+    };
+    let read = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&address),
+            0,
+            null(),
+            NonNull::from(&mut size),
+            NonNull::from(first).cast(),
+        )
+    };
+    let count = if read == 0 { size as usize } else { 0 } / size_of::<AudioObjectID>();
+    objects.truncate(count);
+    objects
+}
+
+fn global(selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    }
 }
 
 fn ok(status: i32) -> Result<()> {
