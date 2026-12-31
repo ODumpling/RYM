@@ -35,7 +35,7 @@ fn main() -> Result<()> {
         return Ok(());
     };
     let store = Store::new(rym::data_dir()?.join("settings"));
-    let app = tauri::Builder::default()
+    let mut app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ShortcutSettings::load(&store))
         .manage(store)
@@ -71,7 +71,6 @@ fn main() -> Result<()> {
             permissions::open_permission,
         ])
         .setup(|app| {
-            app.set_activation_policy(ActivationPolicy::Accessory);
             tray::create(app.handle())?;
             overlay::create(app.handle())?;
             history::create(app.handle())?;
@@ -80,6 +79,8 @@ fn main() -> Result<()> {
             Ok(())
         })
         .build(tauri::generate_context!())?;
+    // Not in `setup`, which is after the launch: an app with a Dock icon can take the keyboard then.
+    app.set_activation_policy(ActivationPolicy::Accessory);
     app.run(|app, event| match event {
         // Without a code, this is the last window closing. Dictation goes on without one.
         RunEvent::ExitRequested {
