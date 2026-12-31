@@ -114,7 +114,20 @@ impl History {
         match event {
             Event::Transcribed { take, text, .. } => {
                 let text = text.clone();
-                takes.delivering = Some((*take, Entry { time: now(), text }));
+                let entry = Entry {
+                    time: now(),
+                    text,
+                    original: None,
+                };
+                takes.delivering = Some((*take, entry));
+            }
+            Event::Formatted { take, text, .. } => {
+                if let Some((delivering, entry)) = &mut takes.delivering
+                    && delivering == take
+                    && entry.text != *text
+                {
+                    entry.original = Some(std::mem::replace(&mut entry.text, text.clone()));
+                }
             }
             Event::Delivered { take, .. } | Event::Failed { take, .. } => {
                 let ended = takes
@@ -267,9 +280,9 @@ mod tests {
     use std::sync::mpsc::{Receiver, Sender};
     use std::time::Duration;
 
-    use anyhow::bail;
+    use anyhow::{anyhow, bail};
     use rym::audio::Clip;
-    use rym::engine::Engine;
+    use rym::engine::{Engine, Stage};
     use rym::mode::Mode;
     use rym::paste::{Delivery, Skipped};
 
@@ -450,6 +463,68 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_transcript_of_a_formatted_text_also_in_an_older_file() {
+        let mut data = Data::new("history-formatted");
+        data.change(Change::Enable(true));
+        data.dictate(&["plain"], confirmed);
+        // A file from before there were modes.
+        let path = data.dir.join("history.sqlite3");
+        data.history.release();
+        let file = rusqlite::Connection::open(&path).unwrap();
+        file.execute_batch("DROP TABLE originals").unwrap();
+        drop(file);
+        data.restart();
+
+        let take = |number, said: &str, formatted: Option<&str>, end| {
+            let (take, latency) = (TakeId(number), Duration::ZERO);
+            data.history.on(&Event::Transcribed {
+                take,
+                text: said.into(),
+                mode: Mode::Plain,
+                latency,
+            });
+            data.history.on(&Event::Formatting { take });
+            if let Some(text) = formatted {
+                let text = text.into();
+                data.history.on(&Event::Formatted {
+                    take,
+                    text,
+                    latency,
+                });
+            }
+            data.history.on(&end);
+        };
+        let delivered = |take| Event::Delivered {
+            take: TakeId(take),
+            delivery: Delivery::Confirmed,
+            latency: Duration::ZERO,
+        };
+        take(1, "said", Some("written"), delivered(1));
+        take(2, "same", Some("same"), delivered(2));
+        let failed = Event::Failed {
+            take: TakeId(3),
+            stage: Stage::Formatting,
+            error: anyhow!("no model"),
+        };
+        take(3, "not formatted", None, failed);
+        take(4, "stopped", None, Event::Cancelled { take: TakeId(4) });
+
+        data.restart();
+        let entries = data.history.shared.current().database.search("", 10);
+        let entries: Vec<_> = entries.unwrap();
+        let texts = entries.iter().map(|e| (&*e.text, e.original.as_deref()));
+        assert_eq!(
+            texts.collect::<Vec<_>>(),
+            [
+                ("not formatted", None),
+                ("same", None),
+                ("written", Some("said")),
+                ("plain", None)
+            ]
+        );
+    }
+
+    #[test]
     fn finds_words_by_their_start() {
         let data = Data::new("history-search");
         data.change(Change::Enable(true));
@@ -492,7 +567,13 @@ mod tests {
             for number in 0..500 {
                 let text = words(number);
                 let time = time(number);
-                database.insert(&Entry { time, text }).unwrap();
+                let original = Some(format!("original{number:05}"));
+                let entry = Entry {
+                    time,
+                    text,
+                    original,
+                };
+                database.insert(&entry).unwrap();
             }
         }
         assert!(on_disk(&data, "omega00250"));
@@ -504,6 +585,8 @@ mod tests {
             let kept = number % 50 != 0;
             let word = format!("omega{number:05}");
             assert_eq!(data.found(&word).len(), usize::from(kept), "{word}");
+            assert_eq!(on_disk(&data, &word), kept, "{word}");
+            let word = format!("original{number:05}");
             assert_eq!(on_disk(&data, &word), kept, "{word}");
         }
 

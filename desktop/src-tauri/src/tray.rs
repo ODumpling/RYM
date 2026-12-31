@@ -9,6 +9,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, Wry, include_image};
 
 use crate::dictation::{self, Dictation};
+use crate::formatting::LastTranscript;
 use crate::modes::{self, Modes};
 use crate::show_settings;
 use crate::status::Status;
@@ -20,6 +21,7 @@ struct Tray {
     icon: TrayIcon,
     status: MenuItem<Wry>,
     modes: Submenu<Wry>,
+    copy: MenuItem<Wry>,
     pause: MenuItem<Wry>,
 }
 
@@ -28,12 +30,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let status = item("status", "", false, None)?;
     let pause = item("pause", "Pause", false, None)?;
     let modes = Submenu::new(app, "", true)?;
+    let copy = item("copy", "Copy Last Transcript", false, None)?;
     let menu = Menu::with_items(
         app,
         &[
             &status,
             &PredefinedMenuItem::separator(app)?,
             &modes,
+            &copy,
             &pause,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
             &PredefinedMenuItem::separator(app)?,
@@ -47,6 +51,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 let paused = app.state::<Dictation>().status() == Status::Paused;
                 dictation::pause(app, !paused);
             }
+            "copy" => app.state::<LastTranscript>().copy(),
             "settings" => show_settings(app),
             "quit" => app.exit(0),
             id => {
@@ -73,6 +78,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         icon,
         status,
         modes,
+        copy,
         pause,
     });
     show_modes(app, &app.state::<Modes>().current());
@@ -113,11 +119,13 @@ pub fn show(app: &AppHandle, status: &Status) {
         _ => "Pause",
     };
     let tray = app.state::<Tray>();
+    let can_copy = app.state::<LastTranscript>().exists();
     let shown = tray
         .icon
         .set_icon_templated(Some(icon))
         .and_then(|()| tray.icon.set_tooltip(Some(format!("RYM: {text}"))))
         .and_then(|()| tray.status.set_text(text))
+        .and_then(|()| tray.copy.set_enabled(can_copy))
         .and_then(|()| tray.pause.set_text(action))
         .and_then(|()| tray.pause.set_enabled(can_pause));
     if let Err(error) = shown {

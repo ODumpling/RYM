@@ -5,28 +5,44 @@ use std::time::Instant;
 
 use rym::audio::Level;
 use rym::engine::{Event, Stage, TakeId};
+use rym::mode::Mode;
 use rym::paste::{Delivery, Skipped};
 use serde::Serialize;
 
 /// The takes that still have something to show. The newest one is shown, so an older take can never
-/// hide it.
+/// hide it. Only one that waits for its turn gives way to the formatting that it waits for, which the
+/// user can cancel.
 #[derive(Default)]
 pub struct Takes(BTreeMap<TakeId, Take>);
 
 enum Take {
-    Recording { since: Instant, level: Level },
+    Recording {
+        since: Instant,
+        level: Level,
+    },
     Transcribing,
-    Pasting { text: String },
+    /// The text is the transcript.
+    Formatting {
+        text: String,
+    },
+    Pasting {
+        text: String,
+        /// There is nothing to apply the mode of the take, so the text is the transcript.
+        unformatted: bool,
+    },
     Ended(Notice),
 }
 
 enum Notice {
     NoSpeech,
+    Unformatted,
     /// The text has usually arrived, because many apps do not show their text to others.
     Unconfirmed {
         text: String,
+        unformatted: bool,
     },
     NotPasted {
+        title: &'static str,
         reason: String,
         text: String,
     },
@@ -43,6 +59,7 @@ pub enum View {
     Hidden,
     Recording,
     Transcribing,
+    Formatting,
     Pasting,
     #[serde(rename_all = "camelCase")]
     Notice {
@@ -53,6 +70,11 @@ pub enum View {
         brief: bool,
     },
 }
+
+const UNFORMATTED: &str = "RYM cannot apply modes yet, so this is the plain transcript.";
+
+/// After a transcript that was not pasted.
+const RECOVERY: &str = "RYM pasted nothing. You can copy the plain transcript.";
 
 impl Takes {
     pub fn on(&mut self, event: &Event) {
@@ -70,29 +92,50 @@ impl Takes {
             Event::Transcribing { take, .. } => {
                 self.0.insert(*take, Take::Transcribing);
             }
-            Event::Transcribed { take, text, .. } => {
+            Event::Transcribed {
+                take, text, mode, ..
+            } => {
                 let text = text.clone();
-                self.0.insert(*take, Take::Pasting { text });
+                let unformatted = *mode != Mode::Plain;
+                self.0.insert(*take, Take::Pasting { text, unformatted });
+            }
+            Event::Formatting { take } => {
+                let (text, _) = self.take_text(*take);
+                self.0.insert(*take, Take::Formatting { text });
+            }
+            Event::Formatted { take, text, .. } => {
+                let text = text.clone();
+                let unformatted = false;
+                self.0.insert(*take, Take::Pasting { text, unformatted });
             }
             Event::Cancelled { take } => {
-                self.0.remove(take);
+                if let Some(Take::Formatting { text }) = self.0.remove(take) {
+                    let notice = Notice::NotPasted {
+                        title: "Formatting cancelled",
+                        reason: RECOVERY.into(),
+                        text,
+                    };
+                    self.end(*take, notice);
+                }
             }
             Event::NoSpeech { take } => self.end(*take, Notice::NoSpeech),
             Event::Delivered { take, delivery, .. } => {
-                let text = self.take_text(*take);
+                let (text, unformatted) = self.take_text(*take);
                 let not_pasted = |reason: &str| Notice::NotPasted {
+                    title: "Not pasted",
                     reason: reason.into(),
                     text: text.clone(),
                 };
                 let notice = match delivery {
+                    Delivery::Confirmed if unformatted => Notice::Unformatted,
                     Delivery::Confirmed => return,
                     Delivery::Skipped(Skipped::FocusChanged) => {
-                        not_pasted("The focus moved while you dictated.")
+                        not_pasted("The focus moved before the text was ready.")
                     }
                     Delivery::Skipped(Skipped::SecureField) => {
                         not_pasted("RYM does not paste into password fields.")
                     }
-                    Delivery::Unconfirmed => Notice::Unconfirmed { text },
+                    Delivery::Unconfirmed => Notice::Unconfirmed { text, unformatted },
                 };
                 self.end(*take, notice);
             }
@@ -102,9 +145,15 @@ impl Takes {
                 let notice = match stage {
                     Stage::Capture => failed("Could not record", reason),
                     Stage::Transcription => failed("Could not transcribe", reason),
+                    Stage::Formatting => Notice::NotPasted {
+                        title: "Could not format",
+                        reason: format!("{reason} {RECOVERY}"),
+                        text: self.take_text(*take).0,
+                    },
                     Stage::Delivery => Notice::NotPasted {
+                        title: "Not pasted",
                         reason,
-                        text: self.take_text(*take),
+                        text: self.take_text(*take).0,
                     },
                 };
                 self.end(*take, notice);
@@ -117,24 +166,39 @@ impl Takes {
         self.0.insert(take, Take::Ended(notice));
     }
 
-    fn take_text(&mut self, take: TakeId) -> String {
+    /// The text, and whether it lacks its formatting.
+    fn take_text(&mut self, take: TakeId) -> (String, bool) {
         match self.0.remove(&take) {
-            Some(Take::Pasting { text }) => text,
-            _ => String::new(),
+            Some(Take::Pasting { text, unformatted }) => (text, unformatted),
+            Some(Take::Formatting { text }) => (text, true),
+            _ => (String::new(), false),
         }
     }
 
-    pub fn newest(&self) -> Option<TakeId> {
-        Some(*self.0.last_key_value()?.0)
+    fn current(&self) -> Option<(&TakeId, &Take)> {
+        let newest = self.0.last_key_value()?;
+        let mut takes = self.0.iter();
+        match newest.1 {
+            Take::Transcribing => takes
+                .find(|(_, take)| matches!(take, Take::Formatting { .. }))
+                .or(Some(newest)),
+            _ => Some(newest),
+        }
+    }
+
+    /// The take of the view.
+    pub fn shown(&self) -> Option<TakeId> {
+        Some(*self.current()?.0)
     }
 
     pub fn view(&self) -> View {
-        let Some((_, take)) = self.0.last_key_value() else {
+        let Some((_, take)) = self.current() else {
             return View::Hidden;
         };
         let notice = match take {
             Take::Recording { .. } => return View::Recording,
             Take::Transcribing => return View::Transcribing,
+            Take::Formatting { .. } => return View::Formatting,
             Take::Pasting { .. } => return View::Pasting,
             Take::Ended(notice) => notice,
         };
@@ -143,11 +207,15 @@ impl Takes {
                 "No speech heard",
                 "If you spoke, check the microphone in System Settings > Sound.",
             ),
+            Notice::Unformatted => ("Pasted without the mode", UNFORMATTED),
+            Notice::Unconfirmed {
+                unformatted: true, ..
+            } => ("Paste not confirmed", UNFORMATTED),
             Notice::Unconfirmed { .. } => (
                 "Paste not confirmed",
                 "RYM cannot tell whether the text arrived.",
             ),
-            Notice::NotPasted { reason, .. } => ("Not pasted", reason.as_str()),
+            Notice::NotPasted { title, reason, .. } => (*title, reason.as_str()),
             Notice::Failed { title, reason } => (*title, reason.as_str()),
         };
         View::Notice {
@@ -189,13 +257,16 @@ impl Takes {
 impl Notice {
     fn text(&self) -> Option<&str> {
         match self {
-            Self::Unconfirmed { text } | Self::NotPasted { text, .. } => Some(text),
-            Self::NoSpeech | Self::Failed { .. } => None,
+            Self::Unconfirmed { text, .. } | Self::NotPasted { text, .. } => Some(text),
+            Self::NoSpeech | Self::Unformatted | Self::Failed { .. } => None,
         }
     }
 
     fn is_brief(&self) -> bool {
-        matches!(self, Self::NoSpeech | Self::Unconfirmed { .. })
+        matches!(
+            self,
+            Self::NoSpeech | Self::Unformatted | Self::Unconfirmed { .. }
+        )
     }
 }
 
@@ -204,7 +275,7 @@ mod tests {
     use std::time::Duration;
 
     use anyhow::anyhow;
-    use rym::mode::Mode;
+    use rym::mode::CustomMode;
 
     use super::*;
 
@@ -230,6 +301,33 @@ mod tests {
             take: TakeId(take),
             text: format!("text {take}"),
             mode: Mode::Plain,
+            latency: TIME,
+        }
+    }
+
+    /// Transcribed in a mode of the user.
+    fn custom(take: u64) -> Event {
+        Event::Transcribed {
+            take: TakeId(take),
+            text: format!("text {take}"),
+            mode: Mode::Custom(CustomMode {
+                id: "1".into(),
+                name: "Email".into(),
+                prompt: String::new(),
+                examples: Vec::new(),
+            }),
+            latency: TIME,
+        }
+    }
+
+    fn formatting(take: u64) -> Event {
+        Event::Formatting { take: TakeId(take) }
+    }
+
+    fn formatted(take: u64) -> Event {
+        Event::Formatted {
+            take: TakeId(take),
+            text: format!("formatted {take}"),
             latency: TIME,
         }
     }
@@ -266,10 +364,11 @@ mod tests {
             View::Hidden => return ("", 0),
             View::Recording => "recording",
             View::Transcribing => "transcribing",
+            View::Formatting => "formatting",
             View::Pasting => "pasting",
             View::Notice { title, .. } => title,
         };
-        (view, takes.newest().unwrap().0)
+        (view, takes.shown().unwrap().0)
     }
 
     #[test]
@@ -283,6 +382,10 @@ mod tests {
             (delivered(1, Delivery::Confirmed), ("", 0)),
             (recording(2), ("recording", 2)),
             (Event::Cancelled { take: TakeId(2) }, ("", 0)),
+            (custom(3), ("pasting", 3)),
+            (formatting(3), ("formatting", 3)),
+            (formatted(3), ("pasting", 3)),
+            (delivered(3, Delivery::Confirmed), ("", 0)),
         ] {
             takes.on(&event);
             assert_eq!(shown(&takes), view, "after {event:?}");
@@ -308,6 +411,19 @@ mod tests {
             }
             takes.on(&transcribing(2));
             assert_eq!(shown(&takes), ("transcribing", 2));
+        }
+    }
+
+    #[test]
+    fn a_take_that_waits_does_not_hide_the_formatting_before_it() {
+        let mut takes = after([custom(1), formatting(1)]);
+        for (event, view) in [
+            (recording(2), ("recording", 2)),
+            (transcribing(2), ("formatting", 1)),
+            (failed(1, Stage::Formatting), ("transcribing", 2)),
+        ] {
+            takes.on(&event);
+            assert_eq!(shown(&takes), view, "after {event:?}");
         }
     }
 
@@ -359,6 +475,59 @@ mod tests {
             takes.dismiss(TakeId(1));
             assert_eq!(takes.view(), View::Hidden);
         }
+    }
+
+    #[test]
+    fn a_take_without_its_formatting_offers_the_transcript_and_a_formatted_one_its_text() {
+        let cancelled = || Event::Cancelled { take: TakeId(1) };
+        for (events, title, text, brief) in [
+            (
+                vec![formatting(1), cancelled()],
+                "Formatting cancelled",
+                Some("text 1"),
+                false,
+            ),
+            (
+                vec![formatting(1), failed(1, Stage::Formatting)],
+                "Could not format",
+                Some("text 1"),
+                false,
+            ),
+            (
+                vec![failed(1, Stage::Formatting)],
+                "Could not format",
+                Some("text 1"),
+                false,
+            ),
+            (
+                vec![formatting(1), formatted(1), delivered(1, FOCUS_CHANGED)],
+                "Not pasted",
+                Some("formatted 1"),
+                false,
+            ),
+            (
+                vec![delivered(1, Delivery::Confirmed)],
+                "Pasted without the mode",
+                None,
+                true,
+            ),
+            (
+                vec![delivered(1, Delivery::Unconfirmed)],
+                "Paste not confirmed",
+                Some("text 1"),
+                true,
+            ),
+        ] {
+            let mut takes = after([custom(1)].into_iter().chain(events));
+            assert_eq!(shown(&takes), (title, 1));
+            assert_eq!(takes.text(TakeId(1)), text, "{title}");
+            // The next recording must not take away a text that is nowhere else.
+            takes.on(&recording(2));
+            takes.on(&Event::Cancelled { take: TakeId(2) });
+            assert_eq!(takes.view() == View::Hidden, brief, "{title}");
+        }
+        // The app quits before the paste.
+        assert_eq!(after([custom(1), cancelled()]).view(), View::Hidden);
     }
 
     #[test]

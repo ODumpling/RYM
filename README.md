@@ -77,11 +77,12 @@ curl -L --fail --create-dirs \
 
 ## Run the app
 
-RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [mode](#modes), Pause, Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [mode](#modes), Copy Last Transcript, Pause, Settings and Quit.
 
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
 - While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
+- Copy Last Transcript copies your last dictation as RYM heard it. RYM keeps it in memory until the next one, or until you quit.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
 - A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu. Two quick presses of a Command key open Type to Siri, if it is on.
 - A hands-free modifier key counts when you press and release it alone. Command-C or an Option-click does not start a recording.
@@ -94,7 +95,7 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 
 A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words as RYM hears them, without a language model. In Settings you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
-**RYM cannot apply your modes yet.** It keeps them and you can choose one, but every mode still pastes the plain transcript.
+**RYM cannot apply your modes yet.** It keeps them and you can choose one, but every mode still pastes the plain transcript, and the overlay says so. [What will happen with a language model](docs/formatting.md) is already in place.
 
 - The menu shows the active mode. Choose another one there or in Settings. RYM remembers it.
 - A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives.
@@ -103,7 +104,7 @@ A mode is a writing style, such as notes or a polite email. Plain is built in, c
 
 ### History
 
-RYM keeps no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
+RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If a mode changed the text, it also saves the transcript. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
 
 - They are in `~/Library/Application Support/rym/history.sqlite3`, which RYM does not encrypt. Only your macOS account can read it.
 - If you turn it off, RYM saves nothing new. What it saved stays until you delete it.
@@ -157,7 +158,7 @@ npm run build         # checks the types and builds the frontend
 
 `desktop/src-tauri` is the Rust side and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone.
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of a language model in your own modes.
 
 ## Tests
 
@@ -168,7 +169,7 @@ scripts/test.sh
 This checks everything that can run unattended. It needs the default model and Node, but no permission and no keyboard or window. It dictates the fixture through the real engine and model into a private clipboard. `cargo test --release` alone tests the engine and the command-line tool, and skips the app.
 
 ```sh
-scripts/desktop-test.sh            # everything, about 6 min
+scripts/desktop-test.sh            # everything, about 8 min
 scripts/desktop-test.sh overlay    # one part
 ```
 
@@ -185,6 +186,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `overlay` | The overlay of the app never takes the keyboard |
 | `shortcuts` | Every shortcut key, picked in Settings |
 | `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
+| `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md) |

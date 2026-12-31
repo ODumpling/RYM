@@ -11,7 +11,7 @@ type History = {
 };
 
 /** Mirrors `Entry` in src-tauri/src/history/database.rs. */
-type Entry = { time: number; text: string };
+type Entry = { time: number; text: string; original: string | null };
 
 const PAGE = 50;
 
@@ -31,7 +31,8 @@ export function HistorySection() {
               <div id="history-use">
                 <p>
                   RYM keeps the text and time of each finished dictation on this Mac, even if the
-                  paste failed. It never saves the audio.
+                  paste failed. If a mode changed the text, it also keeps the transcript. It never
+                  saves the audio.
                 </p>
                 <p>Saves to {history.path}</p>
               </div>
@@ -131,7 +132,7 @@ function Dictations(props: { history: History; focusOutside: () => void }) {
                 <p id={`text-${entry.time}`}>{entry.text}</p>
               </div>
               <div className="actions">
-                <Copy entry={entry} />
+                <Copy label="Copy" text={entry.text} time={entry.time} />
                 <button
                   className="delete"
                   aria-describedby={`time-${entry.time} text-${entry.time}`}
@@ -139,6 +140,9 @@ function Dictations(props: { history: History; focusOutside: () => void }) {
                 >
                   Delete
                 </button>
+                {entry.original && (
+                  <Copy label="Copy Transcript" text={entry.original} time={entry.time} />
+                )}
               </div>
             </li>
           ))}
@@ -153,7 +157,7 @@ function Dictations(props: { history: History; focusOutside: () => void }) {
   );
 }
 
-function Copy({ entry }: { entry: Entry }) {
+function Copy({ label, text, time }: { label: string; text: string; time: number }) {
   const [result, setResult] = useState<"Copied" | "Not copied">();
   useEffect(() => {
     if (!result) return;
@@ -167,15 +171,15 @@ function Copy({ entry }: { entry: Entry }) {
       </span>
       <button
         className="copy"
-        aria-describedby={`time-${entry.time} text-${entry.time}`}
+        aria-describedby={`time-${time} text-${time}`}
         onClick={() =>
-          navigator.clipboard.writeText(entry.text).then(
+          navigator.clipboard.writeText(text).then(
             () => setResult("Copied"),
             () => setResult("Not copied"),
           )
         }
       >
-        {result ?? "Copy"}
+        {result ?? label}
       </button>
     </>
   );

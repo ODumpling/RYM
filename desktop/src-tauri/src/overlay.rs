@@ -130,7 +130,7 @@ fn update(app: &AppHandle) {
     let overlay = app.state::<Overlay>();
     let (take, view) = {
         let takes = overlay.takes();
-        (takes.newest().map_or(0, |take| take.0), takes.view())
+        (takes.shown().map_or(0, |take| take.0), takes.view())
     };
     let shown = {
         let mut shown = overlay.shown();
@@ -162,7 +162,7 @@ fn update(app: &AppHandle) {
             }
         }
         // VoiceOver would talk into the recording, and the rest passes too fast to read out.
-        View::Recording | View::Transcribing | View::Pasting => {}
+        View::Recording | View::Transcribing | View::Formatting | View::Pasting => {}
     }
 }
 

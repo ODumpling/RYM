@@ -215,6 +215,14 @@ textarea {
   min-width: 92px;
 }
 
+/* A third button goes below the others, so that the text keeps its width. */
+.entries .actions {
+  flex-wrap: wrap;
+  align-content: start;
+  justify-content: flex-end;
+  max-width: 190px;
+}
+
 .note {
   margin: 8px 12px 0;
   color: var(--secondary);

@@ -303,6 +303,7 @@ mod tests {
 
     use rym::audio::Clip;
     use rym::engine::{Engine, Event};
+    use rym::format::Formatter;
     use rym::paste::Delivery;
     use serde_json::{Value, json};
 
@@ -543,9 +544,12 @@ mod tests {
         let clip = Clip::from_interleaved(&[0.0; 1600], 1, Clip::RATE).unwrap();
         let (go, transcribed) = channel();
         let active = modes.clone();
-        let (engine, events) = Engine::with_modes(
+        let (engine, events) = Engine::with_formatter(
             Box::new(clip),
-            move || active.active(),
+            Formatter {
+                mode: Box::new(move || active.active()),
+                ..Default::default()
+            },
             move |_: &Clip| Ok(transcribed.recv()?),
             || |_: &str| Ok(Delivery::Confirmed),
         );

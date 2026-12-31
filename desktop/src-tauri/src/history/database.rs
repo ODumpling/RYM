@@ -20,6 +20,11 @@ const SCHEMA: &str = "
     COMMIT;
 ";
 
+/// What the user said, for each dictation that a language model changed. Apart from the text, so that
+/// a file from before there were modes needs no conversion.
+const ORIGINALS: &str =
+    "CREATE TABLE IF NOT EXISTS originals (time INTEGER PRIMARY KEY, text TEXT NOT NULL)";
+
 /// The file exists only while it has something to keep.
 pub struct Database {
     path: PathBuf,
@@ -31,6 +36,8 @@ pub struct Entry {
     /// Milliseconds since 1970. No two entries have the same time.
     pub time: i64,
     pub text: String,
+    /// The transcript, if `text` is not the same.
+    pub original: Option<String>,
 }
 
 impl Database {
@@ -58,11 +65,18 @@ impl Database {
         while taken.query_row([time], |row| row.get(0))? {
             time += 1;
         }
-        connection.execute(
+        let saving = connection.unchecked_transaction()?;
+        saving.execute(
             "INSERT INTO dictations(rowid, text) VALUES (?1, ?2)",
             params![time, entry.text],
         )?;
-        Ok(())
+        if let Some(original) = &entry.original {
+            saving.execute(
+                "INSERT INTO originals(time, text) VALUES (?1, ?2)",
+                params![time, original],
+            )?;
+        }
+        Ok(saving.commit()?)
     }
 
     /// The newest entries that have a word starting with each word of `query`.
@@ -80,12 +94,14 @@ impl Database {
             false => ("dictations MATCH ?1", words.join(" ")),
         };
         let mut select = connection.prepare(&format!(
-            "SELECT rowid, text FROM dictations WHERE {filter} ORDER BY rowid DESC LIMIT ?2"
+            "SELECT rowid, text, (SELECT text FROM originals WHERE time = dictations.rowid)
+             FROM dictations WHERE {filter} ORDER BY rowid DESC LIMIT ?2"
         ))?;
         let entries = select.query_map(params![query, limit], |row| {
             Ok(Entry {
                 time: row.get(0)?,
                 text: row.get(1)?,
+                original: row.get(2)?,
             })
         })?;
         Ok(entries.collect::<rusqlite::Result<_>>()?)
@@ -96,7 +112,10 @@ impl Database {
             return Ok(());
         }
         let connection = self.open()?;
-        connection.execute("DELETE FROM dictations WHERE rowid = ?1", [time])?;
+        let deleting = connection.unchecked_transaction()?;
+        deleting.execute("DELETE FROM dictations WHERE rowid = ?1", [time])?;
+        deleting.execute("DELETE FROM originals WHERE time = ?1", [time])?;
+        deleting.commit()?;
         let empty = "SELECT NOT EXISTS (SELECT 1 FROM dictations)";
         if connection.query_row(empty, [], |row| row.get(0))? {
             self.clear()?;
@@ -143,6 +162,7 @@ impl Database {
             if !connection.table_exists(None, "dictations")? {
                 connection.execute_batch(SCHEMA)?;
             }
+            connection.execute_batch(ORIGINALS)?;
             self.connection = Some(connection);
         }
         Ok(self.connection.as_ref().expect("it was just opened"))

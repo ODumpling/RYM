@@ -67,6 +67,10 @@ impl Target {
             let cursor = self.field.as_ref().and_then(|_| focused.cursor());
             let latest = now().ok_or(Skipped::FocusChanged)?;
             if latest == focused {
+                // The window has closed, and the app has no other.
+                if self.window.is_some() && focused.window.is_none() {
+                    return Err(Skipped::FocusChanged);
+                }
                 return Ok(cursor);
             }
             focused = latest;
@@ -252,5 +256,13 @@ mod tests {
         assert_eq!(check(&[None, Some(20), Some(20)]), None);
         assert_eq!(check(&[None, Some(21)]), Some(Skipped::FocusChanged));
         assert_eq!(check(&[Some(20), Some(21)]), Some(Skipped::FocusChanged));
+    }
+
+    #[test]
+    fn a_window_that_is_gone_gets_no_paste() {
+        let start = target(1, Some(10), Some(20));
+        let check = |start: &Target| start.check(|| Some(target(1, None, None))).err();
+        assert_eq!(check(&start), Some(Skipped::FocusChanged));
+        assert_eq!(check(&target(1, None, None)), None);
     }
 }

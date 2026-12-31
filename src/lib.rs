@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod engine;
+pub mod format;
 pub mod hotkey;
 mod keyboard;
 pub mod mode;
