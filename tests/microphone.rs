@@ -41,9 +41,12 @@ struct State {
     stops_fail: bool,
 }
 
+type OnData = dyn FnMut(&Data, &InputCallbackInfo) + Send;
+type OnError = dyn FnMut(Error) + Send;
+
 struct Stream {
-    on_data: Mutex<Box<dyn FnMut(&Data, &InputCallbackInfo) + Send>>,
-    on_error: Mutex<Box<dyn FnMut(Error) + Send>>,
+    on_data: Mutex<Box<OnData>>,
+    on_error: Mutex<Box<OnError>>,
     runs: AtomicBool,
     hardware: Hardware,
 }
