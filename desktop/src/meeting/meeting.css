@@ -1,0 +1,97 @@
+.meeting {
+  display: grid;
+  gap: 10px;
+  width: 300px;
+  padding: 12px 14px;
+}
+
+.meeting header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.meeting h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.meeting .dot {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--secondary);
+  border-radius: 50%;
+}
+
+.meeting .dot[data-on] {
+  border-color: var(--recording);
+  background: var(--recording);
+}
+
+.meeting ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.meeting li > div {
+  min-width: 0;
+}
+
+.meeting strong {
+  display: block;
+  font-weight: 500;
+}
+
+.meeting .detail {
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.meeting [data-state="missing"] .detail {
+  color: var(--recording);
+}
+
+.meeting li button {
+  display: block;
+  margin-top: 4px;
+}
+
+.meeting p {
+  margin: 0;
+  color: var(--secondary);
+}
+
+.meeting .level {
+  position: relative;
+  flex-shrink: 0;
+  width: 56px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.meeting .level::after {
+  position: absolute;
+  inset: 0;
+  background: var(--recording);
+  content: "";
+  scale: var(--level) 1;
+  transform-origin: left;
+}
+
+.meeting .actions button {
+  flex: 1;
+}

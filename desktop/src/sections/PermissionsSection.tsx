@@ -2,19 +2,22 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLive } from "../live";
 
 /** These mirror src-tauri/src/permissions.rs. */
-type Permission = "microphone" | "accessibility" | "inputMonitoring";
-type Grant = { permission: Permission; access: "allowed" | "denied" | "notAsked" };
+type Permission = "microphone" | "accessibility" | "inputMonitoring" | "systemAudio";
+type Grant = { permission: Permission; access: "allowed" | "denied" | "notAsked" | "unknown" };
 
 export function PermissionsSection() {
   const grants = useLive<Grant[]>("permissions") ?? [];
-  const missing = grants.filter(({ access }) => access !== "allowed");
+  // Meetings go on without the system audio.
+  const missing = grants.filter(
+    ({ permission, access }) => permission !== "systemAudio" && access !== "allowed",
+  );
   const accessibilityMissing = missing.some(({ permission }) => permission === "accessibility");
   return (
     <section aria-labelledby="permissions">
       <h2 id="permissions">Permissions</h2>
       <p role="status">
         {missing.length > 0 &&
-          "Dictation and changing shortcuts need all of these. You can choose a speech model now."}
+          "Dictation and changing shortcuts need all of these but the last. You can choose a speech model now."}
       </p>
       <div className="group">
         {grants.map((grant) => (
@@ -29,10 +32,10 @@ export function PermissionsSection() {
   );
 }
 
-const about: Record<Permission, { name: string; purpose: string }> = {
+const about: Record<Permission, { name: string; purpose: string; pane?: string }> = {
   microphone: {
     name: "Microphone",
-    purpose: "To hear you while you dictate. The audio stays on this Mac.",
+    purpose: "To hear you while you dictate or record a meeting. The audio stays on this Mac.",
   },
   accessibility: {
     name: "Accessibility",
@@ -42,11 +45,17 @@ const about: Record<Permission, { name: string; purpose: string }> = {
     name: "Input Monitoring",
     purpose: "To notice the dictation key while you use other apps. RYM does not keep what you type.",
   },
+  systemAudio: {
+    name: "System Audio",
+    purpose:
+      "To record what others say in a meeting. Without it, RYM records only your microphone. The audio stays on this Mac.",
+    pane: "Screen & System Audio Recording",
+  },
 };
 
 /** `waits`: macOS cannot ask for this one yet. */
 function Row({ permission, access, waits }: Grant & { waits: boolean }) {
-  const { name, purpose } = about[permission];
+  const { name, purpose, pane } = about[permission];
   const button = (label: string, command: string) => (
     <button aria-label={`${label} (${name})`} onClick={() => invoke(command, { permission })}>
       {label}
@@ -61,12 +70,18 @@ function Row({ permission, access, waits }: Grant & { waits: boolean }) {
           <p>Allow Accessibility first. macOS then usually allows this too.</p>
         )}
         {access === "denied" && !waits && (
-          <p>Not allowed. Turn on RYM under {name} in System Settings.</p>
+          <p>Not allowed. Turn on RYM under {pane ?? name} in System Settings.</p>
+        )}
+        {access === "unknown" && (
+          <p>
+            macOS does not say whether this is allowed. If RYM hears nothing in a meeting, look for it
+            under {pane ?? name} in System Settings.
+          </p>
         )}
       </div>
       {access === "allowed" ? (
         <span className="allowed">Allowed</span>
-      ) : waits ? null : access === "denied" ? (
+      ) : waits ? null : access !== "notAsked" ? (
         button("Open System Settings", "open_permission")
       ) : (
         button("Allow…", "request_permission")

@@ -26,6 +26,7 @@ let tests: KeyValuePairs = [
     "language-model": { try testLanguageModel() },
     "paths": { try testPaths(wav, expected) },
     "models": { try testModels(wav, expected) },
+    "meeting": { try testMeeting(wav, expected) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
     "timings": {

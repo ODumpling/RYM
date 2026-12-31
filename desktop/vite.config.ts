@@ -8,6 +8,6 @@ export default defineConfig({
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   build: {
     target: "safari16",
-    rolldownOptions: { input: ["index.html", "overlay.html"] },
+    rolldownOptions: { input: ["index.html", "overlay.html", "meeting.html"] },
   },
 });

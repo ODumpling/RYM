@@ -5,6 +5,8 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RYM records your voice while you dictate. The audio stays on this Mac.</string>
+	<string>RYM records your voice while you dictate or record a meeting. The audio stays on this Mac.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>RYM records what you hear while you record a meeting. The audio stays on this Mac.</string>
 </dict>
 </plist>

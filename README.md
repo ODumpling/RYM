@@ -103,7 +103,7 @@ What happens then:
 
 ## Run the app
 
-RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause, Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause Dictation, [Start Meeting](#meetings), Settings and Quit.
 
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
@@ -115,7 +115,7 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 - A hands-free modifier key counts when you press and release it alone. Command-C or an Option-click does not start a recording.
 - Changing a shortcut discards a recording in progress.
 - Closing Settings does not stop dictation. Open the app again to bring Settings back.
-- Pause discards a recording in progress. RYM does not record until you choose Resume, even if you quit and reopen it.
+- Pause Dictation discards a dictation in progress. RYM does not dictate until you choose Resume Dictation, even if you quit and reopen it. It does not pause a [meeting](#meetings).
 - Opening a second copy does nothing while RYM runs.
 
 ### Modes
@@ -166,6 +166,21 @@ RYM can write names, terms and abbreviations your way, without a language model.
 
 The vocabulary does not help RYM to hear a name. [Measurements show why](docs/vocabulary.md). The command-line tool does not use it.
 
+### Meetings
+
+RYM can record a meeting: your microphone, and what you hear on this Mac, as two separate tracks. **It does not save or transcribe meetings yet. It discards the sound.** For now, this shows only that the recording works.
+
+Choose Start Meeting in the menu or in Settings. RYM never starts one by itself. Ask the others before you record them: RYM does not tell them.
+
+- The first time, macOS asks for the microphone and for the system audio. If you do not allow the system audio, RYM records only your microphone and says so.
+- A small window shows the meeting until you stop it, with the time and each source: its level, and whether it is recorded, silent, muted or lost. It never takes the keyboard. Drag it where you like. The menu bar icon and the microphone indicator of macOS show the recording too.
+- Pause releases the microphone and the system audio until you choose Resume. Mute Me does that for the microphone alone. Nothing from that time is recorded.
+- If you connect a headset, or choose another microphone in System Settings, the meeting goes on with that one. The system audio does not depend on the output that you use. If a source is lost, RYM says so, records the other one, and keeps trying.
+- You can dictate during a meeting. Both hear your microphone, and the meeting has the dictation too. Pausing or muting one does not affect the other.
+- A meeting never pastes anything. Stop or quitting RYM ends it.
+
+[How it works, what was tested, and a test by hand](docs/meetings.md).
+
 ### History
 
 RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If your vocabulary or a mode changed the text, it also saves what RYM heard. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
@@ -209,6 +224,7 @@ macOS grants these to `RYM.app`, or to the app that launches `rym`, such as your
 - Microphone, to record
 - Accessibility, to paste, and to check the focused field
 - Input Monitoring, to see the hotkey. macOS usually allows this together with Accessibility.
+- System Audio Recording Only, for the others in a [meeting](#meetings). Dictation does not need it, and `rym` never asks for it.
 
 Settings in `RYM.app` shows each one and opens the right pane of System Settings. For `rym`, set them in System Settings > Privacy & Security, then restart the app that launches it.
 
@@ -223,9 +239,9 @@ npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window and the overlay, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
 
 ## Tests
 
@@ -250,7 +266,8 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 
 - the default model
 - an unlocked desktop
-- Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. Only `quit` uses the microphone, for a second, and needs that permission too.
+- Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. `quit` uses the microphone, for a second, and needs that permission too.
+- for `meeting`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone the part is skipped.
 - no running RYM and no running TextEdit
 
 | Part | Checks |
@@ -269,6 +286,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `language-model` | Loading and unloading the language model in Settings, a selected paragraph that it makes shorter, and a dictation while the model is missing, killed or cancelled. A dictation arrives while Settings switches or unloads the model. Its process ends with RYM. Skipped without the model as above |
 | `models` | Models switched, unloaded and removed in Settings, also during a dictation, with a look at the files after that. Downloads that are refused, wrong, cancelled or interrupted, from a server on this Mac. Works on copies of the default model |
 | `paths` | One dictation through Plain, the vocabulary, the language model on this Mac and a server in place of Anthropic: the mode, the text, a failure and the clipboard. Then a change of the mode or the app during a take, a late answer, and no trace of the texts in a file, a log or a request that may not have them. Without the language model, a file stands in for it |
+| `meeting` | A meeting with test tones: the two tracks stay apart and on one clock, a pause and a mute leave no sound, another input or output is followed, a dictation meanwhile gets its text, and nothing else is pasted. Stop, Quit and `kill -9` release both sources |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |
 
@@ -285,4 +303,7 @@ Three more scripts measure one thing each. `scripts/bench.sh` compares every ins
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
 - While a password field has focus, macOS hides every key but the modifier keys from `rym`. A hold still ends when you release the key. A hands-free recording with one of F13 to F20 goes on until you press the key outside the field, or choose Pause.
+- In a meeting without headphones, your microphone also hears the others from the loudspeakers, so their words are on both tracks.
+- If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app is missing, [or more if another app plays as well](docs/meetings.md#a-tap-can-lose-an-app).
+- While the Mac sleeps, a meeting records nothing, and the time of the sleep is missing from its clock.
 - Killing `rym` with `kill -9` in the moment between paste and restore loses the previous clipboard.

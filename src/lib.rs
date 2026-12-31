@@ -5,6 +5,7 @@ pub mod format;
 pub mod hotkey;
 mod keyboard;
 pub mod live;
+pub mod meeting;
 pub mod mode;
 mod model_file;
 pub mod paste;

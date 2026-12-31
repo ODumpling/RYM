@@ -14,6 +14,7 @@ use tauri::{AppHandle, Manager, Wry, include_image};
 use crate::apps;
 use crate::dictation::{self, Dictation};
 use crate::formatting::LastTranscript;
+use crate::meeting::{self, Meetings, Stage};
 use crate::modes;
 use crate::show_settings;
 use crate::status::Status;
@@ -34,6 +35,9 @@ struct Tray {
     default: Submenu<Wry>,
     copy: MenuItem<Wry>,
     pause: MenuItem<Wry>,
+    meeting: MenuItem<Wry>,
+    pause_meeting: MenuItem<Wry>,
+    mute_meeting: MenuItem<Wry>,
     shown: Mutex<Option<ModeMenu>>,
 }
 
@@ -50,7 +54,10 @@ pub struct ModeMenu {
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let item = |id, text, enabled, key| MenuItem::with_id(app, id, text, enabled, key);
     let status = item("status", "", false, None)?;
-    let pause = item("pause", "Pause", false, None)?;
+    let pause = item("pause", "Pause Dictation", false, None)?;
+    let meeting = item("meeting", "Start Meeting", true, None)?;
+    let pause_meeting = item("pause-meeting", "Pause Meeting", false, None)?;
+    let mute_meeting = item("mute-meeting", "Mute Me in Meeting", false, None)?;
     let once = Submenu::new(app, "", true)?;
     let default = Submenu::new(app, "", true)?;
     let copy = item("copy", "Copy Last Transcript", false, None)?;
@@ -63,6 +70,11 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &default,
             &copy,
             &pause,
+            &PredefinedMenuItem::separator(app)?,
+            &meeting,
+            &pause_meeting,
+            &mute_meeting,
+            &PredefinedMenuItem::separator(app)?,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
             &PredefinedMenuItem::separator(app)?,
             &item("quit", "Quit RYM", true, Some("Cmd+Q"))?,
@@ -75,6 +87,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 let paused = app.state::<Dictation>().status() == Status::Paused;
                 dictation::pause(app, !paused);
             }
+            "meeting" => meeting::toggle(app),
+            "pause-meeting" => app.state::<Meetings>().toggle_pause(app),
+            "mute-meeting" => app.state::<Meetings>().toggle_mute(app),
             "copy" => app.state::<LastTranscript>().copy(),
             "settings" => show_settings(app),
             "quit" => app.exit(0),
@@ -109,6 +124,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         default,
         copy,
         pause,
+        meeting,
+        pause_meeting,
+        mute_meeting,
         shown: Mutex::default(),
     });
     apps::show(app);
@@ -140,24 +158,55 @@ impl MenuOpener {
 
 pub fn show(app: &AppHandle, status: &Status) {
     let (icon, text) = face(status);
+    let meeting = app.state::<Meetings>().view();
+    // The icon says whether RYM records, whatever for.
+    let (icon, about) = match meeting.stage {
+        Stage::Recording => (
+            include_image!("icons/tray/recording.png"),
+            ". Recording a meeting",
+        ),
+        Stage::Paused => (icon, ". A meeting is paused"),
+        Stage::Idle | Stage::Starting => (icon, ""),
+    };
+    let on = matches!(meeting.stage, Stage::Recording | Stage::Paused);
+    let (paused, muted) = (meeting.stage == Stage::Paused, meeting.muted);
     let can_pause = !matches!(
         status,
         Status::SetupRequired { .. } | Status::RelaunchRequired | Status::Starting
     );
     let action = match status {
-        Status::Paused => "Resume",
-        _ => "Pause",
+        Status::Paused => "Resume Dictation",
+        _ => "Pause Dictation",
     };
     let tray = app.state::<Tray>();
     let can_copy = app.state::<LastTranscript>().exists();
     let shown = tray
         .icon
         .set_icon_templated(Some(icon))
-        .and_then(|()| tray.icon.set_tooltip(Some(format!("RYM: {text}"))))
+        .and_then(|()| tray.icon.set_tooltip(Some(format!("RYM: {text}{about}"))))
         .and_then(|()| tray.status.set_text(text))
         .and_then(|()| tray.copy.set_enabled(can_copy))
         .and_then(|()| tray.pause.set_text(action))
-        .and_then(|()| tray.pause.set_enabled(can_pause));
+        .and_then(|()| tray.pause.set_enabled(can_pause))
+        .and_then(|()| {
+            let action = if on { "Stop Meeting" } else { "Start Meeting" };
+            tray.meeting.set_text(action)?;
+            tray.meeting.set_enabled(meeting.stage != Stage::Starting)?;
+            let action = if paused {
+                "Resume Meeting"
+            } else {
+                "Pause Meeting"
+            };
+            tray.pause_meeting.set_text(action)?;
+            tray.pause_meeting.set_enabled(on)?;
+            let action = if muted {
+                "Unmute Me in Meeting"
+            } else {
+                "Mute Me in Meeting"
+            };
+            tray.mute_meeting.set_text(action)?;
+            tray.mute_meeting.set_enabled(on)
+        });
     if let Err(error) = shown {
         eprintln!("cannot update the menu bar: {error}");
     }
