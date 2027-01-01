@@ -102,11 +102,11 @@ Not tested:
 
 ## Make a release
 
-1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the zip take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
+1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the disk image take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
 2. If a dependency changed since the last release, run `scripts/notices.sh` and commit `assets/third-party.txt`.
-3. In a fresh clone of `main`, run `scripts/release.sh build`. It runs `scripts/package.sh`, sends the app to Apple to notarize it, and packs it again with the ticket. It needs a Developer ID Application identity in your keychain, and an Apple Developer account, whose login `xcrun notarytool store-credentials rym` saves in your keychain once. It also makes the [signed update](updates.md#how-a-release-becomes-an-update), which needs the private key for updates.
+3. In a fresh clone of `main`, run `scripts/release.sh build`. It runs `scripts/package.sh`, has Apple notarize the app and then the disk image, and puts the tickets in both. It needs a Developer ID Application identity in your keychain, and an Apple Developer account, whose login `xcrun notarytool store-credentials rym` saves in your keychain once. It also makes the [signed update](updates.md#how-a-release-becomes-an-update), which needs the private key for updates.
 4. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud`, `paths` and `models`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac).
-5. Run `scripts/release.sh publish` in the same clone. It tags the commit that the zip was built from, and uploads that zip to a GitHub release with its SHA-256, the signed update and `latest.json`. From then on every RYM that looks for an update finds it.
+5. Run `scripts/release.sh publish` in the same clone. It tags the commit that the disk image was built from, and uploads that disk image to a GitHub release with its SHA-256, the signed update and `latest.json`. From then on every RYM that looks for an update finds it.
 6. Open <https://rym.ox7.dev/latest.json>, which must show the new version. Update the previous release with Check for Updates, and dictate with it.
 7. Fill in the tables above.
 
@@ -131,14 +131,14 @@ RYM_OFFLINE=1 RYM_APP=target/package/release/bundle/macos/RYM.app scripts/deskto
 
 About 10 minutes. The best place is a new virtual machine with macOS, for example with [Tart](https://tart.run). It has no earlier permissions, and going offline there does not affect your Mac. It needs a microphone, which can be a virtual one that plays recorded speech. Its GPU is slow, so its times mean nothing.
 
-Put `target/package/RYM-<version>-arm64.zip` and the model in one folder there, `/Users/Shared/RYM-test` in the steps below. Without a download, macOS does not warn about the app.
+Put `target/package/RYM-<version>-arm64.dmg` and the model in one folder there, `/Users/Shared/RYM-test` in the steps below. Without a download, macOS does not warn about the app.
 
 A new account on your own Mac works too, and has your real keyboard and microphone. But macOS keeps Accessibility and Input Monitoring for all accounts together, so these two can already be allowed. All accounts also share Applications, so move your own RYM away first and put it back afterwards.
 
 | | Do | Expect |
 | --- | --- | --- |
 | 1 | Turn the network off. | |
-| 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the zip to Downloads and open it there. Drag RYM to Applications and open it. | No warning. Settings opens. It says that you need to choose or download a speech model, and lists the permissions. macOS asks nothing yet. |
+| 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the disk image to Downloads and open it there. Drag RYM to Applications in its window, eject the disk image, and open RYM from Applications. | The window shows RYM beside Applications. No warning. Settings opens. It says that you need to choose or download a speech model, and lists the permissions. macOS asks nothing yet. |
 | 3 | Models, Speech model: Choose File…, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
 | 4 | Permissions: choose Allow… next to each one that is not allowed, and do what macOS asks. Note which were already allowed. | After the microphone prompt, Settings is in front again. In the end all say "Allowed", and RYM is ready without a relaunch. It can say "Starting…" for about 10 s first. |
 | 5 | Open a new TextEdit document. Hold Right Option, say a sentence, release. | An overlay while you speak, then your sentence in the document. The orange dot in the menu bar goes away. |
