@@ -23,6 +23,7 @@ use crate::library::{self, Asker, InUse, Memory, Purpose, name, publish};
 use crate::store::Store;
 use helper::{Failure, Helper};
 use protocol::Problem;
+pub use summary::writer as summary_writer;
 
 /// The name of the settings file.
 const SETTINGS: &str = "language-model";
@@ -100,7 +101,11 @@ impl LanguageModel {
                 current
             }
             Need::Chosen | Need::New(..) => self.settle(),
-            Need::Summary(_) => loop {
+            Need::Summary { dictates, .. } => loop {
+                if dictates() && !need.is_cancelled() {
+                    thread::sleep(CHECK);
+                    continue;
+                }
                 let others = |current: &mut Current| {
                     current.takes > 0 || matches!(current.activity, Activity::Busy { .. })
                 };
@@ -240,8 +245,13 @@ struct Attempt<'a> {
 enum Need<'a> {
     /// A take, until this says that nobody waits for it any more.
     Take(&'a dyn Fn() -> bool),
-    /// One step of a summary, until this says that nobody wants it any more.
-    Summary(&'a dyn Fn() -> bool),
+    /// One step of a summary.
+    Summary {
+        /// Nobody wants it any more.
+        cancelled: &'a dyn Fn() -> bool,
+        /// The user dictates, so it waits.
+        dictates: &'a dyn Fn() -> bool,
+    },
     /// Settings, the chosen model.
     Chosen,
     /// Settings, this model, which is loaded anew.
@@ -250,7 +260,17 @@ enum Need<'a> {
 
 impl Need<'_> {
     fn is_cancelled(&self) -> bool {
-        matches!(self, Need::Take(cancelled) | Need::Summary(cancelled) if cancelled())
+        matches!(self, Need::Take(cancelled) | Need::Summary { cancelled, .. } if cancelled())
+    }
+
+    /// Whether it must leave the model to a take, or to the speech model for one.
+    fn gives_way(&self, model: &LanguageModel) -> bool {
+        let Need::Summary { dictates, .. } = self else {
+            return false;
+        };
+        // Without the lock on the model.
+        let dictates = dictates();
+        dictates || model.current().takes > 0
     }
 }
 
@@ -267,7 +287,7 @@ fn with_helper<T>(
     let take = matches!(need, Need::Take(_));
     let cancelled = || need.is_cancelled() || model.current().quitting;
     // The loading goes on, because the take needs the model too.
-    let gives_way = || matches!(need, Need::Summary(_)) && model.current().takes > 0;
+    let gives_way = || need.gives_way(&model);
     let give_up = || cancelled() || gives_way();
     let (path, loaded) = {
         let mut current = model.turn(&need)?;
@@ -278,7 +298,7 @@ fn with_helper<T>(
                 ensure!(asker.may_replace(chosen.as_deref(), path), STOPPED);
                 (Some(path.to_owned()), true)
             }
-            Need::Take(_) | Need::Summary(_) | Need::Chosen => (chosen, false),
+            Need::Take(_) | Need::Summary { .. } | Need::Chosen => (chosen, false),
         };
         let path = path.context("Choose a language model in Settings.")?;
         let loaded = match std::mem::take(&mut current.activity) {
@@ -433,11 +453,14 @@ mod tests {
         let start = |name: &'static str, take: bool| {
             let (model, sender) = (model.clone(), sender.clone());
             thread::spawn(move || {
-                let wanted = || false;
+                let no = &|| false;
                 let need = if take {
-                    Need::Take(&wanted)
+                    Need::Take(no)
                 } else {
-                    Need::Summary(&wanted)
+                    Need::Summary {
+                        cancelled: no,
+                        dictates: no,
+                    }
                 };
                 let turn = model.turn(&need).unwrap();
                 sender.send((name, turn.takes)).unwrap();
@@ -459,21 +482,46 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_that_waits_can_be_cancelled() {
+    fn a_summary_waits_for_a_dictation_that_needs_no_language_model() {
         let model = LanguageModel::default();
-        model.current().activity = busy();
-        let cancelled = &AtomicBool::new(false);
+        let dictating = &AtomicBool::new(true);
         thread::scope(|scope| {
-            let is_cancelled = move || cancelled.load(Ordering::Relaxed);
-            let model = &model;
-            let waits = scope.spawn(move || {
-                let need = Need::Summary(&is_cancelled);
-                model.turn(&need).is_err()
+            let waits = scope.spawn(|| {
+                let need = Need::Summary {
+                    cancelled: &|| false,
+                    dictates: &|| dictating.load(Ordering::Relaxed),
+                };
+                assert!(need.gives_way(&model));
+                model.turn(&need).is_ok() && !need.gives_way(&model)
             });
             thread::sleep(CHECK * 2);
             let too_early = waits.is_finished();
-            cancelled.store(true, Ordering::Relaxed);
+            dictating.store(false, Ordering::Relaxed);
             assert!(!too_early && waits.join().unwrap());
         });
+    }
+
+    #[test]
+    fn a_summary_that_waits_can_be_cancelled() {
+        for dictates in [false, true] {
+            let model = LanguageModel::default();
+            if !dictates {
+                model.current().activity = busy();
+            }
+            let cancelled = &AtomicBool::new(false);
+            thread::scope(|scope| {
+                let waits = scope.spawn(|| {
+                    let need = Need::Summary {
+                        cancelled: &|| cancelled.load(Ordering::Relaxed),
+                        dictates: &|| dictates,
+                    };
+                    model.turn(&need).is_err()
+                });
+                thread::sleep(CHECK * 2);
+                let too_early = waits.is_finished();
+                cancelled.store(true, Ordering::Relaxed);
+                assert!(!too_early && waits.join().unwrap());
+            });
+        }
     }
 }

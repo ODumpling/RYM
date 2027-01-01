@@ -1,40 +1,41 @@
-//! Has the chosen model write the summary of a meeting, one step after another. Between two steps, and
-//! in the middle of one, a take can have the model. The summary then does the step again.
+//! Has the chosen model write the summary of a meeting, one step after another. A dictation comes first,
+//! from its first moment on, also in the middle of a step. The summary then does the step again.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rym::summary::{Failure, Prompt, Writer};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use super::helper;
 use super::protocol::{Message, Problem};
 use super::{Attempt, Need, with_helper};
+use crate::dictation::Dictation;
 
 /// For one step, on a Mac many times slower than an M3 Pro. The user can cancel earlier.
 const TIMEOUT: Duration = Duration::from_secs(600);
 
-/// For [`rym::summary::Job::run`], in a worker. It uses only the model on this Mac.
-#[expect(dead_code, reason = "the review screen of a meeting will use it")]
-pub fn writer(app: &AppHandle, cancelled: Arc<AtomicBool>) -> impl Writer {
-    Local {
-        app: app.clone(),
-        cancelled,
-    }
+/// For [`rym::summary::Job::run`], in a worker. It uses only the model on this Mac, until `cancelled`.
+pub fn writer<'a>(app: &'a AppHandle, cancelled: &'a dyn Fn() -> bool) -> impl Writer + 'a {
+    Local { app, cancelled }
 }
 
-struct Local {
-    app: AppHandle,
-    cancelled: Arc<AtomicBool>,
+struct Local<'a> {
+    app: &'a AppHandle,
+    cancelled: &'a dyn Fn() -> bool,
 }
 
-impl Local {
+impl Local<'_> {
     fn ask<T>(&self, work: impl Fn(Attempt) -> Result<T, helper::Failure>) -> Result<T, Failure> {
-        let cancelled = || self.cancelled.load(Ordering::Relaxed);
+        let cancelled = self.cancelled;
+        // Also one that needs only the speech model, because both models share the GPU.
+        let dictates = &|| self.app.state::<Dictation>().has_takes();
+        let need = Need::Summary {
+            cancelled,
+            dictates,
+        };
         loop {
             let mut problem = None;
-            let result = with_helper(&self.app, Need::Summary(&cancelled), |attempt| {
+            let result = with_helper(self.app, need, |attempt| {
                 work(attempt).inspect_err(|failure| {
                     if let helper::Failure::Problem(found) = failure {
                         problem = Some(found.clone());
@@ -53,7 +54,7 @@ impl Local {
     }
 }
 
-impl Writer for Local {
+impl Writer for Local<'_> {
     fn room(&mut self, prompt: &Prompt) -> Result<usize, Failure> {
         let room =
             self.ask(|Attempt { helper, give_up }| helper.room(messages(prompt), TIMEOUT, give_up));

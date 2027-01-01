@@ -28,6 +28,7 @@ use crate::dictation::Dictation;
 use crate::model::{self, Model};
 use crate::speakers::{self, Outcome};
 use crate::store::Store;
+use crate::summaries::Summaries;
 use crate::{preview, review as window, show_settings};
 
 /// The name of the settings file, and of the event with the new [`View`] for every window.
@@ -44,7 +45,7 @@ pub struct SavedMeetings {
     current: Mutex<Current>,
     /// Held while the windows get a new view, so that an old one never comes last.
     publishing: Mutex<()>,
-    /// Held while somebody changes the title or the speakers of a meeting, or deletes one.
+    /// Held while somebody changes the title, the speakers or the summary of a meeting, or deletes one.
     correcting: Mutex<()>,
 }
 
@@ -59,16 +60,24 @@ struct Current {
 }
 
 #[derive(Default)]
-struct Work {
+pub struct Work {
     /// Ends it when it is set.
     ended: AtomicBool,
-    /// How much of the audio RYM has heard in search of the speakers. `None` while it transcribes.
+    /// How much of the audio RYM has heard in search of the speakers. `None` while it does other work.
     heard: Mutex<Option<Duration>>,
+    /// Which share of the transcript the language model has read for a summary. `None` while RYM does
+    /// other work.
+    summed: Mutex<Option<f32>>,
 }
 
 impl Work {
-    fn has_ended(&self) -> bool {
+    pub fn has_ended(&self) -> bool {
         self.ended.load(Ordering::Relaxed)
+    }
+
+    /// Says how far the summary is, which is all that this work does.
+    pub fn sums_up(&self, share: f32) {
+        *self.summed.lock().unwrap() = Some(share);
     }
 
     fn end(&self) {
@@ -120,6 +129,8 @@ struct Row {
     /// The bytes of audio.
     audio: u64,
     speakers: Speakers,
+    /// Which share of the transcript is read for the summary that RYM writes now.
+    summed: Option<f32>,
 }
 
 /// What Settings says about the speakers of a meeting.
@@ -184,7 +195,8 @@ impl SavedMeetings {
         review::search(&self.archive, query)
     }
 
-    /// Runs what changes the title or the speakers of a meeting. Two at once could lose one of the changes.
+    /// Runs what changes the title, the speakers or the summary of a meeting. Two at once could lose one of
+    /// the changes.
     pub fn correct<T>(&self, change: impl FnOnce() -> T) -> T {
         let _correcting = self.correcting.lock().unwrap();
         change()
@@ -235,12 +247,25 @@ impl SavedMeetings {
             settled: meeting.settled.as_secs_f64(),
             missing: meeting.missing,
             audio: meeting.audio,
+            summed: {
+                let work = current.working.get(&meeting.id);
+                work.and_then(|work| *work.summed.lock().unwrap())
+            },
         };
         View {
             path: self.archive.dir().into(),
             keep_audio: current.settings.keep_audio,
             problem: error.or(current.problem.clone()),
             meetings: meetings.into_iter().flatten().map(row).collect(),
+        }
+    }
+
+    /// Ends the summary that RYM writes now, and no other work.
+    pub fn cancel_summary(&self, id: MeetingId) {
+        if let Some(work) = self.current().working.get(&id)
+            && work.summed.lock().unwrap().is_some()
+        {
+            work.end();
         }
     }
 
@@ -252,7 +277,7 @@ impl SavedMeetings {
         current.working.values().for_each(|work| work.end());
     }
 
-    /// Ends the transcript, if one is made, and waits for that. None starts until the result is
+    /// Ends the transcript or the summary, if one is made, and waits for that. None starts until the result is
     /// dropped.
     fn reserve(&self, id: MeetingId) -> Reserved<'_> {
         loop {
@@ -413,7 +438,7 @@ fn work(app: &AppHandle, id: MeetingId, again: bool) {
 }
 
 /// Runs `job` in a thread, unless another one already works on the meeting.
-fn start(app: &AppHandle, id: MeetingId, job: impl FnOnce(&AppHandle, &Work) + Send + 'static) {
+pub fn start(app: &AppHandle, id: MeetingId, job: impl FnOnce(&AppHandle, &Work) + Send + 'static) {
     let work = Arc::<Work>::default();
     {
         let meetings = app.state::<SavedMeetings>();
@@ -610,7 +635,9 @@ pub fn delete_meeting(window: WebviewWindow, id: MeetingId) {
     confirm(&window, title, message, "Delete Meeting", move |app| {
         let meetings = app.state::<SavedMeetings>();
         let _reserved = meetings.reserve(id);
-        meetings.correct(|| meetings.archive.delete(id))
+        let deleted = meetings.correct(|| meetings.archive.delete(id));
+        app.state::<Summaries>().forget(id);
+        deleted
     });
 }
 

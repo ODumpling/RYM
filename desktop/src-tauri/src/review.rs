@@ -130,11 +130,17 @@ pub async fn export_meeting(
 fn export(window: &WebviewWindow, id: MeetingId, style: Style) -> Result<bool> {
     let record = window.state::<SavedMeetings>().open(id)?;
     let text = review::text(&record, &Text::Meeting, style)?;
-    let (kind, ending) = match style.format {
+    save_as(window, &review::title(&record)?, style.format, &text)
+}
+
+/// Writes `text` to a new file where the user wants it. Returns false if they do not want it after all.
+/// Waits for them, so do not call it on the main thread.
+pub fn save_as(window: &WebviewWindow, name: &str, format: Format, text: &str) -> Result<bool> {
+    let (kind, ending) = match format {
         Format::Plain => ("Plain Text", "txt"),
         Format::Markdown => ("Markdown", "md"),
     };
-    let name = format!("{}.{ending}", file_name(&review::title(&record)?));
+    let name = format!("{}.{ending}", file_name(name));
     let dialog = window.dialog().file().set_parent(window);
     let dialog = dialog.set_file_name(name).add_filter(kind, &[ending]);
     let Some(path) = dialog.blocking_save_file() else {
