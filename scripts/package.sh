@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds RYM.app for other Macs, checks it, and packs it as target/package/RYM-<version>-arm64.zip.
+# Builds RYM.app for other Macs, checks it, and packs it as target/package/RYM-<version>-arm64.dmg.
 # Takes about 4 minutes the first time. Needs an Apple silicon Mac and what README.md lists.
 #
 #   scripts/package.sh
@@ -70,12 +70,11 @@ done
 [ -x "$app/Contents/MacOS/rym-language-model" ] || fail "the helper for language models is missing"
 [ -x "$app/Contents/MacOS/rym-mcp" ] || fail "the program for agents is missing"
 
-zip=$out/RYM-$version-arm64.zip
-rm -f "$zip"
-ditto -c -k --keepParent "$app" "$zip"
+dmg=$out/RYM-$version-arm64.dmg
+scripts/dmg.sh pack "$app" "$dmg"
 
 # What a person gets, not what was built.
-ditto -x -k "$zip" "$work"
+scripts/dmg.sh unpack "$dmg" "$work"
 codesign --verify --deep --strict "$work/RYM.app"
 codesign -d --entitlements - --xml "$work/RYM.app" 2>/dev/null |
     plutil -convert json -o - - | grep -qxF '{"com.apple.security.device.audio-input":true}' ||
@@ -93,6 +92,6 @@ cat <<END
 PASS RYM $version for macOS $minimum or later on Apple silicon
      commit     $(git rev-parse --short HEAD)$changes
      signature  $signed, notarized: $notarized
-     sha256     $(shasum -a 256 "$zip" | cut -d ' ' -f 1)
-     $zip
+     sha256     $(shasum -a 256 "$dmg" | cut -d ' ' -f 1)
+     $dmg
 END

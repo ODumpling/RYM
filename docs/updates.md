@@ -11,15 +11,15 @@ RYM looks for an update when you choose Check for Updates, in Settings or in its
 
 RYM does not install an update during a dictation, during a meeting, or while it works on a saved meeting. It says so, and you can choose it again later.
 
-If RYM is in a folder that only an administrator can change, macOS asks for a password. If RYM runs from a place that cannot change, such as Downloads, where macOS may run a copy of it, the update fails and the old version stays. Move RYM to Applications first.
+If RYM is in a folder that only an administrator can change, macOS asks for a password. If RYM runs from a place that cannot change, such as the disk image, or Downloads, where macOS may run a copy of it, the update fails and the old version stays. Move RYM to Applications first.
 
 ## How RYM checks an update
 
-The update is signed with a private key that is not in the repository. Its public key is in `desktop/src-tauri/tauri.conf.json`. The signature also covers the version, so whoever controls the address can neither make RYM install something else nor pass off an old release as a new one. The app in it is signed and notarized like the zip.
+The update is signed with a private key that is not in the repository. Its public key is in `desktop/src-tauri/tauri.conf.json`. The signature also covers the version, so whoever controls the address can neither make RYM install something else nor pass off an old release as a new one. The app in it is signed and notarized like the one in the disk image.
 
 ## How a release becomes an update
 
-`scripts/release.sh build` packs the notarized app again as `RYM-<version>-arm64.app.tar.gz`, signs that, and writes `latest.json` with the version, the address and the signature. `scripts/release.sh publish` uploads both with the zip.
+`scripts/release.sh build` packs the notarized app again as `RYM-<version>-arm64.app.tar.gz`, signs that, and writes `latest.json` with the version, the address and the signature. `scripts/release.sh publish` uploads both with the disk image.
 
 The private key is `~/.tauri/rym_updater.key`, or the file in `RYM_UPDATER_KEY`. Next to it are `rym_updater.key.pub` and `rym_updater.password.txt`. Keep a copy of all three in a safe place. Without them no installed RYM can be updated again, and everybody has to download the next release by hand.
 

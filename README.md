@@ -12,11 +12,11 @@ RYM comes as a menu bar app and as a command-line tool. Both use the same engine
 
 RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only on [macOS 26 and an M3 Pro](docs/release-checklist.md).
 
-1. Download `RYM-<version>-arm64.zip` from the [latest release](https://github.com/ODumpling/RYM/releases/latest), open it, move `RYM.app` to Applications and open it.
+1. Download `RYM-<version>-arm64.dmg` from the [latest release](https://github.com/ODumpling/RYM/releases/latest) and open it. Drag RYM to Applications, and open it there. Up to 0.1.1, the download is a zip with `RYM.app` in it.
 2. In Settings, [get a speech model](#get-a-model) and allow the [permissions](#permissions).
 3. Click into a text field in any app, hold Right Option, speak, and release.
 
-The app is signed and notarized. A zip that you [build yourself](#package-the-app) is not notarized, and [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) on another Mac that downloaded it or got it by AirDrop.
+The app is signed and notarized. A disk image that you [build yourself](#package-the-app) is not notarized, and [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) on another Mac that downloaded it or got it by AirDrop.
 
 To update it, choose Check for Updates in Settings or in the menu of RYM, then Install and Relaunch. Your settings, models and permissions stay. RYM looks for updates by itself only if you turn on "Check automatically". [What it sends, and how it checks an update](docs/updates.md). RYM 0.1.0 cannot update itself, so replace it by hand once.
 
@@ -47,10 +47,10 @@ This app is for your own Mac. whisper.cpp is built for its chip, and may crash o
 ### Package the app
 
 ```sh
-scripts/package.sh  # target/package/RYM-<version>-arm64.zip
+scripts/package.sh  # target/package/RYM-<version>-arm64.dmg
 ```
 
-This builds an app for every Mac with Apple silicon, checks it, and packs it. It uses `APPLE_SIGNING_IDENTITY` too, and uploads nothing. `scripts/release.sh` also notarizes the app and publishes a release. The [release checklist](docs/release-checklist.md) has the steps, and what was tested.
+This builds an app for every Mac with Apple silicon, checks it, and packs it. It uses `APPLE_SIGNING_IDENTITY` too, and uploads nothing. `scripts/release.sh` also notarizes it and publishes a release. The [release checklist](docs/release-checklist.md) has the steps, and what was tested.
 
 ## Get a model
 
