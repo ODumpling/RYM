@@ -118,7 +118,8 @@ mark {
   color: var(--secondary);
 }
 
-.gone p:focus {
+.gone p:focus,
+#summary:focus {
   outline: none;
 }
 
