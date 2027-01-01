@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 (cd desktop && npm ci --silent)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cargo about generate --locked --fail -m desktop/src-tauri/Cargo.toml -c about.toml about.hbs -o "$work/crates"
+cargo about generate --locked --fail -m desktop/src-tauri/Cargo.toml -c about.toml scripts/notices.hbs -o "$work/crates"
 
 # What cargo-about does not see: C and C++ code inside crates, and the packages of the windows.
 add() {
