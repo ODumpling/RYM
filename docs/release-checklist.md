@@ -2,6 +2,29 @@
 
 What was tested for a release, and what was not. Fill it in again for each version.
 
+## 0.1.1
+
+Released on 2027-01-01. The first release that can [update itself](updates.md).
+
+| | |
+| --- | --- |
+| Build | Commit `cef32d9`, zip SHA-256 `7f90bd38d4f26d4691692a649c47d2793914e1eb226d9bf2a205c318834fd739` |
+| Signature | Developer ID, notarized |
+
+The tests ran in virtual machines with macOS 26.6, the live parts with the app from this zip and `base.en`.
+
+| Check | Result |
+| --- | --- |
+| `scripts/release.sh build` in a fresh clone, with the checks of `scripts/package.sh` | Passed |
+| The published files, downloaded again | Same SHA-256 |
+| Unit and integration tests | Passed |
+| `textedit-app`, `textedit-cli`, `overlay`, `starting`, `shortcuts`, `together`, `modes`, `meeting`, `history`, `vocabulary`, `cloud`, `models`, `paths`, `preview` | Passed |
+| `quit` | Passed for the app. Not done for `rym run`, which has no microphone permission in that machine. |
+| Update through `rym.ox7.dev` and GitHub, from a build of the same commit with the version 0.1.0 | Passed. RYM opened again as 0.1.1, notarized, with its permissions. |
+| An update with a changed file, and an old one under a new version, with a test build | Both refused |
+
+Not done with this zip: the other live parts, the [offline check](#offline), the steps on a [clean Mac](#clean-mac), a dictation after the update, and an update that needs the password of an administrator.
+
 ## 0.1.0
 
 Released on 2027-01-01.
