@@ -20,6 +20,7 @@ pub mod speech;
 pub mod summary;
 pub mod target;
 pub mod transcribe;
+pub mod typing;
 
 /// Where rym keeps its models and settings. Tests point `RYM_DATA_DIR` somewhere else.
 pub fn data_dir() -> anyhow::Result<std::path::PathBuf> {
