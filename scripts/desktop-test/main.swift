@@ -32,6 +32,7 @@ let tests: KeyValuePairs = [
     "review": { try testReview(wav, expected) },
     "summary": { try testSummary() },
     "written-summary": { try testWrittenSummary() },
+    "sharing": { try testSharing() },
     "full-disk": { try testFullDisk(wav) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
