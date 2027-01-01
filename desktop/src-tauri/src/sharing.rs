@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use rym::archive::{MeetingId, Record, SegmentId};
 use rym::review::{self, Format, Style, Text};
 use rym::summary::kept;
-use rym_mcp::{Active, Broker, Kind, Material, Passage};
+use rym_mcp::{Active, Broker, Kind, Material, Passage, clock};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -53,9 +53,8 @@ pub struct Preview {
 
 #[derive(Serialize)]
 struct Shown {
-    /// Seconds since the start of the meeting.
-    start: u64,
-    end: u64,
+    start: String,
+    end: String,
     text: String,
 }
 
@@ -161,8 +160,8 @@ impl Sharing {
         let mut draft = self.draft.lock().unwrap();
         draft.number += 1;
         let shown = |passage: &Passage| Shown {
-            start: passage.start.as_secs(),
-            end: passage.end.as_secs(),
+            start: clock(passage.start),
+            end: clock(passage.end),
             text: passage.text.clone(),
         };
         let preview = Preview {
@@ -315,10 +314,7 @@ pub fn delete_meeting(
 /// Ends all shares, without a wait for that.
 pub fn stop_all(app: &AppHandle) {
     let app = app.clone();
-    thread::spawn(move || {
-        app.state::<Sharing>().stop_all();
-        publish(&app);
-    });
+    thread::spawn(move || stop_all_shares(app));
 }
 
 /// Shows the shares at the time the main thread gets to it, so the last change always wins.
@@ -382,9 +378,10 @@ pub fn stop_share(app: AppHandle, id: String) {
     publish(&app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stop_all_shares(app: AppHandle) {
-    stop_all(&app);
+    app.state::<Sharing>().stop_all();
+    publish(&app);
 }
 
 #[cfg(test)]

@@ -361,8 +361,8 @@ fn quote(passage: Passage) -> Quote {
     }
 }
 
-/// Such as 0:12:03.250.
-fn clock(time: Duration) -> String {
+/// A time as the client gets it, such as 0:12:03.250.
+pub fn clock(time: Duration) -> String {
     let seconds = time.as_secs();
     let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
     let (seconds, millis) = (seconds % 60, time.subsec_millis());

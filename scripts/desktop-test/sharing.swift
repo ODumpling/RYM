@@ -289,7 +289,7 @@ private func testShares(_ wav: URL) throws {
         try app.openMeetings()
         try waitFor("the hint to go away") { !app.meetingsSay.contains("Sharing is off.") }
         for part in [
-            "Budget talk", "Transcript, 1:00:00 to 1:00:05", "[1:00:00] Microphone: The walrus costs nine thousand.",
+            "Budget talk", "Transcript, 1:00:00.000 to 1:00:05.500", "[1:00:00] Microphone: The walrus costs nine thousand.",
             "[1:00:02] This Mac: We can pay that in", "U+200B", "[1:00:04] Microphone: \(hostile) [unclear]",
             "A connected agent may send this to its own provider", "Any program that you run on this Mac",
         ] { try app.expectInMeetings(part) }
@@ -391,7 +391,7 @@ private func testShares(_ wav: URL) throws {
         let exported = try app.exportInMeetings("Export Summary…", "summary.md")
         try app.clickInMeetings("Share Summary…")
         for part in [
-            "Share this with agents?", "Private talk", "Summary, 0:00 to 1:01:40", "# Private talk", "## Decisions", "U+200B",
+            "Share this with agents?", "Private talk", "Summary, 0:00:00.000 to 1:01:40.000", "# Private talk", "## Decisions", "U+200B",
             "A language model on this Mac wrote this, and it makes mistakes.", "Not in the linked lines: “Anna”.",
             "The transcript is incomplete", "have changed since this summary was written.",
         ] { try app.expectInMeetings(part) }

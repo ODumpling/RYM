@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState } from "react";
 import { approveShare, kinds, type Part, type Preview, previewShare, useSharing } from "../sharing";
-import { clock } from "../sound";
 
 /** Asks whether to share a part of the meeting `id`. The dialog has to be on the page. */
 export function useShare(id: number, tell: (news: string) => void) {
@@ -21,6 +20,8 @@ function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boo
   const { title, kind, passages } = preview;
   const sharing = useSharing();
   const [problem, setProblem] = useState<string>();
+  /** It is too late to cancel. */
+  const [isApproved, setIsApproved] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const text = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -32,13 +33,27 @@ function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boo
     return () => shown?.close();
   }, []);
   const isOff = sharing?.enabled === false;
+  const canShare = sharing?.enabled && !isApproved;
+  const cancel = () => {
+    if (!isApproved) close(false);
+  };
+  const approve = () => {
+    setIsApproved(true);
+    approveShare(preview).then(
+      () => close(true),
+      (problem) => {
+        setIsApproved(false);
+        setProblem(problem);
+      },
+    );
+  };
   return (
     <dialog
       ref={dialog}
       aria-labelledby="share"
       onCancel={(event) => {
         event.preventDefault();
-        close(false);
+        cancel();
       }}
     >
       <h2 id="share">Share this with agents?</h2>
@@ -51,7 +66,7 @@ function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boo
         </p>
         {passages.map(({ start, end, text }, index) => (
           <div key={index}>
-            <p className="numbers">{`${kinds[kind]}, ${clock(start)} to ${clock(end)}`}</p>
+            <p className="numbers">{`${kinds[kind]}, ${start} to ${end}`}</p>
             <p>
               <Exact text={text} />
             </p>
@@ -70,13 +85,10 @@ function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boo
       </div>
       <div className="actions">
         {isOff && <button onClick={() => invoke("show_sharing")}>Open Settings</button>}
-        <button onClick={() => close(false)}>Cancel</button>
-        <button
-          aria-disabled={!sharing?.enabled}
-          onClick={() => {
-            if (sharing?.enabled) approveShare(preview).then(() => close(true), setProblem);
-          }}
-        >
+        <button aria-disabled={isApproved} onClick={cancel}>
+          Cancel
+        </button>
+        <button aria-disabled={!canShare} onClick={() => canShare && approve()}>
           Share
         </button>
       </div>

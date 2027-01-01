@@ -13,6 +13,6 @@ mod protocol;
 mod server;
 mod socket;
 
-pub use broker::{Active, Broker, Material, Passage};
+pub use broker::{Active, Broker, Material, Passage, clock};
 pub use protocol::Kind;
 pub use server::run;

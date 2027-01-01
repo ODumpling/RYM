@@ -26,7 +26,7 @@ export type Preview = {
   draft: number;
   title: string;
   kind: Kind;
-  passages: { start: number; end: number; text: string }[];
+  passages: { start: string; end: string; text: string }[];
 };
 
 export const kinds: Record<Kind, string> = { summary: "Summary", transcript: "Transcript" };
