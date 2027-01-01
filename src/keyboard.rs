@@ -71,11 +71,15 @@ fn translate(layout: &CFType, key: CGKeyCode, modifiers: u32) -> Option<String> 
 
 #[cfg(test)]
 pub mod tests {
+    use std::sync::Mutex;
+
     use objc2_core_foundation::{CFArray, CFDictionary};
 
     use super::*;
 
     const SHIFT: u32 = 2;
+    /// macOS aborts when two threads ask for layouts at the same time, and each test has its own.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     unsafe extern "C" {
         static kTISPropertyInputSourceID: &'static CFString;
@@ -93,11 +97,13 @@ pub mod tests {
     }
 
     fn key(name: &str) -> Option<CGKeyCode> {
+        let _guard = ONE_AT_A_TIME.lock().unwrap();
         paste_key_in(&layout(name))
     }
 
     /// What `key` types on a layout of macOS.
     pub fn character(name: &str, key: CGKeyCode, shift: bool) -> String {
+        let _guard = ONE_AT_A_TIME.lock().unwrap();
         translate(&layout(name), key, if shift { SHIFT } else { 0 }).unwrap()
     }
 
