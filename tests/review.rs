@@ -283,6 +283,28 @@ fn what_is_missing_is_noted_with_its_reason() {
 }
 
 #[test]
+fn a_pause_is_only_the_time_without_either_track() {
+    let folder = Folder::new("pauses");
+    let mut recorder = Recorder::new(folder.archive().create().unwrap(), START);
+    let mut pause = |track, from, to| {
+        hear(&mut recorder, track, from - 100, 0.1);
+        let (at, why) = (START + milliseconds(from), Why::Paused);
+        recorder.on(&Event::Off { track, at, why }).unwrap();
+        hear(&mut recorder, track, to, 0.1);
+    };
+    // One track comes back for a moment, and the other one does not.
+    pause(MIC, 1_000, 4_000);
+    pause(MIC, 6_000, 10_000);
+    pause(SYS, 1_200, 8_000);
+    let end = START + milliseconds(12_000);
+    let record = recorder.end(end, Ended::Stopped).unwrap();
+    record.finish(true).unwrap();
+    let notes = review::notes(&record).unwrap().into_iter();
+    let pauses = notes.map(|note| (note.start.as_millis(), note.end.as_millis()));
+    assert_eq!(pauses.collect::<Vec<_>>(), [(1_200, 4_000), (6_000, 8_000)]);
+}
+
+#[test]
 fn sound_starts_anywhere_and_has_both_tracks() {
     let folder = Folder::new("sound");
     let mut recorder = Recorder::new(folder.archive().create().unwrap(), START);

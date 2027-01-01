@@ -83,7 +83,10 @@ export const Lines = memo(function Lines(props: Props) {
   const click = (event: MouseEvent<HTMLOListElement>) => {
     const button = (event.target as Element).closest("button");
     const id = segmentOf(button);
-    if (id === undefined) return;
+    if (!button || id === undefined) return;
+    // WebKit does neither, and then Command-C would copy what was selected before.
+    button.focus({ preventScroll: true });
+    getSelection()?.removeAllRanges();
     if (event.shiftKey) return select(first === undefined ? (current ?? id) : id === first ? last : first, id);
     select(undefined, id);
     playFrom(id);

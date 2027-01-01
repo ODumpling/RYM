@@ -47,7 +47,10 @@ export function Meetings() {
   const next = (by: 1 | -1) => {
     // What is there still belongs to the words from before.
     if (search?.query !== query.trim()) return;
-    const other = listed.find(({ id }) => hits.get(id)?.segments.length);
+    const other =
+      listed.find(({ id }) => hits.get(id)?.segments.length) ??
+      // Only the title of these has the words.
+      (chosen !== undefined && hits.has(chosen) ? undefined : listed[0]);
     if (chosen !== undefined && hits.get(chosen)?.segments.length) review.current?.step(by);
     else if (other) setChosen(other.id);
   };
@@ -140,7 +143,11 @@ function List(props: {
             <button
               aria-current={id === chosen}
               tabIndex={id === stop ? 0 : -1}
-              onClick={() => choose(id)}
+              onClick={({ currentTarget }) => {
+                choose(id);
+                // WebKit does not, and then the arrow keys would do nothing.
+                currentTarget.focus();
+              }}
             >
               <strong>
                 <Marked text={title} query={query} />{" "}

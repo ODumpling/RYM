@@ -262,11 +262,22 @@ func testReview(_ wav: URL, _ expected: String) throws {
         try time("the next match", 0.5, { tap(enter) }) { match() == "2 of 2 matches" }
         try time("around to the first", 0.5, { tap(enter) }) { match() == "1 of 2 matches" }
         try time("back to the last", 0.5, { tap(enter, with: shift.flags!) }) { match() == "2 of 2 matches" }
+        app.paste("Day 5")
+        try waitFor("the meeting with this title") { app.meetingList.count == 1 && app.listed("Day 5") != nil }
+        tap(enter)
+        try waitFor("it to open") { app.inMeetings(kAXTextFieldRole, "Title").flatMap { string($0, kAXValueAttribute) } == "Day 5" }
         app.paste("walrus")
         try app.expectInMeetings("No meeting has these words.")
         try picture("review-nothing", rym, .normal)
         tap(escape)
         try waitFor("all meetings again") { app.meetingList.count == 13 }
+        try app.openMeeting("Day 3")
+        try waitFor("a click to give the list the keyboard, not \(app.focused)") { app.focused.contains("Day 3") }
+        tap(up)
+        tap(up)
+        try waitFor("the arrow keys to go to the long meeting, not \(app.focused)") { app.focused.contains("Day 1") }
+        tap(up)
+        try waitFor("the long meeting") { lines().count == lineCount + 1 }
         print("PASS a search finds a quote in all meetings, and the keyboard goes from match to match")
 
         // MARK: Names

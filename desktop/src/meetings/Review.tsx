@@ -81,7 +81,7 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
   // The meeting that records now would have the sound of this one in it.
   const live = useMeeting();
   const records =
-    (live !== undefined && live.stage !== "idle") || archive.meetings.some(({ state }) => state === "recording");
+    live?.stage !== "idle" || archive.meetings.some(({ state }) => state === "recording");
   const canPlay = audio > 0 && !records;
   const pauses = useMemo(() => speakers?.notes.filter(({ paused }) => paused) ?? [], [speakers]);
   const player = usePlayer({ id, length: seconds, pauses, canPlay, tell: setNews });
@@ -167,7 +167,7 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
               <span className="numbers">{`${clock(player.position)} of ${clock(seconds)}`}</span>
             </div>
           )}
-          {records && audio > 0 && state !== "recording" && (
+          {live && records && audio > 0 && state !== "recording" && (
             <p>RYM plays nothing while a meeting records, because the recording would have it too.</p>
           )}
           {query && (

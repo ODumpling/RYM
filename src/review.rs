@@ -129,36 +129,35 @@ fn spoken(time: Duration) -> String {
 
 /// Everything that is not in the transcript, in the order of its start.
 pub fn notes(record: &Record) -> Result<Vec<Note>> {
+    // What fails while this reads is then either missing or not finished.
+    let meeting = record.meeting()?;
     let mut notes: Vec<Note> = Vec::new();
+    let mut pauses: Vec<Note> = Vec::new();
     for track in record.tracks()? {
+        let mut paused = Vec::new();
         for part in record.parts(track)? {
             let Content::Gap(gap) = part.content else {
                 continue;
             };
-            let same_pause = notes.iter_mut().find(|note| {
-                gap == Gap::Paused
-                    && matches!(note.reason, Reason::Gap(_, Gap::Paused))
-                    && note.start < part.end
-                    && part.start < note.end
-            });
-            if let Some(pause) = same_pause {
-                pause.start = pause.start.max(part.start);
-                pause.end = pause.end.min(part.end);
-                continue;
-            }
-            notes.push(Note {
+            let list = if gap == Gap::Paused {
+                &mut paused
+            } else {
+                &mut notes
+            };
+            list.push(Note {
                 start: part.start,
                 end: part.end,
                 reason: Reason::Gap(track, gap),
             });
         }
+        pauses = shared(pauses, paused);
     }
+    notes.extend(pauses);
     notes.extend(record.missing()?.into_iter().map(|missing| Note {
         start: missing.start,
         end: missing.end,
         reason: Reason::Missing(missing.track, missing.why),
     }));
-    let meeting = record.meeting()?;
     if meeting.state != State::Done && meeting.settled < meeting.length {
         notes.push(Note {
             start: meeting.settled,
@@ -168,6 +167,27 @@ pub fn notes(record: &Record) -> Result<Vec<Note>> {
     }
     notes.sort_by_key(|note| note.start);
     Ok(notes)
+}
+
+/// The pauses of two tracks: what they have in common, and any that only one of them has.
+fn shared(one: Vec<Note>, other: Vec<Note>) -> Vec<Note> {
+    let overlap = |a: &Note, b: &Note| a.start < b.end && b.start < a.end;
+    let common = one.iter().flat_map(|a| {
+        let same = other.iter().filter(move |b| overlap(a, b));
+        same.map(|b| Note {
+            start: a.start.max(b.start),
+            end: a.end.min(b.end),
+            reason: a.reason.clone(),
+        })
+    });
+    let mut all: Vec<_> = common.collect();
+    for (notes, others) in [(&one, &other), (&other, &one)] {
+        let alone = notes
+            .iter()
+            .filter(|a| !others.iter().any(|b| overlap(a, b)));
+        all.extend(alone.cloned());
+    }
+    all
 }
 
 /// Both tracks together, from this time on, with silence in the gaps. Fails if the audio was deleted.
