@@ -230,6 +230,7 @@ main h2 {
 
 .claims > li {
   display: flex;
+  align-items: start;
   justify-content: space-between;
   gap: 16px;
   padding: 8px 0;

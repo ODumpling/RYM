@@ -38,6 +38,9 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
   const [showsNext, setShowsNext] = useState(false);
   const undo = useRef<HTMLButtonElement>(null);
   useEffect(() => undo.current?.focus(), [removed]);
+  /** Has the keyboard when the button that was pressed goes away. */
+  const heading = useRef<HTMLHeadingElement>(null);
+  const stay = () => heading.current?.focus();
   const places = useMemo(() => new Map(segments.map((segment) => [segment.id, segment])), [segments]);
 
   const { current = null, next = null, ready = false } = summary ?? {};
@@ -46,6 +49,7 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
   const canWrite = ready && !isWriting && models !== undefined && hasModel(models, "formatting");
 
   const write = () => {
+    stay();
     setNews(undefined);
     void invoke("write_summary", { id });
   };
@@ -57,9 +61,18 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
     );
   };
   const choose = (choice: "use" | "discard") => {
+    stay();
     setShowsNext(false);
     setRemoved(undefined);
     void invoke("choose_summary", { id, version: next?.id, choice }).then(() => setNews(undefined), setNews);
+  };
+  const cancel = () => {
+    stay();
+    void invoke("cancel_summary", { id });
+  };
+  const restore = (item: number) => {
+    stay();
+    void change({ action: "restore", item }).catch(setNews);
   };
   const save = () =>
     void invoke<boolean>("export_summary", { id }).then(
@@ -70,7 +83,9 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
   if (!shown && !ready && !isWriting && !problem) return null;
   return (
     <section aria-labelledby="summary" className="summary">
-      <h2 id="summary">Summary</h2>
+      <h2 id="summary" ref={heading} tabIndex={-1}>
+        Summary
+      </h2>
       {isWriting && (
         <div className="writing">
           <p role="status">
@@ -79,7 +94,7 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
               : "RYM writes the overview."}
           </p>
           <progress aria-label="Summed up" value={summed} max={1} />
-          <button onClick={() => void invoke("cancel_summary", { id })}>Cancel</button>
+          <button onClick={cancel}>Cancel</button>
         </div>
       )}
       {!shown && !isWriting && canWrite && (
@@ -88,7 +103,7 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
           links to what was said. This can take some minutes.
         </p>
       )}
-      {ready && models && !hasModel(models, "formatting") && (
+      {ready && !isWriting && models && !hasModel(models, "formatting") && (
         <p>To write a summary, RYM needs a language model. Choose one in Settings.</p>
       )}
       {next && current && (
@@ -114,10 +129,7 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
         {removed && removed.version === current?.id && (
           <p>
             {"Removed. "}
-            <button
-              ref={undo}
-              onClick={() => void change({ action: "restore", item: removed.item }).catch(setNews)}
-            >
+            <button ref={undo} onClick={() => restore(removed.item)}>
               Undo
             </button>
           </p>
