@@ -336,6 +336,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | --- | --- |
 | `textedit-cli`, `textedit-app` | Takes into a disposable TextEdit document: back to back, cancelled, too short, silent, after a change of focus, into a password field, after a failed paste, and with something copied meanwhile |
 | `overlay` | The overlay of the app never takes the keyboard |
+| `starting` | Push-to-talk pressed while the app starts: a notice says that it was not ready, leaves the keyboard alone and goes by itself. Nothing is recorded, and the next dictation works |
 | `preview` | Words in the overlay while you speak: only if switched on, with the focus and the cursor untouched, gone after Escape, and in no file or log. The text is the same as without them. With a model that is too slow, Settings says so |
 | `shortcuts` | Every shortcut key, picked in Settings |
 | `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
@@ -369,7 +370,7 @@ Three more scripts measure one thing each. `scripts/bench.sh` compares every ins
 ## Known limits
 
 - English only.
-- RYM needs about a second after it opens, and 8 to 12 s the first time. A dictation key that you press while the menu bar item still says "Starting…" records nothing, and RYM does not tell you.
+- RYM needs about a second after it opens, and 8 to 12 s the first time. A dictation key that you press while the menu bar item still says "Starting…" records nothing. The app says so at the bottom of the screen, as soon as it has checked its permissions. `rym run` does not.
 - RYM finds a cut-off model file, but not one whose weights changed. Only the download has a checksum to compare.
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.
