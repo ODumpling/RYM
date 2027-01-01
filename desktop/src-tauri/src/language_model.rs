@@ -359,8 +359,11 @@ fn load(path: &Path, give_up: impl Fn() -> bool) -> Result<Helper, Failure> {
 
 /// Returns what to tell the user if the file cannot be a language model for this Mac.
 pub fn check(path: &Path) -> Result<(), String> {
-    let checked = program().and_then(|program| Helper::check(&program, path));
-    checked.map_err(|failure| explain(&failure, path))
+    match program().and_then(|program| Helper::check(&program, path)) {
+        // It says nothing about the file: this Mac is busy, perhaps because it loads the same one.
+        Ok(()) | Err(Failure::TimedOut) => Ok(()),
+        Err(failure) => Err(explain(&failure, path)),
+    }
 }
 
 fn program() -> Result<PathBuf, Failure> {
