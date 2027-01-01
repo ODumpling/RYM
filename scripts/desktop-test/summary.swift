@@ -404,9 +404,10 @@ private func testSummary(with model: URL?) throws {
             // MARK: Quit and deleted
 
             try app.clickInMeetings("Write New Summary")
-            try waitFor("the helper", timeout: 30) { try !languageModelHelpers(of: rym).isEmpty }
-            pump(5)
+            try waitFor("the first part", timeout: 600) { (share() ?? 0) > 0 }
+            pump(2)
             let helper = try languageModelHelpers(of: rym)[0]
+            print("  quit at \(share() ?? 0)%")
             try rym.quit()
             try waitFor("the helper to end with RYM") { kill(helper, 0) != 0 }
             try check("the summary is as it was", try kept(long).map { $0 as NSDictionary } == next)
