@@ -326,7 +326,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 - the default model
 - an unlocked desktop
 - Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. `quit` uses the microphone, for a second, and needs that permission too.
-- for `meeting`, `saved-meetings`, `speakers`, `review` and `full-disk`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone they are skipped.
+- for `meeting`, `saved-meetings`, `speakers`, `review`, `journey` and `full-disk`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone they are skipped.
 - no running RYM and no running TextEdit
 
 | Part | Checks |
@@ -352,6 +352,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `summary` | A summary with every warning, one that is out of date and one of an incomplete transcript: links to the lines and back, changes, the export, and all of it after a restart |
 | `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
 | `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines and the summary of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
+| `journey` | [A whole meeting](docs/journey.md) from Start to Delete, of any length: dictations before, during and after it, a pause, corrections, search, summary, export, sharing, and `kill -9` in another one. It measures memory, disk and delay, and looks for network connections. Skipped without `RYM_JOURNEY` |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |
