@@ -166,6 +166,8 @@ The tests of `sharing.rs` also cover an old or used preview, one whose meeting w
 
 By hand, on 2026-12-31: the client of the official TypeScript SDK 2.6.0 listed and read a share with both revisions. Claude Code 2.1.358 added and removed the program with the commands above.
 
+On 2027-01-01, the same client read an excerpt and a summary from the signed RYM.app in the virtual machine, with both revisions. The summary was the same as the exported file. Once sharing was off, it got nothing.
+
 Not tested:
 
 - Reading a share in Claude Code itself.
