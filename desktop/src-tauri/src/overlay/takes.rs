@@ -10,6 +10,9 @@ use rym::mode::Mode;
 use rym::paste::{Delivery, Skipped};
 use serde::Serialize;
 
+/// Stands for a press before the engine could record it. The engine counts its takes from 1.
+const NOT_READY: TakeId = TakeId(0);
+
 /// The takes that still have something to show. The newest one is shown, so an older take can never
 /// hide it. Only one that waits for its turn gives way to the formatting that it waits for, which the
 /// user can cancel.
@@ -42,6 +45,7 @@ enum Take {
 }
 
 enum Notice {
+    NotReady,
     NoSpeech,
     Unformatted,
     /// The text has usually arrived, because many apps do not show their text to others.
@@ -104,6 +108,7 @@ const RECOVERY: &str = "RYM pasted nothing. You can copy the plain transcript.";
 
 impl Takes {
     pub fn on(&mut self, event: &Event) {
+        self.withdraw_not_ready();
         match event {
             Event::Recording {
                 take, mode, level, ..
@@ -224,6 +229,14 @@ impl Takes {
         }
     }
 
+    pub fn not_ready(&mut self) {
+        self.end(NOT_READY, Notice::NotReady);
+    }
+
+    pub fn withdraw_not_ready(&mut self) {
+        self.0.remove(&NOT_READY);
+    }
+
     /// Late text of a take that has stopped is of no use.
     pub fn preview(&mut self, take: TakeId, stable: &str, provisional: String) {
         if let Some(Take::Recording { preview, .. }) = self.0.get_mut(&take) {
@@ -248,6 +261,9 @@ impl Takes {
     }
 
     fn current(&self) -> Option<(&TakeId, &Take)> {
+        if let Some(not_ready) = self.0.get_key_value(&NOT_READY) {
+            return Some(not_ready);
+        }
         let newest = self.0.last_key_value()?;
         let mut takes = self.0.iter();
         match newest.1 {
@@ -286,6 +302,10 @@ impl Takes {
             Take::Ended(notice) => notice,
         };
         let (title, detail) = match notice {
+            Notice::NotReady => (
+                "RYM was not ready",
+                "It was still starting, so it recorded nothing. Try again in a moment.",
+            ),
             Notice::NoSpeech => (
                 "No speech heard",
                 "If you spoke, check the microphone in System Settings > Sound.",
@@ -371,14 +391,14 @@ impl Notice {
     fn text(&self) -> Option<&str> {
         match self {
             Self::Unconfirmed { text, .. } | Self::NotPasted { text, .. } => Some(text),
-            Self::NoSpeech | Self::Unformatted | Self::Failed { .. } => None,
+            Self::NotReady | Self::NoSpeech | Self::Unformatted | Self::Failed { .. } => None,
         }
     }
 
     fn is_brief(&self) -> bool {
         matches!(
             self,
-            Self::NoSpeech | Self::Unformatted | Self::Unconfirmed { .. }
+            Self::NotReady | Self::NoSpeech | Self::Unformatted | Self::Unconfirmed { .. }
         )
     }
 }
@@ -757,6 +777,55 @@ mod tests {
         assert_eq!(shown(&takes), ("No speech heard", 3));
         takes.expire();
         assert_eq!(shown(&takes), ("Not pasted", 1));
+    }
+
+    #[test]
+    fn a_press_before_the_engine_runs_is_explained_for_a_moment() {
+        let mut takes = Takes::default();
+        for end in [Takes::expire, Takes::withdraw_not_ready, |takes: &mut _| {
+            Takes::dismiss(takes, takes.shown().unwrap())
+        }] {
+            takes.not_ready();
+            let View::Notice {
+                title,
+                can_copy,
+                brief,
+                ..
+            } = takes.view()
+            else {
+                panic!("no notice");
+            };
+            assert_eq!((title, can_copy, brief), ("RYM was not ready", false, true));
+            assert!(takes.recording().is_none());
+            end(&mut takes);
+            assert_eq!(takes.view(), View::Hidden);
+        }
+    }
+
+    #[test]
+    fn a_press_before_the_engine_runs_gives_way_to_what_the_engine_does() {
+        for (event, view) in [
+            (recording(1), "recording"),
+            (failed(1, Stage::Capture), "Could not record"),
+        ] {
+            let mut takes = Takes::default();
+            takes.not_ready();
+            takes.on(&event);
+            assert_eq!(shown(&takes), (view, 1));
+            takes.on(&Event::Cancelled { take: TakeId(1) });
+            takes.dismiss(TakeId(1));
+            assert_eq!(takes.view(), View::Hidden);
+        }
+    }
+
+    #[test]
+    fn a_press_before_the_engine_runs_keeps_a_text_that_was_not_pasted() {
+        let mut takes = after([transcribed(1), delivered(1, FOCUS_CHANGED)]);
+        takes.not_ready();
+        assert_eq!(shown(&takes), ("RYM was not ready", 0));
+        takes.expire();
+        assert_eq!(shown(&takes), ("Not pasted", 1));
+        assert_eq!(takes.text(TakeId(1)), Some("text 1"));
     }
 
     #[test]

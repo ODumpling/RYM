@@ -8,6 +8,7 @@ mod archive;
 mod cloud;
 mod dictation;
 mod download;
+mod early;
 mod formatting;
 mod history;
 mod language_model;

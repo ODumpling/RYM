@@ -85,6 +85,22 @@ pub fn on(app: &AppHandle, event: &Event) {
     let _ = app.run_on_main_thread(move || update(&handle));
 }
 
+/// Says that RYM could not record yet. Each call is a new notice, which stays its full time.
+pub fn not_ready(app: &AppHandle) {
+    app.state::<Overlay>().takes().not_ready();
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        handle.state::<Overlay>().shown().take = None;
+        update(&handle);
+    });
+}
+
+pub fn withdraw_not_ready(app: &AppHandle) {
+    app.state::<Overlay>().takes().withdraw_not_ready();
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || update(&handle));
+}
+
 /// Shows the text of a take that still records. Does nothing after its end.
 pub fn preview(app: &AppHandle, take: TakeId, stable: &str, provisional: String) {
     let overlay = app.state::<Overlay>();
