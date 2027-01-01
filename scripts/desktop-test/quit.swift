@@ -32,7 +32,8 @@ func isInputInUse() -> Bool {
     return audio(input, kAudioDevicePropertyDeviceIsRunningSomewhere, UInt32(0)) == 1
 }
 
-private func eventTaps(_ pid: pid_t) -> Int {
+/// How many event taps this process has. RYM has one while it listens for its shortcuts.
+func eventTaps(_ pid: pid_t) -> Int {
     var count: UInt32 = 0
     CGGetEventTapList(0, nil, &count)
     var taps = [CGEventTapInformation](repeating: .init(), count: Int(count) + 8)

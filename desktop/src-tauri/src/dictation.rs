@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
 use rym::audio::{Clip, Microphone, Source};
+use rym::claim::Claim;
 use rym::context;
 use rym::engine::{Engine, Event};
 use rym::format::Formatter;
@@ -143,7 +144,7 @@ pub fn start(app: &AppHandle, show_problems: bool) {
             show();
         }
         let next = match open(&app, allowed) {
-            Ok(events) => {
+            Ok((events, claim)) => {
                 log("ready");
                 for event in events {
                     log(&event);
@@ -156,6 +157,8 @@ pub fn start(app: &AppHandle, show_problems: bool) {
                     }
                     publish(&app);
                 }
+                // The events end once the engine has released the hotkey.
+                drop(claim);
                 match &*app.state::<Dictation>().phase() {
                     Phase::Draining => Phase::RelaunchRequired,
                     _ => Phase::Stopped(vec!["Dictation stopped unexpectedly.".into()]),
@@ -216,8 +219,8 @@ pub fn pause(app: &AppHandle, paused: bool) {
     }
 }
 
-/// Returns the phase to enter if the engine cannot start.
-fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event>, Phase> {
+/// Returns the phase to enter if the engine cannot start. Keep the claim until the events end.
+fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<(Receiver<Event>, Claim), Phase> {
     let problem = |error: anyhow::Error| Phase::Stopped(vec![format!("{error:#}")]);
     let allowed = allowed.map_err(problem)?;
 
@@ -232,6 +235,12 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     if !allowed {
         return Err(Phase::Stopped(Vec::new()));
     }
+    // No other app can have it, see `claim_instance`.
+    let Some(claim) = Claim::take().map_err(problem)? else {
+        let problem =
+            "“rym run” is dictating in a terminal. Quit it there, then choose Check Again.";
+        return Err(Phase::Stopped(vec![problem.into()]));
+    };
     let source: Box<dyn Source> = match audio_file() {
         Some(path) => Box::new(Clip::from_wav(path.as_ref()).map_err(problem)?),
         None => Box::new(Microphone::default()),
@@ -264,7 +273,7 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<Receiver<Event
     }
     // The model took a moment to load, and a permission can be gone since.
     permissions::recheck(app);
-    Ok(events)
+    Ok((events, claim))
 }
 
 /// Returns false if the app is exiting.

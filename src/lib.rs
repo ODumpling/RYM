@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod audio;
+pub mod claim;
 pub mod context;
 pub mod engine;
 pub mod format;

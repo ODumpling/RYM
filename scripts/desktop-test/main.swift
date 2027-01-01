@@ -35,6 +35,7 @@ let tests: KeyValuePairs = [
     "sharing": { try testSharing() },
     "journey": { try testJourney(wav, expected) },
     "full-disk": { try testFullDisk(wav) },
+    "together": { try testTogether(wav, expected) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
     "timings": {

@@ -117,6 +117,7 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 - Closing Settings does not stop dictation. Open the app again to bring Settings back.
 - Pause Dictation discards a dictation in progress. RYM does not dictate until you choose Resume Dictation, even if you quit and reopen it. It does not pause a [meeting](#meetings).
 - Opening a second copy does nothing while RYM runs.
+- Only one of the app and [`rym run`](#run-in-a-terminal) dictates at a time. If `rym run` was first, Settings says so, and everything else in the app works. Quit `rym run`, then choose Check Again.
 
 ### Modes
 
@@ -268,6 +269,8 @@ target/release/rym paste "some text"
 
 Holds under 300 ms are ignored. Pressing any other key during a hold cancels it. Each transcript is also printed to stdout. Ctrl-C quits.
 
+Only one RYM dictates at a time. While the app or another `rym run` does, `rym run` ends with an error that says to quit that one first. Pause Dictation in the app is not enough. `transcribe` and `paste` always work.
+
 The text goes to the field that had focus when the hold began. If the focus has moved, or the field is a password field, nothing is pasted and `rym` says so. After a paste, `rym` checks that the field shows the text. If the field does not, `rym` reports the paste as unconfirmed and never repeats it. In every case your previous clipboard comes back, unless you copied something newer.
 
 ## Permissions
@@ -354,6 +357,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines and the summary of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
 | `journey` | [A whole meeting](docs/journey.md) from Start to Delete, of any length: dictations before, during and after it, a pause, corrections, search, summary, export, sharing, and `kill -9` in another one. It measures memory, disk and delay, and looks for network connections. Skipped without `RYM_JOURNEY` |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
+| `together` | The app and `rym run` at once: one press gives the text once, and the one that came second says why it does not dictate. `rym transcribe` still works, and after `kill -9` of one the other can start |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |
 
