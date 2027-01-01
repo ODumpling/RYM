@@ -48,7 +48,7 @@ func testHistory(_ wav: URL, _ expected: String) throws {
     try expect(0, "while the history is off")
     try check("no history file while it is off", !FileManager.default.fileExists(atPath: file("history.sqlite3").path))
     try app.press("Save dictations") {
-        app.window.flatMap { find($0) { string($0, kAXRoleAttribute) == kAXCheckBoxRole } }
+        app.inSettings(kAXCheckBoxRole, "Save dictations")
     }
     try waitFor("the history to be on") { FileManager.default.fileExists(atPath: file("settings/history.json").path) }
     try dictate()
