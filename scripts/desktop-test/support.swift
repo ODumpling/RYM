@@ -394,17 +394,22 @@ final class RYM {
     let folder: URL
     private(set) var pid: pid_t = 0
     private var process = Process()
-    private var file: URL { folder.appending(path: "log") }
-    private var output: URL { folder.appending(path: "output") }
+    /// Whether the folder belongs to another one, which also removes it.
+    private let shares: Bool
+    private var file: URL { folder.appending(path: shares ? "log-2" : "log") }
+    private var output: URL { folder.appending(path: shares ? "output-2" : "output") }
 
-    /// The tool always uses Right Option.
+    /// The tool always uses Right Option. With `other`, both use its data folder, and this one must
+    /// stop first.
     init(
         _ host: Host, hears wav: URL?, hold: Key = rightOption, toggle: Key? = nil,
-        in parent: URL = FileManager.default.temporaryDirectory
+        in parent: URL = FileManager.default.temporaryDirectory, with other: RYM? = nil
     ) throws {
-        folder = parent.appending(path: "rym-\(UUID().uuidString)")
+        folder = other?.folder ?? parent.appending(path: "rym-\(UUID().uuidString)")
+        shares = other != nil
         self.host = host
         self.wav = wav
+        if shares { return }
         let settings = folder.appending(path: "settings")
         try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(
@@ -421,6 +426,19 @@ final class RYM {
     func start(
         _ executable: URL? = nil, meanwhile: (Double) throws -> Void = { _ in }
     ) throws -> Double {
+        let launched = try launch(executable)
+        try waitFor("RYM to be ready", timeout: 60) {
+            if count("ready") == 1 || !process.isRunning { return true }
+            try meanwhile(Date().timeIntervalSince(launched))
+            return false
+        }
+        try check("RYM runs", process.isRunning)
+        return Date().timeIntervalSince(launched)
+    }
+
+    /// Returns the time of the launch, and does not wait until RYM is ready.
+    @discardableResult
+    func launch(_ executable: URL? = nil) throws -> Date {
         try Data().write(to: file)
         process = Process()
         let program = executable ?? host.url
@@ -469,14 +487,12 @@ final class RYM {
             }
         }
         ours.insert(pid)
-        try waitFor("RYM to be ready", timeout: 60) {
-            if count("ready") == 1 || !process.isRunning { return true }
-            try meanwhile(Date().timeIntervalSince(launched))
-            return false
-        }
-        try check("RYM runs", process.isRunning)
-        return Date().timeIntervalSince(launched)
+        return launched
     }
+
+    var isRunning: Bool { process.isRunning }
+    /// Whether RYM has ended with an error.
+    var hasFailed: Bool { !process.isRunning && process.terminationStatus != 0 }
 
     var log: String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
     var printed: String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
@@ -505,14 +521,19 @@ final class RYM {
         try check("RYM quits without an error", process.terminationStatus == 0)
     }
 
-    /// Leaves neither the process nor its folder, whatever state they are in.
-    func stop() {
+    /// Like `kill -9`.
+    func crash() {
         if process.isRunning {
             if pid != 0 { kill(pid, SIGKILL) }
             process.waitUntilExit()
         }
+    }
+
+    /// Leaves neither the process nor its folder, whatever state they are in.
+    func stop() {
+        crash()
         Self.logs += "--- \(host.rawValue)\n\(log)"
-        try? FileManager.default.removeItem(at: folder)
+        if !shares { try? FileManager.default.removeItem(at: folder) }
     }
 }
 

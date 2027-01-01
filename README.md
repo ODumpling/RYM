@@ -353,6 +353,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
 | `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines and the summary of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
+| `together` | The app and `rym run` at once: one press gives the text once, and the one that came second says why it does not dictate. `rym transcribe` still works, and after `kill -9` of one the other can start |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |
 
