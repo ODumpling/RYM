@@ -128,7 +128,8 @@ fn said(value: &str) -> Option<String> {
     (!nothing).then(|| value.to_owned())
 }
 
-/// Takes the numbers in brackets out of a line. Those that do not exist are left out.
+/// Takes the numbers in brackets out of a line, and a "[none]" in their place. Numbers that do not exist are
+/// left out.
 fn references(line: &str, part: &Range<usize>) -> (String, BTreeSet<usize>) {
     let mut text = String::new();
     let mut sources = BTreeSet::new();
@@ -145,7 +146,7 @@ fn references(line: &str, part: &Range<usize>) -> (String, BTreeSet<usize>) {
                     part.contains(&index).then_some(index)
                 }));
             }
-        } else {
+        } else if !inside.trim().eq_ignore_ascii_case("none") {
             text.push_str(&format!("[{inside}]"));
         }
         rest = after;

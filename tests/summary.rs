@@ -75,7 +75,7 @@ fn a_reference_leads_from_the_overview_to_the_segments() {
         "Here are the notes:\n\
          DECISION: The launch is on March 12. [1]\n\
          TASK: Test the backup | OWNER: Ben | DUE: Friday [2]\n\
-         TASK: Water the plants [3] | OWNER: none | DUE: none\n\
+         TASK: Water the plants [none] [3] | OWNER: none | DUE: none\n\
          POINT: They planned the launch [1, 2].",
         "The launch is on March 12 [1], and Ben tests the backup [3]. Nobody waters the plants [4].",
     ]);
