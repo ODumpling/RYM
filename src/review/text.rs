@@ -41,12 +41,12 @@ enum Line {
     Said(Segment, Label),
 }
 
-/// The transcript as text. What is unclear, a guess, or missing is marked, also without times and
-/// speakers. An echo is left out if the other track has text from that time, and the last line says
-/// how many are.
+/// The transcript as text. What is unclear, a guess, or missing is marked. An echo is left out if the
+/// other track has text from at least half of its time, and the last line says how many are.
 pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
-    let mut labels = speakers::labels(record)?;
+    // In this order, what a retry finds meanwhile is there twice and not missing twice.
     let mut notes = notes(record)?;
+    let mut labels = speakers::labels(record)?;
     let mut header = Vec::new();
     match what {
         Text::Meeting => {
@@ -65,13 +65,15 @@ pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
                 place.context("this text is not in the meeting any more")
             };
             let (first, last) = (place(range.start())?, place(range.end())?);
-            let part = labels
-                .segments
-                .drain(first..=last.max(first))
-                .collect::<Vec<_>>();
-            let (start, end) = (part[0].0.start, part[part.len() - 1].0.start);
-            notes.retain(|note| start <= note.start && note.start <= end);
-            labels.segments = part;
+            let (last, count) = (last.max(first), labels.segments.len());
+            labels.segments = labels.segments.drain(first..=last).collect();
+            // All lines are all of the transcript, also what is missing before and after them.
+            if (first, last) != (0, count - 1) {
+                let segments = labels.segments.iter().map(|(segment, _)| segment);
+                let start = segments.clone().map(|segment| segment.start).min();
+                let end = segments.map(|segment| segment.end).max();
+                notes.retain(|note| Some(note.start) < end && start < Some(note.end));
+            }
         }
     }
 
@@ -84,8 +86,12 @@ pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
     let mut echoes = 0;
     let mut lines: Vec<_> = notes.into_iter().map(Line::Note).collect();
     for (segment, label) in segments {
-        let mut same_time = system.iter();
-        if label.echo && same_time.any(|at| at.start < segment.end && segment.start < at.end) {
+        let same_time = system.iter().map(|at| {
+            let (start, end) = (at.start.max(segment.start), at.end.min(segment.end));
+            end.saturating_sub(start)
+        });
+        let most = (segment.end - segment.start) / 2;
+        if label.echo && same_time.sum::<Duration>() >= most {
             echoes += 1;
         } else {
             lines.push(Line::Said(segment, label));

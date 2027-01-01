@@ -147,7 +147,8 @@ fn export(window: &WebviewWindow, id: MeetingId, style: Style) -> Result<bool> {
 /// A title can have what a file name cannot.
 fn file_name(title: &str) -> String {
     let name = title.replace(['/', ':', '\\'], "-");
-    let name: String = name.trim_start_matches('.').chars().take(80).collect();
+    // With its ending, at most 255 bytes, which is the limit of macOS.
+    let name: String = name.trim_start_matches('.').chars().take(60).collect();
     match name.trim() {
         "" => "Meeting".into(),
         name => name.into(),
@@ -168,6 +169,6 @@ mod tests {
         ] {
             assert_eq!(file_name(title), name);
         }
-        assert_eq!(file_name(&"é".repeat(200)).chars().count(), 80);
+        assert_eq!(file_name(&"🎉".repeat(200)).len(), 240);
     }
 }

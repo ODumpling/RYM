@@ -95,7 +95,7 @@ impl Default for Settings {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
     path: PathBuf,
@@ -105,7 +105,7 @@ pub struct View {
     meetings: Vec<Row>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Row {
     /// Milliseconds since 1970.
@@ -114,8 +114,8 @@ struct Row {
     state: Saved,
     problem: Option<String>,
     ended: Option<Ended>,
-    seconds: u64,
-    settled: u64,
+    seconds: f64,
+    settled: f64,
     missing: usize,
     /// The bytes of audio.
     audio: u64,
@@ -231,8 +231,8 @@ impl SavedMeetings {
             },
             problem: meeting.problem,
             ended: meeting.ended,
-            seconds: meeting.length.as_secs(),
-            settled: meeting.settled.as_secs(),
+            seconds: meeting.length.as_secs_f64(),
+            settled: meeting.settled.as_secs_f64(),
             missing: meeting.missing,
             audio: meeting.audio,
         };

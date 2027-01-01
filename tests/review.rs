@@ -234,8 +234,8 @@ fn what_is_missing_is_noted_with_its_reason() {
     let mut expected = vec![
         (0, "The transcript is not finished from here on.".to_owned()),
         (100, "Muted the microphone for 5 s.".into()),
-        // Once, although both tracks have it.
-        (100, "Paused for 3 min 19 s.".into()),
+        // Once, although both tracks have it, and only while neither has sound.
+        (5_100, "Paused for 3 min 14 s.".into()),
         (
             200_100,
             "Lost the microphone for 9 s: The headset is gone.".into(),
@@ -267,12 +267,19 @@ fn what_is_missing_is_noted_with_its_reason() {
     let text = review::text(&record, &Text::Meeting, PLAIN).unwrap();
     let body = body(&text);
     assert_eq!(body[0], "[0:00] This Mac: One.");
-    assert_eq!(body[2], "[0:00] (Paused for 3 min 19 s.)");
+    assert_eq!(body[2], "[0:05] (Paused for 3 min 14 s.)");
     assert_eq!(body[3], format!("[3:20] ({missing})"));
     assert_eq!(body[4], "[3:20] This Mac: Two.");
     let part = Text::Part(SegmentId(2)..=SegmentId(2));
     let part = review::text(&record, &part, PLAIN).unwrap();
-    assert_eq!(part, format!("[3:20] ({missing})\n[3:20] This Mac: Two.\n"));
+    // All that is missing while somebody speaks, and nothing from before.
+    assert_eq!(part.lines().next(), Some(&*format!("[3:20] ({missing})")));
+    assert_eq!(part.lines().nth(1), Some("[3:20] This Mac: Two."));
+    assert!(part.contains("Lost the microphone") && !part.contains("Paused"));
+    // All lines have all of it.
+    let all = Text::Part(SegmentId(1)..=SegmentId(2));
+    let all = review::text(&record, &all, PLAIN).unwrap();
+    assert_eq!(all.lines().collect::<Vec<_>>(), body);
 }
 
 #[test]
@@ -318,10 +325,14 @@ fn text_has_the_corrected_names_and_marks_what_is_not_sure() {
             (MIC, 12, "Hello there.", false),
             (SYS, 31, "Thank you.", true),
             (SYS, 33, "Bye.", false),
-            // The other track has nothing from then, so this is the only copy.
+            // The other track has only the start of it, so this is the only copy.
             (MIC, 36, "Bye.", false),
             (MIC, 50, "Nobody knows who.", false),
         ],
+    );
+    folder.change(
+        &record,
+        "UPDATE segments SET start = 34500000000 WHERE start = 36000000000",
     );
     let text = |what: &Text, style| review::text(&record, what, style).unwrap();
     let first = text(&Text::Meeting, PLAIN);
@@ -349,7 +360,7 @@ fn text_has_the_corrected_names_and_marks_what_is_not_sure() {
             "[0:11] Anna: Hello there.",
             "[0:31] Speaker 2 (guess): Thank you. [unclear]",
             "[0:33] Speaker 2: Bye.",
-            "[0:36] Echo: Bye.",
+            "[0:34] Echo: Bye.",
             "[0:50] Unknown: Nobody knows who.",
             left_out,
         ]

@@ -72,7 +72,7 @@ pub struct Note {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reason {
-    /// There is no sound, for this reason. A pause is on both tracks.
+    /// There is no sound, for this reason. A pause is there once, for the time without either track.
     Gap(Track, Gap),
     /// There is sound that RYM could not transcribe, and why.
     Missing(Track, String),
@@ -142,8 +142,8 @@ pub fn notes(record: &Record) -> Result<Vec<Note>> {
                     && part.start < note.end
             });
             if let Some(pause) = same_pause {
-                pause.start = pause.start.min(part.start);
-                pause.end = pause.end.max(part.end);
+                pause.start = pause.start.max(part.start);
+                pause.end = pause.end.min(part.end);
                 continue;
             }
             notes.push(Note {

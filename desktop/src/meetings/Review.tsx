@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Archive, SavedMeeting } from "../archive";
+import { useMeeting } from "../meeting";
 import { clock } from "../sound";
 import { People } from "../SpeakerEditor";
 import { type Edit, editSpeakers, useSpeakers } from "../speakers";
@@ -78,7 +79,9 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
   // MARK: Playback
 
   // The meeting that records now would have the sound of this one in it.
-  const records = archive.meetings.some(({ state }) => state === "recording");
+  const live = useMeeting();
+  const records =
+    (live !== undefined && live.stage !== "idle") || archive.meetings.some(({ state }) => state === "recording");
   const canPlay = audio > 0 && !records;
   const pauses = useMemo(() => speakers?.notes.filter(({ paused }) => paused) ?? [], [speakers]);
   const player = usePlayer({ id, length: seconds, pauses, canPlay, tell: setNews });
@@ -182,7 +185,7 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
               </button>
             </div>
           )}
-          {segments.length > 0 && (
+          {speakers && segments.length + speakers.notes.length > 0 && (
             <div>
               <button onClick={() => copy(ends ?? null)}>
                 {selected === 0 ? "Copy Transcript" : selected === 1 ? "Copy 1 Line" : `Copy ${selected} Lines`}

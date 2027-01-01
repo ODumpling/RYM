@@ -44,6 +44,14 @@ export function Meetings() {
   const listed = search?.found ? meetings.filter(({ id }) => hits.has(id)) : meetings;
   const meeting = meetings.find(({ id }) => id === chosen);
 
+  const next = (by: 1 | -1) => {
+    // What is there still belongs to the words from before.
+    if (search?.query !== query.trim()) return;
+    const other = listed.find(({ id }) => hits.get(id)?.segments.length);
+    if (chosen !== undefined && hits.get(chosen)?.segments.length) review.current?.step(by);
+    else if (other) setChosen(other.id);
+  };
+
   return (
     <>
       <nav aria-label="Meetings">
@@ -60,7 +68,7 @@ export function Meetings() {
               if (event.key === "Escape") setQuery("");
               if (event.key !== "Enter") return;
               event.preventDefault();
-              review.current?.step(event.shiftKey ? -1 : 1);
+              next(event.shiftKey ? -1 : 1);
             }}
           />
           <div role="status">

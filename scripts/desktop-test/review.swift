@@ -244,9 +244,12 @@ func testReview(_ wav: URL, _ expected: String) throws {
         try waitFor("the search field to have the keyboard, not \(app.focused)") { app.focused == "Search meetings" }
         app.paste("lighthouse")
         try time("a search in 13 meetings", 1.5, {}) { app.meetingsSay.contains("8 meetings") }
+        tap(enter)
+        try waitFor("the first meeting with a match, not \(match())") { match() == "1 of 1800 matches" }
         app.paste("pelican")
-        try time("another search", 1.5, {}) { match() == "1 of 2 matches" }
-        try check("only one meeting has it", app.meetingList.count == 1)
+        try time("another search", 1.5, {}) { app.meetingList.count == 1 }
+        // The meeting that is open has no match, so Return opens the one that has.
+        try time("the match in another meeting", 1, { tap(enter) }) { match() == "1 of 2 matches" }
         try check("the list quotes it: \(app.meetingList.map(title))", app.listed("2 matches. 40:00") != nil)
         func isInSight(_ index: Int) -> Bool {
             guard let window = app.meetings.flatMap(frame), let line = frame(lines()[index]) else { return false }

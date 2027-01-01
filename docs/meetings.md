@@ -133,8 +133,8 @@ RYM plays nothing while a meeting records, because the system track would have i
 
 ### Copy and export
 
-- Gaps, missing parts and the end of an unfinished transcript are in the text, each at its time in parentheses. Unclear text has `[unclear]` behind it, and a speaker of whom RYM is not sure has `(guess)`. Without times or speakers, these marks stay.
-- **An echo is left out if the same words are there without it.** Without headphones, the microphone hears the loudspeakers, so what the others say is on both tracks. The window shows both, and marks the one from the microphone as an echo. A copy has only the one from the system audio, and its last line says how many parts it left out. If nothing was transcribed from the system audio at that time, the echo stays, with "Echo" as its speaker. Give it a speaker, and it is a line like any other.
+- Gaps, missing parts and the end of an unfinished transcript are in the text, each at its time in parentheses. Unclear text has `[unclear]` behind it, and a speaker of whom RYM is not sure has `(guess)`. Without times and speakers, all but the guess stay, because then there is no name to doubt.
+- **An echo is left out if the same words are there without it.** Without headphones, the microphone hears the loudspeakers, so what the others say is on both tracks. The window shows both, and marks the one from the microphone as an echo. A copy has only the one from the system audio, and its last line says how many parts it left out. If less than half of its time has text from the system audio, the echo stays, with "Echo" as its speaker. Give it a speaker, and it is a line like any other.
 - In Markdown, everything that was said is escaped. No name, title or sentence can make a heading, a hidden link or HTML. A web address stays readable, and some apps make it clickable.
 
 ## Decisions

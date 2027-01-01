@@ -100,6 +100,8 @@ export const Lines = memo(function Lines(props: Props) {
     if (inside.length === 0) return;
     selection.removeAllRanges();
     select(inside[0]!.id, inside.at(-1)!.id);
+    // So that the keyboard can copy or change the selection.
+    row(inside.at(-1)!.id)?.querySelector("button")?.focus({ preventScroll: true });
   };
 
   let isSelected = false;
