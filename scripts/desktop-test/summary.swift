@@ -291,6 +291,11 @@ private func testSummary(with model: URL?) throws {
             try picture("summary-none", rym, .normal)
             try app.clickInMeetings("Write Summary")
             try app.expectInMeetings("RYM reads the transcript: 0%")
+            let loading = try dictate()
+            print(String(format: "  text after %.1f s while the model loads for a summary", loading))
+            try check("a dictation comes before the loading", loading < quiet + 3)
+            try app.openMeetings()
+            try check("the summary goes on after it", share() != nil)
             try check("it is in the list: \(app.listed("Board").map(title) ?? "")", app.listed("Writing a summary") != nil)
             try picture("summary-progress", rym, .normal)
             try waitFor("the first part", timeout: 600) { (share() ?? 0) > 0 }
@@ -385,7 +390,7 @@ private func testSummary(with model: URL?) throws {
             let next = try kept(long, "next")! as NSDictionary
             try app.clickInMeetings("Keep Current Summary")
             try waitFor("the old one to stay") { try kept(long, "next") == nil && item("Tasks", "walrus") != nil }
-            try waitFor("it to count for this transcript") { !app.meetingsSay.contains("have changed since") }
+            try app.expectInMeetings("have changed since this summary was written")
             try rym.quit()
             try write(long, try note("summary", ["current": before, "next": next]))
             try rym.start()

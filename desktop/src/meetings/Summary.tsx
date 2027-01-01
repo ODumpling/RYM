@@ -29,7 +29,7 @@ const groups: { kind: Kind; title: string; one: string; none: string }[] = [
 
 /** What the language model wrote about the meeting, with links to what was said, for the user to correct. */
 export const Summary = memo(function Summary({ meeting, segments, follow }: Props) {
-  const { id, summed } = meeting;
+  const { id, summed, state, speakers } = meeting;
   const { summary, problem } = useSummary(id);
   const models = useModels();
   const [news, setNews] = useState<string>();
@@ -46,7 +46,9 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
   const { current = null, next = null, ready = false } = summary ?? {};
   const shown = showsNext && next ? next : current;
   const isWriting = summed !== null;
-  const canWrite = ready && !isWriting && models !== undefined && hasModel(models, "formatting");
+  // Only one job at a time works on a meeting.
+  const isBusy = isWriting || speakers.heard !== null || state === "processing" || state === "recording";
+  const canWrite = ready && !isBusy && models !== undefined && hasModel(models, "formatting");
 
   const write = () => {
     stay();

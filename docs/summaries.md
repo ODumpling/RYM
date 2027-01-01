@@ -26,7 +26,7 @@ A claim has its text, the IDs of its segments, how far they can be trusted, and 
 ## How it works
 
 1. **Notes.** The model gets one part of the transcript after another, at most 4,000 bytes and always whole segments. It writes decisions, tasks and points, one in each line, with the numbers of the lines that say it. If the part, the instructions and an answer of 1024 tokens do not fit into the context of the model, the part gets shorter. The model itself counts the tokens.
-2. **Repeats.** Notes that say the same become one, with the segments of both. This compares words and asks no model, so it cannot lose a decision that has another name or number.
+2. **Repeats.** Notes that say the same become one, with the segments of both. This compares words and asks no model. Of two decisions or tasks, one goes only if the other has all of its words.
 3. **Overview.** The model gets the notes with new numbers, and the instructions: 15 notes at a time, or a fifth of them if there are more than 75. Each group gets its share of ten lines. With all the notes of an hour at once, a small model wrote about the first topics and then the same line seven times. Each sentence names notes, and gets the segments of those notes. The model never sees an ID, so it cannot get one wrong on the way. If a group does not fit, the model sums up each half first.
 
 The decisions and the tasks come from the notes, not from the overview. So the last step cannot lose one.
@@ -37,7 +37,7 @@ The decisions and the tasks come from the notes, not from the overview. So the l
 - **A segment about something else** makes a claim `Unrelated`: no word that says something, such as "supplier" or "June", is in both.
 - **Names, dates and numbers** must be in the segments that the claim names. If not, they are in `unsupported`. "Forty thousand" and "40,000" are the same.
 - **An owner** must be named in these segments, or say something about themselves there, such as "I'll do it". Who only says that something must be done does not become its owner. Otherwise the owner is there, but marked as not supported.
-- **A due date** must be there in the same words.
+- **A due date** must be there in the same words, next to each other in one segment.
 - **Nothing said** is no owner and no date. The model writes "none" for it.
 - **An unclear segment** may be something that the speech recognition made up from noise, such as "Thank you.", or somebody far away. The model gets it, because it can be real. But it is no evidence for a name or a date, and a claim that rests only on such segments is `Unclear`. None is left out.
 - **The example in the prompt** is about a garden. A small model wrote parts of it as notes of the meeting, with links. A note with a word such as "fence" is dropped if nobody in the meeting said that word.
@@ -53,7 +53,7 @@ So the window and the Markdown say above every summary that a claim without a wa
 - **What the model reads** is the transcript as the user sees it, with the names that they gave. A speaker that is a guess is left out, because the guess would become the owner of a task. So is an echo.
 - **Missing** is every gap of at least a second that is not a pause, a mute or a change of the input. The summary names these times.
 - **A new summary never replaces the old one.** It waits beside it. The user can look at both, and then uses the new one or keeps the one that they have. Nothing else takes away what they changed, and nothing merges the two.
-- **Out of date.** With each summary, RYM stores a SHA-256 hash of exactly what the model got: the segments with their times and speakers, and what is missing. If a name, a speaker or the transcript changes, the window and the Markdown say so. Nothing is written anew by itself. If the user keeps the old summary after they have seen a new one, it counts for the transcript of the new one.
+- **Out of date.** With each summary, RYM stores a SHA-256 hash of exactly what the model got: the segments with their times and speakers, and what is missing. If a name, a speaker or the transcript changes, the window and the Markdown say so. Nothing is written anew by itself. That stays so if the user keeps the old summary when there is a new one.
 - **Changes.** The user can change, add and remove claims, and take back the last removal. A changed claim keeps its links, and its warnings about the words that are still there. What they wrote themselves has no warning.
 - **Your own instructions** count for the overview of every meeting, up to 2000 characters. The decisions and the tasks come all the same. Narrow ones, such as "only the risks", can bring filler: a small model rarely writes nothing. The window says that too.
 - **One job for a meeting at a time.** The transcript, the speakers and the summary of a meeting do not run together. Deleting the meeting ends the job first. Deleting its audio changes nothing in the summary.
