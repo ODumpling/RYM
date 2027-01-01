@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { Copy } from "../Copy";
 import { useLive } from "../live";
 
 /** Mirrors `View` in src-tauri/src/history.rs. */
@@ -132,16 +133,20 @@ function Dictations(props: { history: History; focusOutside: () => void }) {
                 <p id={`text-${entry.time}`}>{entry.text}</p>
               </div>
               <div className="actions">
-                <Copy label="Copy" text={entry.text} time={entry.time} />
+                <Copy label="Copy" text={entry.text} describedBy={describedBy(entry)} />
                 <button
                   className="delete"
-                  aria-describedby={`time-${entry.time} text-${entry.time}`}
+                  aria-describedby={describedBy(entry)}
                   onClick={(event) => remove(event, entry.time)}
                 >
                   Delete
                 </button>
                 {entry.original && (
-                  <Copy label="Copy Transcript" text={entry.original} time={entry.time} />
+                  <Copy
+                    label="Copy Transcript"
+                    text={entry.original}
+                    describedBy={describedBy(entry)}
+                  />
                 )}
               </div>
             </li>
@@ -157,33 +162,7 @@ function Dictations(props: { history: History; focusOutside: () => void }) {
   );
 }
 
-function Copy({ label, text, time }: { label: string; text: string; time: number }) {
-  const [result, setResult] = useState<"Copied" | "Not copied">();
-  useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(() => setResult(undefined), 2000);
-    return () => clearTimeout(timer);
-  }, [result]);
-  return (
-    <>
-      <span role="status" className="spoken">
-        {result}
-      </span>
-      <button
-        className="copy"
-        aria-describedby={`time-${time} text-${time}`}
-        onClick={() =>
-          navigator.clipboard.writeText(text).then(
-            () => setResult("Copied"),
-            () => setResult("Not copied"),
-          )
-        }
-      >
-        {result ?? label}
-      </button>
-    </>
-  );
-}
+const describedBy = ({ time }: Entry) => `time-${time} text-${time}`;
 
 function count(found: number, limit: number) {
   if (found === 0) return "No dictation has these words.";

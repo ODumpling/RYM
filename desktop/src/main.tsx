@@ -10,6 +10,7 @@ import { ModesSection } from "./sections/ModesSection";
 import { PermissionsSection } from "./sections/PermissionsSection";
 import { PreviewSection } from "./sections/PreviewSection";
 import { SavedMeetingsSection } from "./sections/SavedMeetingsSection";
+import { SharingSection } from "./sections/SharingSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
 import { VocabularySection } from "./sections/VocabularySection";
 import "./settings.css";
@@ -19,6 +20,7 @@ const sections = [
   DictationSection,
   MeetingSection,
   SavedMeetingsSection,
+  SharingSection,
   PermissionsSection,
   ModelsSection,
   CloudSection,

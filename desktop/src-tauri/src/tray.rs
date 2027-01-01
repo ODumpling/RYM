@@ -17,6 +17,7 @@ use crate::formatting::LastTranscript;
 use crate::meeting::{self, Meetings, Stage};
 use crate::modes;
 use crate::review;
+use crate::sharing::{self, Sharing};
 use crate::show_settings;
 use crate::status::Status;
 
@@ -28,6 +29,7 @@ const AUTOMATIC: &str = "automatic";
 
 /// The longest name next to the icon. macOS hides a menu bar item that has no room.
 const TITLE_LENGTH: usize = 20;
+const SHARING: &str = "Sharing";
 
 struct Tray {
     icon: TrayIcon,
@@ -39,10 +41,11 @@ struct Tray {
     meeting: MenuItem<Wry>,
     pause_meeting: MenuItem<Wry>,
     mute_meeting: MenuItem<Wry>,
+    stop_sharing: MenuItem<Wry>,
     shown: Mutex<Option<ModeMenu>>,
 }
 
-/// What the menu bar says about modes.
+/// What the menu bar says about modes, and next to its icon.
 #[derive(PartialEq)]
 pub struct ModeMenu {
     pub modes: modes::Current,
@@ -50,6 +53,8 @@ pub struct ModeMenu {
     pub once: Option<String>,
     /// What the next take gets in the app in front.
     pub next: Mode,
+    /// Whether an agent can read something now.
+    pub is_sharing: bool,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
@@ -59,6 +64,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let meeting = item("meeting", "Start Meeting", true, None)?;
     let pause_meeting = item("pause-meeting", "Pause Meeting", false, None)?;
     let mute_meeting = item("mute-meeting", "Mute Me in Meeting", false, None)?;
+    let stop_sharing = item("stop-sharing", "Stop Sharing", false, None)?;
     let once = Submenu::new(app, "", true)?;
     let default = Submenu::new(app, "", true)?;
     let copy = item("copy", "Copy Last Transcript", false, None)?;
@@ -76,6 +82,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &pause_meeting,
             &mute_meeting,
             &item("meetings", "Meetings…", true, None)?,
+            &stop_sharing,
             &PredefinedMenuItem::separator(app)?,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
             &PredefinedMenuItem::separator(app)?,
@@ -92,6 +99,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "meeting" => meeting::toggle(app),
             "pause-meeting" => app.state::<Meetings>().toggle_pause(app),
             "mute-meeting" => app.state::<Meetings>().toggle_mute(app),
+            "stop-sharing" => sharing::stop_all(app),
             "copy" => app.state::<LastTranscript>().copy(),
             "meetings" => review::show(app),
             "settings" => show_settings(app),
@@ -130,6 +138,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         meeting,
         pause_meeting,
         mute_meeting,
+        stop_sharing,
         shown: Mutex::default(),
     });
     apps::show(app);
@@ -181,12 +190,24 @@ pub fn show(app: &AppHandle, status: &Status) {
         Status::Paused => "Resume Dictation",
         _ => "Pause Dictation",
     };
+    let shares = app.state::<Sharing>().count();
+    let items = if shares == 1 { "Item" } else { "Items" };
+    let (stop_sharing, shared) = match shares {
+        0 => ("Stop Sharing".into(), ""),
+        _ => (
+            format!("Stop Sharing {shares} {items}"),
+            ". Agents can read what you share",
+        ),
+    };
     let tray = app.state::<Tray>();
     let can_copy = app.state::<LastTranscript>().exists();
     let shown = tray
         .icon
         .set_icon_templated(Some(icon))
-        .and_then(|()| tray.icon.set_tooltip(Some(format!("RYM: {text}{about}"))))
+        .and_then(|()| {
+            tray.icon
+                .set_tooltip(Some(format!("RYM: {text}{about}{shared}")))
+        })
         .and_then(|()| tray.status.set_text(text))
         .and_then(|()| tray.copy.set_enabled(can_copy))
         .and_then(|()| tray.pause.set_text(action))
@@ -208,7 +229,9 @@ pub fn show(app: &AppHandle, status: &Status) {
                 "Mute Me in Meeting"
             };
             tray.mute_meeting.set_text(action)?;
-            tray.mute_meeting.set_enabled(on)
+            tray.mute_meeting.set_enabled(on)?;
+            tray.stop_sharing.set_text(stop_sharing)?;
+            tray.stop_sharing.set_enabled(shares > 0)
         });
     if let Err(error) = shown {
         eprintln!("cannot update the menu bar: {error}");
@@ -222,7 +245,12 @@ pub fn show_modes(app: &AppHandle, new: ModeMenu) {
     if shown.as_ref() == Some(&new) {
         return;
     }
-    let ModeMenu { modes, once, next } = &new;
+    let ModeMenu {
+        modes,
+        once,
+        next,
+        is_sharing,
+    } = &new;
     // A single & marks a shortcut on other systems, and macOS leaves it out.
     let label = |name: &str| name.replace('&', "&&");
     let item = |id: &str, name: &str, checked| {
@@ -249,7 +277,7 @@ pub fn show_modes(app: &AppHandle, new: ModeMenu) {
         let name = label(modes::name(&modes.default_mode()));
         tray.default.set_text(format!("Default Mode: {name}"))?;
         fill(&tray.default, DEFAULT, Some(&modes.selected))?;
-        tray.icon.set_title(modes.label(next).map(title))
+        tray.icon.set_title(title(modes.label(next), *is_sharing))
     };
     if let Err::<(), tauri::Error>(error) = show() {
         eprintln!("cannot update the modes in the menu bar: {error}");
@@ -257,8 +285,21 @@ pub fn show_modes(app: &AppHandle, new: ModeMenu) {
     *shown = Some(new);
 }
 
-fn title(name: &str) -> String {
-    match name.char_indices().nth(TITLE_LENGTH) {
+/// Next to the icon. What an agent can read must be in sight without the menu.
+fn title(mode: Option<&str>, is_sharing: bool) -> Option<String> {
+    match (mode, is_sharing) {
+        (None, false) => None,
+        (Some(mode), false) => Some(shorten(mode, TITLE_LENGTH)),
+        (None, true) => Some(SHARING.into()),
+        (Some(mode), true) => {
+            let room = TITLE_LENGTH - SHARING.len() - 3;
+            Some(format!("{} · {SHARING}", shorten(mode, room)))
+        }
+    }
+}
+
+fn shorten(name: &str, length: usize) -> String {
+    match name.char_indices().nth(length) {
         Some((end, _)) => format!("{}…", name[..end].trim_end()),
         None => name.into(),
     }
@@ -275,5 +316,20 @@ fn face(status: &Status) -> (Image<'static>, &'static str) {
         Status::Processing => (include_image!("icons/tray/processing.png"), "Processing"),
         Status::Paused => (include_image!("icons/tray/paused.png"), "Paused"),
         Status::Error { .. } => (include_image!("icons/tray/error.png"), "A dictation failed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_title_says_that_something_is_shared_and_stays_short() {
+        assert_eq!(title(None, false), None);
+        assert_eq!(title(None, true).unwrap(), "Sharing");
+        assert_eq!(title(Some("Email"), true).unwrap(), "Email · Sharing");
+        let long = "Minutes for the board of the club";
+        assert_eq!(title(Some(long), false).unwrap(), "Minutes for the boar…");
+        assert_eq!(title(Some(long), true).unwrap(), "Minutes fo… · Sharing");
     }
 }
