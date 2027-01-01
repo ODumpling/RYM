@@ -29,6 +29,7 @@ mod status;
 mod store;
 mod summaries;
 mod tray;
+mod updates;
 mod vocabulary;
 
 use anyhow::{Context, Result};
@@ -54,6 +55,7 @@ use crate::shortcuts::ShortcutSettings;
 use crate::speaker_model::SpeakerModel;
 use crate::store::Store;
 use crate::summaries::Summaries;
+use crate::updates::Updates;
 use crate::vocabulary::Vocabulary;
 
 fn main() -> Result<()> {
@@ -68,12 +70,14 @@ fn main() -> Result<()> {
     let store = Store::new(rym::data_dir()?.join("settings"));
     let mut app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ShortcutSettings::load(&store))
         .manage(Modes::load(&store))
         .manage(Apps::load(&store))
         .manage(Vocabulary::load(&store))
         .manage(Preview::load(&store))
         .manage(Summaries::load(&store))
+        .manage(Updates::load(&store))
         .manage(store)
         .manage(Dictation::default())
         .manage(Library::new(rym::data_dir()?.join("models")))
@@ -165,6 +169,10 @@ fn main() -> Result<()> {
             history::search_history,
             history::delete_dictation,
             history::clear_history,
+            updates::updates,
+            updates::check_for_updates,
+            updates::install_update,
+            updates::enable_update_checks,
             vocabulary::vocabulary,
             vocabulary::save_word,
             vocabulary::enable_word,
@@ -183,6 +191,7 @@ fn main() -> Result<()> {
             archive::create(app.handle())?;
             permissions::watch(app.handle());
             dictation::start(app.handle(), true);
+            updates::watch(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())?;
