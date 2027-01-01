@@ -203,7 +203,7 @@ func testContext(_ wav: URL, _ expected: String) throws {
 
     try app.openSettings()
     try app.press("Save dictations") {
-        app.window.flatMap { find($0) { string($0, kAXRoleAttribute) == kAXCheckBoxRole } }
+        app.inSettings(kAXCheckBoxRole, "Save dictations")
     }
     try waitFor("the history to be on") {
         FileManager.default.fileExists(
