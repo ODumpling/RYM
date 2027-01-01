@@ -4,7 +4,7 @@ import { useLive } from "../live";
 import { Recording } from "./Recording";
 
 /** Mirrors `Shown` in src-tauri/src/overlay.rs. */
-type Shown = { id: number; take: number; view: View; mode: string | null };
+type Shown = { id: number; take: number | null; view: View; mode: string | null };
 
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
 type View =
