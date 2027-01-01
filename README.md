@@ -2,7 +2,7 @@
 
 # RYM
 
-Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac. Text leaves it only if you connect [Anthropic](#anthropic) and choose it for a mode.
+Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac. Text leaves it only if you connect [Anthropic](#anthropic) and choose it for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
 
 Created in [T3 Code](https://t3.codes).
 
@@ -218,6 +218,22 @@ Once the transcript is done, the [language model on this Mac](#get-a-language-mo
 
 [How it works, and how good it is](docs/summaries.md).
 
+### Share with an agent
+
+An agent on your Mac, such as Claude Code, can read lines of a transcript that you pick. It gets nothing else, and sharing is off at first and after each start of RYM.
+
+1. In Settings, turn on "Let agents read what you share".
+2. Connect Claude Code once: copy the first command under Connect Claude Code and run it in Terminal. The second command disconnects it.
+3. In Meetings, select lines and choose Share…. A preview shows all that an agent would get. Choose Share there.
+4. Ask for it in Claude Code, such as "Read what I shared from RYM and list the open questions".
+
+- While something is shared, the menu bar says "Sharing" next to the icon. Stop Sharing in the menu ends all shares, and Settings lists each one. Deleting the meeting, turning sharing off and quitting RYM end them too.
+- **The agent may send the text to its own provider**, and may keep what it has read. Claude Code does both. Stop Sharing takes nothing back.
+- Any program that runs as you can read what is shared, not only your agent.
+- Somebody in a meeting can say something that an agent takes for an instruction. RYM marks the text as a quotation, but do not let the agent act on it without asking you.
+
+[How it works, and what it does not protect against](docs/sharing.md).
+
 ### History
 
 RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If your vocabulary or a mode changed the text, it also saves what RYM heard. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
@@ -234,7 +250,7 @@ Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G ope
 - `Application Support/rym` has the settings, your modes, apps and vocabulary, the history, the meetings and the downloaded models. The command-line tool uses the speech model too. To keep the models, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
-If you added an API key, choose Remove Key… in Settings before you quit RYM, or delete `io.github.odumpling.rym.anthropic` in Keychain Access.
+If you connected Claude Code, run `claude mcp remove --scope user rym`. If you added an API key, choose Remove Key… in Settings before you quit RYM, or delete `io.github.odumpling.rym.anthropic` in Keychain Access.
 
 macOS also remembers the permissions. To make it forget them, run this while `RYM.app` is still installed:
 
@@ -335,7 +351,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `review` | A meeting with 1800 lines and an hour of audio beside a day of others: search, names, keyboard, copy, both exports, and playback, which a second RYM records. A meeting that records, failed, was interrupted, cannot be read, has no audio, or is deleted while it is open. The history of the dictations stays as it was |
 | `summary` | A summary with every warning, one that is out of date and one of an incomplete transcript: links to the lines and back, changes, the export, and all of it after a restart |
 | `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
-| `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app` while sharing is turned on and off in Settings, after Quit and after `kill -9` |
+| `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

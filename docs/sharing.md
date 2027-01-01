@@ -2,7 +2,7 @@
 
 An agent, such as Claude Code, can read the meeting summaries and transcript excerpts that you approve in RYM, and nothing else. It is off until you turn it on.
 
-**There is no button to share something yet.** Settings turns sharing on and off, and lists and ends shares. [What the preview has to do](#what-the-preview-has-to-do).
+[How to use it](../README.md#share-with-an-agent). Only lines of a transcript can be shared so far, not a summary.
 
 ## How it works
 
@@ -128,16 +128,15 @@ Claude Code sends what it reads to its model provider. It also keeps the convers
 - `rym-mcp` finds the data folder like `rym::data_dir`, also with `RYM_DATA_DIR`. If one changes, change both.
 - The program is at `Contents/MacOS/rym-mcp` in RYM.app, signed like the one for language models. `scripts/package.sh` fails without it. The one that the tests of `mcp/` start has the same code and is called `rym-mcp-dev`, because Cargo puts all programs in one folder.
 
-### What the preview has to do
+### The preview
 
-Call `share(material)` with exactly the `Material` that the preview showed, once the user approves it. The text of a passage is all that a client gets of it. If it should know who speaks, put the label in the text, and show it in the preview.
+Share… on a selection in the window with the meetings shows a preview. RYM makes the `Material` for it, keeps it, and sends the window a copy with a number. Share sends only that number back. So what the user saw is what is shared, and a change of the transcript, the title or the names in between, or later, does not reach it. Only the last preview can be approved, and only once. If the meeting is deleted, its preview goes too.
 
-Before approving, the user must see:
-
-- The title, the complete text and the times, as they will be shared. Show it as plain text. Characters without a shape must be visible, because the agent reads them too.
-- That any program of this user can read it while it is shared.
-- That a connected client may send the text to its own provider, over the internet, and may keep it after sharing stops.
-- That it is shared until they stop it, turn sharing off, delete the meeting or quit RYM.
+- The text is the one that [Copy](meetings.md#copy-and-export) gives for the same lines, always with the times. It has the speakers if "With speakers" is on. It marks what is unclear, a guess or missing, and says which echoes it left out. It is one passage, from the start of the first line to the end of the last one.
+- The title is the one of the meeting, cut after 200 characters.
+- The window sets all of it as plain text. Characters without a shape, such as U+200B, are shown by their number, because the agent reads them too.
+- The preview says who can read it, that a client may send it to its provider and may keep it, and what ends it.
+- Return shares nothing when the preview opens, because the text has the focus then. While sharing is off, Share does nothing and the preview says where to turn it on.
 
 ## What was tested
 
@@ -153,7 +152,15 @@ Before approving, the user must see:
 - Both revisions of MCP
 - No shared text in the output of the app's process, of the program or in an error
 
-`scripts/desktop-test.sh sharing` starts the `rym-mcp` of the signed RYM.app in the same virtual machine, as a client does. Sharing is off at first, on and off from Settings, and off again after Quit and after `kill -9`. A connected client gets the right answer each time. The tests of `sharing.rs` cover the order of a deletion, stopping one or all shares, and a start while RYM quits.
+`scripts/desktop-test.sh sharing` starts the `rym-mcp` of the signed RYM.app in the same virtual machine, as a client does, and uses RYM as a person does. The client stays connected all the time:
+
+- It gets nothing while sharing is off, while only a preview is there, and after the preview was left with Escape
+- It gets exactly the lines that were approved, with an invisible character, and with text that looks like HTML or the end of the quotation. A new title for the meeting does not change them
+- It gets nothing for the number, the title, the path or a word of a meeting that is not shared
+- It gets nothing any more after Stop Sharing in Settings or in the menu, after the meeting was deleted, after sharing was turned off, and after Quit and `kill -9`, also once RYM shares again
+- The log and the output of RYM have no text and no title
+
+The tests of `sharing.rs` also cover an old or used preview, one whose meeting was deleted, the order of a deletion, and a start while RYM quits.
 
 By hand, on 2026-12-31: the client of the official TypeScript SDK 2.6.0 listed and read a share with both revisions. Claude Code 2.1.358 added and removed the program with the commands above.
 
