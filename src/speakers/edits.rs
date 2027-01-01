@@ -102,6 +102,12 @@ impl Edits {
         people.collect()
     }
 
+    /// Every name that the user gave, also those that a merge hides.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        let names = self.names.values().map(String::as_str);
+        names.filter(|name| !name.is_empty())
+    }
+
     pub fn name(&self, speaker: SpeakerId) -> Option<&str> {
         self.name_from(self.resolve(speaker), self.merged.len())
     }

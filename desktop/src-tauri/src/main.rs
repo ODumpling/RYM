@@ -19,6 +19,7 @@ mod overlay;
 mod panel;
 mod permissions;
 mod preview;
+mod review;
 mod shortcuts;
 mod speaker_model;
 mod speakers;
@@ -97,6 +98,12 @@ fn main() -> Result<()> {
             archive::find_speakers,
             archive::delete_meeting,
             archive::delete_meeting_audio,
+            review::show_meetings,
+            review::search_meetings,
+            review::rename_meeting,
+            review::meeting_audio,
+            review::copy_meeting,
+            review::export_meeting,
             speakers::speakers,
             speakers::edit_speakers,
             meeting::meeting,
@@ -209,10 +216,16 @@ fn claim_instance() -> Result<Option<File>> {
 
 /// Call it on the main thread.
 fn show_settings(app: &AppHandle) {
-    let window = app.get_webview_window("settings").map_or_else(
+    show_window(app, "settings");
+}
+
+/// Opens this window of `tauri.conf.json`, or brings it to the front. Call it on the main thread.
+fn show_window(app: &AppHandle, label: &str) {
+    let window = app.get_webview_window(label).map_or_else(
         || {
-            let config = app.config().app.windows.first();
-            let config = config.context("no Settings window in tauri.conf.json")?;
+            let mut windows = app.config().app.windows.iter();
+            let config = windows.find(|window| window.label == label);
+            let config = config.context("it is not in tauri.conf.json")?;
             Ok(WebviewWindowBuilder::from_config(app, config)?.build()?)
         },
         anyhow::Ok,
@@ -226,6 +239,6 @@ fn show_settings(app: &AppHandle) {
         NSApplication::sharedApplication(main).activateIgnoringOtherApps(true);
         Ok(())
     }) {
-        eprintln!("cannot open Settings: {error:#}");
+        eprintln!("cannot open the window {label}: {error:#}");
     }
 }

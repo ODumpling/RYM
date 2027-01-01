@@ -6,7 +6,8 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::Result;
-use rym::archive::{MeetingId, Record, SegmentId};
+use rym::archive::{Gap, MeetingId, Record, SegmentId};
+use rym::review::{self, Reason};
 use rym::speakers::{self, Edit, Found, Person, Place, SpeakerId};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -25,6 +26,19 @@ pub struct View {
     people: Vec<Speaker>,
     /// In the order of their start.
     segments: Vec<Segment>,
+    /// What the transcript lacks, in the order of its start.
+    notes: Vec<Note>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Note {
+    /// In seconds.
+    start: f64,
+    end: f64,
+    text: String,
+    /// Neither track has sound, so there is nothing to play.
+    paused: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -65,6 +79,17 @@ impl From<Person> for Speaker {
             merged: merged.collect(),
             name: person.name,
             place: person.place,
+        }
+    }
+}
+
+impl From<review::Note> for Note {
+    fn from(note: review::Note) -> Self {
+        Self {
+            start: note.start.as_secs_f64(),
+            end: note.end.as_secs_f64(),
+            text: note.to_string(),
+            paused: matches!(note.reason, Reason::Gap(_, Gap::Paused)),
         }
     }
 }
@@ -124,10 +149,12 @@ pub fn publish(app: &AppHandle, id: MeetingId) {
 
 #[tauri::command(async)]
 pub fn speakers(meetings: State<SavedMeetings>, id: MeetingId) -> Result<View, String> {
-    let labels = meetings
-        .open(id)
-        .and_then(|record| speakers::labels(&record));
-    let labels = labels.map_err(|error| format!("RYM could not read the speakers: {error:#}."))?;
+    let read = || {
+        let record = meetings.open(id)?;
+        anyhow::Ok((speakers::labels(&record)?, review::notes(&record)?))
+    };
+    let read = read().map_err(|error| format!("RYM could not read the transcript: {error:#}."));
+    let (labels, notes) = read?;
     let segments = labels.segments.into_iter().map(|(segment, label)| Segment {
         id: segment.id,
         start: segment.start.as_secs_f64(),
@@ -144,6 +171,7 @@ pub fn speakers(meetings: State<SavedMeetings>, id: MeetingId) -> Result<View, S
     Ok(View {
         segments: segments.collect(),
         people: labels.people.into_iter().map(Speaker::from).collect(),
+        notes: notes.into_iter().map(Note::from).collect(),
     })
 }
 

@@ -103,7 +103,7 @@ What happens then:
 
 ## Run the app
 
-RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause Dictation, [Start Meeting](#meetings), Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause Dictation, [Start Meeting](#meetings), Meetings, Settings and Quit.
 
 - The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
@@ -168,7 +168,7 @@ The vocabulary does not help RYM to hear a name. [Measurements show why](docs/vo
 
 ### Meetings
 
-RYM can record a meeting: your microphone, and what you hear on this Mac, as two separate tracks. It saves both and transcribes them on this Mac. There is no window to read the transcript yet.
+RYM can record a meeting: your microphone, and what you hear on this Mac, as two separate tracks. It saves both and transcribes them on this Mac, and you can read, search, play and export the transcript.
 
 Choose Start Meeting in the menu or in Settings. RYM never starts one by itself. Ask the others before you record them: RYM does not tell them.
 
@@ -179,10 +179,10 @@ Choose Start Meeting in the menu or in Settings. RYM never starts one by itself.
 - You can dictate during a meeting. Both hear your microphone, and the meeting has the dictation too. Pausing or muting one does not affect the other.
 - A meeting never pastes anything. Stop or quitting RYM ends it.
 
-RYM tells you this before the first meeting, and Settings shows each meeting:
+RYM tells you this before the first meeting:
 
 - An hour takes about 230 MB. The audio stays after RYM has transcribed it, so that you can check the text or find the speakers later, until you delete it. Turn off "Keep the audio after transcription" to have RYM delete it then.
-- RYM transcribes during the meeting, and may need some time after it. A dictation comes first. If a part cannot be read, Settings says so and offers to try again.
+- RYM transcribes during the meeting, and may need some time after it. A dictation comes first. If a part cannot be read, RYM says so and offers to try again.
 - If RYM or your Mac stops during a meeting, what was recorded is kept. RYM then offers to finish the transcript or to discard the meeting.
 - RYM warns you if the disk has room for less than 2 h more, and stops the meeting before the disk is full.
 - Meetings are in `~/Library/Application Support/rym/meetings`, which RYM does not encrypt. Only your macOS account can read them. Deleting one removes its audio and its transcript. A backup, such as Time Machine, can still have a copy.
@@ -190,9 +190,18 @@ RYM tells you this before the first meeting, and Settings shows each meeting:
 RYM can also find out who said what, on this Mac. That needs a speaker model of 107 MB, which you download or choose under Models in Settings. Without one, a meeting has no speakers:
 
 - RYM finds the speakers once the meeting is over, and calls them Speaker 1, Speaker 2 and so on. It never knows a name.
-- Choose Show Speakers to give them names, to say that two of them are the same person, or to correct a single part. RYM keeps that when you choose Find Speakers Again.
+- Open Speakers in the window with the meeting to give them names, to say that two of them are the same person, or to correct a single part. RYM keeps that when you choose Find Speakers Again.
 - RYM says where it is not sure, and who else speaks at the same time. It can take two people for one if their voices are alike, or if more than eight speak. [How often it is wrong](docs/speakers.md).
 - If it fails, the transcript is still complete. The audio then stays until you try again or delete it, even if RYM is not to keep it. You can also find the speakers of an old meeting, if it still has its audio.
+
+Choose Meetings in the menu to read them. They are apart from the [history](#history) of your dictations, and its setting does not change them:
+
+- The list has each meeting with its title, start, length and state. RYM names a meeting after its time, such as "Thursday evening meeting", and you can change that.
+- The search looks through all meetings: what was said, their titles, and the names that you gave. It finds words by their beginning, without regard to case or accents. Return goes to the next match, and Shift-Return to the one before.
+- Click a time to hear the meeting from there, if RYM still has its audio. Without audio, all else works the same. RYM plays nothing while it records a meeting.
+- Click a time and then another one with Shift, or drag over the text, to select lines. Copy takes these or the whole transcript. You can also export it as plain text or as Markdown. Both can have the times and the speakers.
+- The text never hides a gap. It says in its place where RYM recorded or transcribed nothing, which text is [unclear], and which speaker is a (guess). [What copy and export do with an echo](docs/meetings.md#copy-and-export).
+- All of it works with the keyboard. Command-F goes to the search. In the transcript, the arrow keys, Home and End go through the lines, with Shift they select, Return plays, Command-A selects all, and Command-C copies.
 
 [How it works, what was tested, and a test by hand](docs/meetings.md).
 
@@ -254,7 +263,7 @@ npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
 RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
 
@@ -284,7 +293,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 - the default model
 - an unlocked desktop
 - Accessibility and Input Monitoring for your terminal. It starts RYM from there, so `RYM.app` needs no permission of its own. `quit` uses the microphone, for a second, and needs that permission too.
-- for `meeting`, `saved-meetings`, `speakers` and `full-disk`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone they are skipped.
+- for `meeting`, `saved-meetings`, `speakers`, `review` and `full-disk`, a virtual microphone called [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), and all permissions for `RYM.app` itself. Without that microphone they are skipped.
 - no running RYM and no running TextEdit
 
 | Part | Checks |
@@ -304,8 +313,9 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `models` | Models switched, unloaded and removed in Settings, also during a dictation, with a look at the files after that. Downloads that are refused, wrong, cancelled or interrupted, from a server on this Mac. Works on copies of the default model |
 | `paths` | One dictation through Plain, the vocabulary, the language model on this Mac and a server in place of Anthropic: the mode, the text, a failure and the clipboard. Then a change of the mode or the app during a take, a late answer, and no trace of the texts in a file, a log or a request that may not have them. Without the language model, a file stands in for it |
 | `meeting` | A meeting with test tones: the two tracks stay apart and on one clock, a pause and a mute leave no sound, another input or output is followed, a dictation meanwhile gets its text, and nothing else is pasted. Stop, Quit and `kill -9` release both sources |
-| `saved-meetings` | What RYM says before the first meeting. `kill -9` during a meeting and during its transcription, then finishing or discarding it in Settings: no text or audio is lost or there twice. No audio is left if it is not to be kept, and nothing at all of a deleted meeting |
+| `saved-meetings` | What RYM says before the first meeting. `kill -9` during a meeting and during its transcription, then finishing or discarding it in the window with the meetings: no text or audio is lost or there twice. No audio is left if it is not to be kept, and nothing at all of a deleted meeting |
 | `speakers` | A meeting of two voices, first without a speaker model. The model is downloaded from a server on this Mac, and the speakers are found, named, merged and corrected. That stays after a new analysis and a restart. A broken model, a dictation meanwhile, `kill -9`, and the audio after each of them. Skipped without the [speaker model](docs/speakers.md#try-it) |
+| `review` | A meeting with 1800 lines and an hour of audio beside a day of others: search, names, keyboard, copy, both exports, and playback, which a second RYM records. A meeting that records, failed, was interrupted, cannot be read, has no audio, or is deleted while it is open. The history of the dictations stays as it was |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

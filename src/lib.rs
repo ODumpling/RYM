@@ -10,6 +10,7 @@ pub mod meeting;
 pub mod mode;
 mod model_file;
 pub mod paste;
+pub mod review;
 pub mod run_loop;
 pub mod session;
 pub mod shortcut;

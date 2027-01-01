@@ -8,9 +8,8 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
 use super::{Analysis, Analyzer, Edits, Label, Network, Person, Span, SpeakerId};
-use crate::archive::{Record, Segment, SegmentId};
+use crate::archive::{Record, Segment, SegmentId, Tape};
 use crate::audio::Clip;
-use crate::meeting::Track;
 
 const FOUND: &str = "speakers";
 const EDITS: &str = "speaker-edits";
@@ -167,6 +166,11 @@ fn edits(record: &Record) -> Result<Edits> {
     Ok(record.note(EDITS)?.unwrap_or_default())
 }
 
+/// The names that the user gave. One that is not here is in no label.
+pub fn names(record: &Record) -> Result<Vec<String>> {
+    Ok(edits(record)?.names().map(Into::into).collect())
+}
+
 /// The transcript with its speakers. Without an analysis, only the user has given it some.
 pub fn labels(record: &Record) -> Result<Labels> {
     let analysis = Found::of(record)?.analysis.unwrap_or_default();
@@ -224,16 +228,11 @@ const RATE: usize = Clip::RATE as usize;
 /// one has no sound. Returns whether `hear` wanted all of it.
 fn play(record: &Record, hear: &mut dyn FnMut(Duration, [&[f32]; 2]) -> bool) -> Result<bool> {
     let length = record.meeting()?.length;
-    let tracks = record.tracks()?;
-    let mut tapes = [Track::Microphone, Track::System].map(|track| Tape {
-        track: tracks.contains(&track).then_some(track),
-        next: 0,
-        rest: (0, Vec::new()),
-    });
+    let mut tapes = Tape::both(record, Duration::ZERO)?;
     let mut sound = [[0.0; RATE]; 2];
     for second in 0..length.as_secs_f64().ceil() as usize {
         for (tape, sound) in tapes.iter_mut().zip(&mut sound) {
-            tape.play(record, second * RATE, sound)?;
+            tape.play(second * RATE, sound)?;
         }
         let [microphone, system] = &sound;
         if !hear(Duration::from_secs(second as u64), [microphone, system]) {
@@ -241,44 +240,6 @@ fn play(record: &Record, hear: &mut dyn FnMut(Duration, [&[f32]; 2]) -> bool) ->
         }
     }
     Ok(true)
-}
-
-/// A track on the clock of the meeting. Its samples have their own, because it can have gaps, and
-/// devices do not run at the same speed.
-struct Tape {
-    /// `None` if it never recorded.
-    track: Option<Track>,
-    /// The next sample to read.
-    next: u64,
-    /// What was read and not played yet, and its place.
-    rest: (usize, Vec<f32>),
-}
-
-impl Tape {
-    /// Fills `sound` with what was heard from `start` on.
-    fn play(&mut self, record: &Record, start: usize, sound: &mut [f32]) -> Result<()> {
-        sound.fill(0.0);
-        let Some(track) = self.track else {
-            return Ok(());
-        };
-        let end = start + sound.len();
-        loop {
-            let (at, samples) = &self.rest;
-            let from = start.max(*at);
-            let until = end.min(at + samples.len());
-            if from < until {
-                sound[from - start..until - start].copy_from_slice(&samples[from - at..until - at]);
-            }
-            if at + samples.len() > end {
-                return Ok(());
-            }
-            let Some((at, samples)) = record.sound(track, self.next, RATE)? else {
-                return Ok(());
-            };
-            self.next += samples.len() as u64;
-            self.rest = ((at.as_secs_f64() * RATE as f64).round() as usize, samples);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -289,7 +250,7 @@ mod tests {
     use super::*;
     use crate::archive::{Archive, Ended, Heard, Recorder, Step, Transcript};
     use crate::live;
-    use crate::meeting::{Buffer, Event, HostTime, Why};
+    use crate::meeting::{Buffer, Event, HostTime, Track, Why};
 
     const START: HostTime = HostTime(7_000_000_000);
 

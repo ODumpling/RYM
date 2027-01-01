@@ -9,6 +9,7 @@
 
 mod record;
 mod recorder;
+mod tape;
 mod transcript;
 
 use std::fs::{self, DirBuilder};
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 
 pub use self::record::Record;
 pub use self::recorder::Recorder;
+pub use self::tape::Tape;
 pub use self::transcript::{Heard, Read, Step, Transcript};
 use crate::audio::Clip;
 use crate::meeting::Track;
@@ -255,18 +257,6 @@ impl Archive {
         remove(&gone)
     }
 
-    /// The segments that have a word starting with each word of `query`, of the newest meeting first.
-    pub fn search(&self, query: &str) -> Result<Vec<(MeetingId, Segment)>> {
-        let mut found = Vec::new();
-        for id in self.ids()?.into_iter().rev() {
-            // One that cannot be read, or was just deleted, must not hide the others. `list` tells why.
-            let segments = self.open(id).and_then(|record| record.search(query));
-            let segments = segments.into_iter().flatten();
-            found.extend(segments.map(|segment| (id, segment)));
-        }
-        Ok(found)
-    }
-
     /// Looks at the disk with the archive.
     pub fn room(&self) -> Result<Room> {
         // The folder may not exist yet.
@@ -290,7 +280,7 @@ impl Archive {
     }
 
     /// The oldest first.
-    fn ids(&self) -> Result<Vec<MeetingId>> {
+    pub(crate) fn ids(&self) -> Result<Vec<MeetingId>> {
         let folders = self.folders()?;
         let id = |path: &PathBuf| Some(MeetingId(path.file_name()?.to_str()?.parse().ok()?));
         let mut ids: Vec<_> = folders.iter().filter_map(id).collect();

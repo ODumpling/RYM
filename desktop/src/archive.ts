@@ -12,6 +12,7 @@ export type Archive = {
 export type SavedMeeting = {
   /** When it began, in milliseconds since 1970. */
   id: number;
+  title: string;
   state: "recording" | "interrupted" | "processing" | "done" | "failed";
   problem: string | null;
   ended: "stopped" | "disk" | "interrupted" | null;

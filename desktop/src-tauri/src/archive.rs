@@ -16,6 +16,7 @@ use rym::archive::{
 };
 use rym::live::Segment;
 use rym::meeting::{Event, HostTime};
+use rym::review;
 use rym::speakers::Found;
 use rym::speech::Detector;
 use rym::transcribe::Reading;
@@ -27,7 +28,7 @@ use crate::dictation::Dictation;
 use crate::model::{self, Model};
 use crate::speakers::{self, Outcome};
 use crate::store::Store;
-use crate::{preview, show_settings};
+use crate::{preview, review as window, show_settings};
 
 /// The name of the settings file, and of the event with the new [`View`] for every window.
 const NAME: &str = "archive";
@@ -43,7 +44,7 @@ pub struct SavedMeetings {
     current: Mutex<Current>,
     /// Held while the windows get a new view, so that an old one never comes last.
     publishing: Mutex<()>,
-    /// Held while somebody changes the speakers of a meeting, or deletes one.
+    /// Held while somebody changes the title or the speakers of a meeting, or deletes one.
     correcting: Mutex<()>,
 }
 
@@ -94,7 +95,7 @@ impl Default for Settings {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
     path: PathBuf,
@@ -104,16 +105,17 @@ pub struct View {
     meetings: Vec<Row>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Row {
     /// Milliseconds since 1970.
     id: MeetingId,
+    title: String,
     state: Saved,
     problem: Option<String>,
     ended: Option<Ended>,
-    seconds: u64,
-    settled: u64,
+    seconds: f64,
+    settled: f64,
     missing: usize,
     /// The bytes of audio.
     audio: u64,
@@ -131,7 +133,7 @@ struct Speakers {
     heard: Option<u64>,
 }
 
-/// Call it before anything records. Opens Settings if a meeting was interrupted since the last start.
+/// Call it before anything records. Opens the meetings if one was interrupted since the last start.
 pub fn create(app: &AppHandle) -> Result<()> {
     let store = app.state::<Store>().inner().clone();
     let archive = Archive::new(rym::data_dir()?.join("meetings"));
@@ -151,7 +153,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
     });
     if recovered.map_or(true, |interrupted| !interrupted.is_empty()) {
         let handle = app.clone();
-        app.run_on_main_thread(move || show_settings(&handle))?;
+        app.run_on_main_thread(move || window::show(&handle))?;
     }
     Ok(())
 }
@@ -178,7 +180,11 @@ impl SavedMeetings {
         self.archive.open(id)
     }
 
-    /// Runs what changes the speakers of a meeting. Two at once could lose one of the changes.
+    pub fn search(&self, query: &str) -> Result<Vec<review::Found>> {
+        review::search(&self.archive, query)
+    }
+
+    /// Runs what changes the title or the speakers of a meeting. Two at once could lose one of the changes.
     pub fn correct<T>(&self, change: impl FnOnce() -> T) -> T {
         let _correcting = self.correcting.lock().unwrap();
         change()
@@ -186,23 +192,26 @@ impl SavedMeetings {
 
     fn view(&self) -> View {
         let meetings = self.archive.list();
-        let found = |id| self.open(id).and_then(|record| Found::of(&record));
-        let found = |meeting: &rym::archive::Meeting| match found(meeting.id) {
-            Ok(found) => (found.analysis.is_some(), found.problem),
-            // One that cannot be read says so itself.
-            Err(_) if meeting.state == Saved::Failed => (false, None),
-            Err(error) => (false, Some(format!("{error:#}"))),
+        let notes = |meeting: rym::archive::Meeting| {
+            let record = self.open(meeting.id);
+            let title = record.as_ref().ok();
+            let title = title.and_then(|record| review::title(record).ok());
+            let title = title.unwrap_or_else(|| review::default_title(meeting.id));
+            let found = match record.and_then(|record| Found::of(&record)) {
+                Ok(found) => (found.analysis.is_some(), found.problem),
+                // One that cannot be read says so itself.
+                Err(_) if meeting.state == Saved::Failed => (false, None),
+                Err(error) => (false, Some(format!("{error:#}"))),
+            };
+            (meeting, title, found)
         };
-        let meetings = meetings.map(|meetings| {
-            let meetings = meetings.into_iter();
-            let meetings = meetings.map(|meeting| (found(&meeting), meeting));
-            meetings.collect::<Vec<_>>()
-        });
+        let meetings = meetings.map(|meetings| meetings.into_iter().map(notes).collect::<Vec<_>>());
         let current = self.current();
         let error = meetings.as_ref().err();
         let error = error.map(|error| format!("RYM could not read the meetings: {error:#}."));
-        let row = |((found, why), meeting): (_, rym::archive::Meeting)| Row {
+        let row = |(meeting, title, (found, why)): (rym::archive::Meeting, _, _)| Row {
             id: meeting.id,
+            title,
             speakers: Speakers {
                 found,
                 problem: why,
@@ -222,8 +231,8 @@ impl SavedMeetings {
             },
             problem: meeting.problem,
             ended: meeting.ended,
-            seconds: meeting.length.as_secs(),
-            settled: meeting.settled.as_secs(),
+            seconds: meeting.length.as_secs_f64(),
+            settled: meeting.settled.as_secs_f64(),
             missing: meeting.missing,
             audio: meeting.audio,
         };
@@ -267,7 +276,7 @@ impl Drop for Reserved<'_> {
     }
 }
 
-fn publish(app: &AppHandle) {
+pub fn publish(app: &AppHandle) {
     let meetings = app.state::<SavedMeetings>();
     let _publishing = meetings.publishing.lock().unwrap();
     let _ = app.emit(NAME, meetings.view());
@@ -299,8 +308,8 @@ pub fn explain(app: &AppHandle) -> bool {
         .dialog()
         .message(format!(
             "RYM records your microphone and what you hear on this Mac, and writes a transcript. Both \
-             stay on this Mac. An hour of audio takes about {} MB.\n\n{audio} You can change that, and \
-             delete each meeting, in Settings.\n\nAsk the others before you record them.",
+             stay on this Mac. An hour of audio takes about {} MB.\n\n{audio} You can change that in \
+             Settings, and delete each meeting in Meetings.\n\nAsk the others before you record them.",
             Room::BYTES_PER_SECOND * 3600 / 1_000_000,
         ))
         .title("RYM saves meetings on this Mac")
@@ -471,6 +480,7 @@ fn transcribe(app: &AppHandle, id: MeetingId, again: bool, work: &Work) -> Resul
         }
         if published.elapsed() >= UPDATE {
             publish(app);
+            speakers::publish(app, id);
             published = Instant::now();
         }
     }
@@ -530,7 +540,7 @@ fn read(
         match text {
             Some(text) if !gave_way.get() => return text.map(Some),
             None if !gave_way.get() && !model::open(app)? => {
-                bail!("RYM has no speech model. Choose or download one below, then try again")
+                bail!("RYM has no speech model. Choose or download one in Settings, then try again")
             }
             _ => thread::sleep(Duration::from_millis(50)),
         }
@@ -580,7 +590,7 @@ pub fn find_speakers(app: AppHandle, id: MeetingId) {
                 Outcome::Off => meetings.correct(|| {
                     Found::fail(
                         &record,
-                        "RYM has no speaker model. Choose or download one below",
+                        "RYM has no speaker model. Choose or download one in Settings",
                     )
                 }),
                 Outcome::Found | Outcome::Failed | Outcome::Stopped => Ok(()),

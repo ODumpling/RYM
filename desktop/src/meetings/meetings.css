@@ -1,0 +1,340 @@
+/* On top of settings.css, which has the colors and the controls. */
+:root {
+  --accent: light-dark(#0064d2, #5aa9ff);
+  --mark: light-dark(#ffe28a, #6b5300);
+  --selected: light-dark(#cfe3fb, #1d3f63);
+  --hover: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.07));
+}
+
+body {
+  padding: 0;
+}
+
+#root {
+  display: grid;
+  grid-template-columns: minmax(200px, 270px) 1fr;
+  height: 100vh;
+}
+
+p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+nav,
+main {
+  overflow-y: auto;
+  /* Not under the search field and the tools. */
+  scroll-padding-top: 96px;
+}
+
+main {
+  background: var(--group);
+  padding: 0 20px 20px;
+}
+
+nav {
+  border-right: 1px solid var(--line);
+}
+
+nav > p,
+.search p {
+  margin: 6px 12px;
+  color: var(--secondary);
+}
+
+.search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 12px 0 1px;
+  background: var(--window);
+}
+
+.search input[type="search"] {
+  width: calc(100% - 24px);
+  margin: 0 12px;
+}
+
+nav ul {
+  margin: 4px 8px 12px;
+  padding: 0;
+  list-style: none;
+}
+
+nav button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  background: none;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+nav button:hover {
+  background: var(--hover);
+}
+
+nav button[aria-current="true"] {
+  background: var(--selected);
+}
+
+nav strong {
+  font-weight: 600;
+}
+
+nav span {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+nav button[aria-current="true"] span {
+  color: inherit;
+}
+
+nav .quote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+mark {
+  border-radius: 2px;
+  background: var(--mark);
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.gone {
+  display: grid;
+  place-content: center;
+  color: var(--secondary);
+}
+
+.gone p:focus {
+  outline: none;
+}
+
+header {
+  padding-top: 14px;
+}
+
+header p {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+header p:empty {
+  display: none;
+}
+
+header progress {
+  width: 100%;
+  margin-top: 8px;
+}
+
+header h1 {
+  position: static;
+  clip-path: none;
+}
+
+/* Looks like a title until the pointer or the keyboard is there. */
+header input[type="text"] {
+  width: calc(100% + 14px);
+  height: 30px;
+  margin: 0 -7px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+header input[type="text"]:hover,
+header input[type="text"]:focus {
+  border-color: var(--line);
+  background: var(--window);
+}
+
+main section,
+details {
+  margin-top: 16px;
+}
+
+summary {
+  font-weight: 600;
+}
+
+/* The list below says it to VoiceOver, and everybody else sees it. */
+main h2 {
+  margin: 0;
+}
+
+.people {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people p {
+  color: var(--secondary);
+}
+
+.person {
+  display: flex;
+  gap: 8px;
+}
+
+.person input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.tools {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--group);
+}
+
+.tools > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tools > div:empty {
+  display: none;
+}
+
+.tools p {
+  margin: 0;
+  color: var(--secondary);
+}
+
+.tools input[type="range"] {
+  flex: 1;
+  min-width: 120px;
+}
+
+.tools label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.numbers {
+  font-variant-numeric: tabular-nums;
+}
+
+.lines {
+  margin: 0 -20px;
+  padding: 0;
+  list-style: none;
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: 64px 136px 1fr;
+  align-items: start;
+  gap: 8px;
+  padding: 5px 20px 5px 14px;
+  border-left: 3px solid transparent;
+}
+
+.lines p {
+  margin: 2px 0;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.lines .time {
+  min-height: 24px;
+  padding: 2px 4px;
+  border-color: transparent;
+  background: none;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  user-select: none;
+}
+
+.lines .time:hover {
+  background: var(--hover);
+}
+
+.lines select {
+  width: 100%;
+  max-width: none;
+}
+
+.lines .doubtful > div > p:first-child,
+.lines .doubts,
+.lines .gap {
+  color: var(--secondary);
+}
+
+.lines .doubtful > div > p:first-child {
+  font-style: italic;
+}
+
+.lines .gap > time {
+  padding: 2px 5px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.lines .gap > p {
+  grid-column: 2 / -1;
+}
+
+.lines .selected {
+  background: var(--selected);
+}
+
+.lines .current {
+  border-left-color: var(--accent);
+}
+
+.lines .playing .time {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.lines .playing .time::before {
+  content: "▶ " / "";
+  font-size: 9px;
+}
+
+/* Below the speaker, the text has more room. */
+@media (max-width: 760px) {
+  .lines li {
+    grid-template-columns: 64px 1fr;
+    row-gap: 0;
+  }
+
+  .lines li > div {
+    grid-column: 2;
+  }
+
+  .lines select {
+    max-width: 136px;
+  }
+}

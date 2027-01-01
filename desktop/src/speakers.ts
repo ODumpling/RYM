@@ -6,6 +6,15 @@ import { useEffect, useState } from "react";
 export type Speakers = {
   people: Person[];
   segments: Segment[];
+  notes: Note[];
+};
+/** What the transcript lacks. */
+export type Note = {
+  start: number;
+  end: number;
+  text: string;
+  /** Neither track has sound. */
+  paused: boolean;
 };
 export type Person = {
   id: number;

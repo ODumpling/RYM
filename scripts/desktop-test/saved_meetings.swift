@@ -84,12 +84,10 @@ func withMicrophone(_ body: (AudioObjectID) throws -> Void) throws {
 }
 
 extension App {
-    /// The sheet of Settings that has this text.
+    /// The sheet of Settings or Meetings that has this text.
     func question(_ text: String) -> AXUIElement? {
-        window.flatMap { window in
-            children(window).first {
-                string($0, kAXRoleAttribute) == kAXSheetRole && texts(tree($0)).contains { $0.contains(text) }
-            }
+        [window, meetings].compactMap { $0 }.flatMap(children).first {
+            string($0, kAXRoleAttribute) == kAXSheetRole && texts(tree($0)).contains { $0.contains(text) }
         }
     }
 
@@ -173,14 +171,14 @@ func testSavedMeetings(_ wav: URL, _ expected: String) throws {
         let (before, heard) = (try saved.segments(first), saved.audio(first))
         print("  kill -9 after \(heard.count / 32_000) s of audio and \(before.count) segments")
 
-        // Settings opens by itself, because there is something to decide.
+        // The meetings open by themselves, because there is something to decide.
         try rym.start()
-        try app.expect("RYM closed during the recording.")
-        try app.expect("The transcript is not finished")
+        try app.expectInMeetings("RYM closed during the recording.")
+        try app.expectInMeetings("The transcript is not finished")
         try picture("interrupted", rym, .normal)
         try check("the audio is as it was", saved.audio(first) == heard)
-        try app.click("Finish Transcript")
-        try app.expect("RYM closed during the recording. Transcribed", timeout: 120)
+        try app.clickInMeetings("Finish Transcript")
+        try app.expectInMeetings("RYM closed during the recording. Transcribed", timeout: 120)
         let after = try saved.segments(first)
         try check("the segments from before are the same: \(before), \(after)", Array(after.prefix(before.count)) == before)
         try check("no audio was added", saved.audio(first) == heard)
@@ -201,8 +199,8 @@ func testSavedMeetings(_ wav: URL, _ expected: String) throws {
         try speak(2)
         try killed()
         try rym.start()
-        try app.expect("The transcript is not finished")
-        try app.click("Finish Transcript")
+        try app.expectInMeetings("The transcript is not finished")
+        try app.clickInMeetings("Finish Transcript")
         pump(0.3)
         try killed()
         let second = saved.meetings[1]
@@ -210,11 +208,11 @@ func testSavedMeetings(_ wav: URL, _ expected: String) throws {
         try rym.start()
         print("  the second kill -9 left a meeting that is \(state)")
         if state == "processing" {
-            try app.expect("The transcript is not finished")
-            try app.click("Discard…")
+            try app.expectInMeetings("The transcript is not finished")
+            try app.clickInMeetings("Discard…")
         } else {
-            try app.openSettings()
-            try app.click("Delete…")
+            try app.openMeetings()
+            try app.clickInMeetings("Delete…")
         }
         try app.answer("Delete Meeting", to: "Delete the meeting?")
         try waitFor("the second meeting to be gone") { saved.meetings == [first] }
@@ -222,6 +220,7 @@ func testSavedMeetings(_ wav: URL, _ expected: String) throws {
         print("PASS kill -9 during the transcription, then the meeting is discarded")
 
         // Without the audio.
+        try app.openSettings()
         try app.press("Keep the audio") { app.inSettings(kAXCheckBoxRole, "Keep the audio after transcription") }
         try app.expect("deletes the audio once all of it is transcribed.")
         try controls.choose("Start Meeting")
@@ -238,9 +237,11 @@ func testSavedMeetings(_ wav: URL, _ expected: String) throws {
         print("PASS without Keep the audio, only the transcript stays")
 
         try check("the files have \(word)", saved.filesHave(word))
+        try app.openMeetings()
         for _ in 0..<2 {
             let left = saved.meetings.count - 1
-            try app.click("Delete…")
+            try app.press("a meeting") { app.meetingList.first }
+            try app.clickInMeetings("Delete…")
             try app.answer("Delete Meeting", to: "Delete the meeting?")
             try waitFor("\(left) meetings") { saved.meetings.count == left }
         }
@@ -298,7 +299,8 @@ func testFullDisk(_ wav: URL) throws {
         try waitFor("the meeting to stop", timeout: 20) { controls.frame == nil }
         try waitFor("the microphone to be released") { !hasMicrophone(rym.pid) }
         try app.expect("The disk is almost full, so RYM stopped the meeting.")
-        try app.expect("The recording ended early, because the disk was full. Transcribed", timeout: 60)
+        try app.openMeetings()
+        try app.expectInMeetings("The recording ended early, because the disk was full. Transcribed", timeout: 60)
         try picture("full-disk", rym, .normal)
         let meeting = saved.meetings[0]
         let seconds = Double(saved.audio(meeting).count) / 32_000
@@ -321,11 +323,13 @@ func testFullDisk(_ wav: URL) throws {
         let second = saved.meetings[1]
         try check("its folder can be locked", chmod(second.path, 0o500) == 0)
         try controls.click("Stop")
-        try app.expect("RYM could not save the end of the meeting. What it saved is below")
+        try app.expect("RYM could not save the end of the meeting. What it saved is in Meetings")
         try check("nothing records", !hasMicrophone(rym.pid))
-        try app.expect("The transcript is not finished")
+        try app.openMeetings()
+        try app.press("the newest meeting") { app.meetingList.first }
+        try app.expectInMeetings("The transcript is not finished")
         try check("its folder can be unlocked", chmod(second.path, 0o700) == 0)
-        try app.click("Finish Transcript")
+        try app.clickInMeetings("Finish Transcript")
         try waitFor("the transcript", timeout: 60) { try saved.state(second) == "done" }
         print("PASS a meeting whose end cannot be saved can be finished later")
         try rym.quit()

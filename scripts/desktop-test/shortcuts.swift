@@ -34,6 +34,12 @@ final class App {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == rym.pid
     }
 
+    /// Whether the keyboard goes to this window. An open one can still be behind another.
+    func hasKeyboard(_ window: String) -> Bool {
+        let focused = attribute(element, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
+        return isInFront && focused.map { isNamed(window, $0) } == true
+    }
+
     /// Waits for the element, then presses it. macOS can report an error for a press that opens a menu,
     /// so the caller waits for what the press does.
     func press(_ what: String, _ find: () -> AXUIElement?) throws {
@@ -49,7 +55,7 @@ final class App {
         try press("Settings… in the menu") {
             tray.flatMap { find($0) { isNamed("Settings…", $0) } }
         }
-        try waitFor("Settings") { isInFront && row("Hands-free") != nil }
+        try waitFor("Settings") { hasKeyboard("RYM Settings") && row("Hands-free") != nil }
     }
 
     /// The part of Settings about one shortcut.

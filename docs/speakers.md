@@ -56,12 +56,12 @@ The model is under [OpenMDW 1.1](https://openmdw.ai/license/1-1/), and may be us
 RYM finds the speakers of a [saved meeting](meetings.md) when its transcript is complete, before it would delete the audio. It puts both tracks on the clock of the meeting, with silence in the gaps.
 
 - **No model, no labels.** RYM never downloads the model by itself. A meeting from before the download can get its speakers later, if its audio is still there.
-- **A failure costs only the labels.** The transcript is done, Settings shows the reason, and the audio stays for another try, also if it is not to be kept. Once that works, RYM deletes it. If RYM ends during the search, Finish Transcript goes on with it.
+- **A failure costs only the labels.** The transcript is done, the window with the meetings shows the reason, and the audio stays for another try, also if it is not to be kept. Once that works, RYM deletes it. If RYM ends during the search, Finish Transcript goes on with it.
 - **A dictation comes first.** The search waits while there is a take. The network hears 27 s of sound at once, which cannot be stopped, so the search has a lower priority too.
 - **Two notes in the database of the meeting**, `speakers` and `speaker-edits`. The first has what RYM found, and a new search replaces it. The second has what you corrected, and only you change it. Both go with the meeting. Neither the names nor the text are in the log.
 - **Unclear text makes no speaker.** Whisper [invents words for noise](meetings.md#the-transcript). Somebody who would only have such text is not in the list, and any speaker of such text is a guess.
 
-`speakers::labels` gives a transcript with its people and labels, and `speakers::edit` corrects it. In the app, `desktop/src/speakers.ts` has both, and `SpeakerEditor.tsx` the parts to show them.
+`speakers::labels` gives a transcript with its people and labels, and `speakers::edit` corrects it. In the app, `desktop/src/speakers.ts` has both, `SpeakerEditor.tsx` the parts to show them, and [the window with the meetings](meetings.md#reading-a-meeting) uses them.
 
 ### How many labels are right
 
