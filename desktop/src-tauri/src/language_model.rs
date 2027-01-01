@@ -6,6 +6,7 @@ mod helper;
 mod protocol;
 mod summary;
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -331,6 +332,7 @@ fn with_helper<T>(
         Err(failure) => (None, Err(failure)),
     };
 
+    let loading_failed = helper.is_none();
     let gave_up = stop_loading();
     let out_of_memory = matches!(result, Err(Failure::Problem(Problem::OutOfMemory)));
     let mut current = model.current();
@@ -349,8 +351,33 @@ fn with_helper<T>(
     drop(current);
     model.settled.notify_all();
     publish(app);
-    result.map_err(|failure| anyhow!(explain(&failure, &path)))
+    result.map_err(|failure| {
+        let message = explain(&failure, &path);
+        let unwanted = loading_failed && unloading();
+        anyhow!(Explained {
+            failure,
+            message,
+            unwanted
+        })
+    })
 }
+
+/// A failure with what to tell the user. Who asked can tell from it whether to try again.
+#[derive(Debug)]
+struct Explained {
+    failure: Failure,
+    message: String,
+    /// The user stopped the loading in Settings.
+    unwanted: bool,
+}
+
+impl fmt::Display for Explained {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Explained {}
 
 fn load(path: &Path, give_up: impl Fn() -> bool) -> Result<Helper, Failure> {
     Helper::load(&program()?, path, give_up)

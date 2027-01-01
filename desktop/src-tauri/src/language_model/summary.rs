@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager};
 
 use super::helper;
 use super::protocol::{Message, Problem};
-use super::{Attempt, Need, with_helper};
+use super::{Attempt, Explained, Need, with_helper};
 use crate::dictation::Dictation;
 
 /// For one step, on a Mac many times slower than an M3 Pro. The user can cancel earlier.
@@ -34,21 +34,19 @@ impl Local<'_> {
             dictates,
         };
         loop {
-            let mut problem = None;
-            let result = with_helper(self.app, need, |attempt| {
-                work(attempt).inspect_err(|failure| {
-                    if let helper::Failure::Problem(found) = failure {
-                        problem = Some(found.clone());
-                    }
-                })
-            });
-            match (result, problem) {
-                (Ok(answer), _) => return Ok(answer),
-                (Err(_), _) if cancelled() => return Err(Failure::Cancelled),
-                // It gave way to a take. If RYM quits instead, the next round fails.
-                (Err(_), Some(Problem::Cancelled)) => {}
-                (Err(_), Some(Problem::Endless)) => return Err(Failure::Endless),
-                (Err(error), _) => return Err(Failure::Other(error)),
+            let error = match with_helper(self.app, need, &work) {
+                Ok(answer) => return Ok(answer),
+                Err(_) if cancelled() => return Err(Failure::Cancelled),
+                Err(error) => error,
+            };
+            let explained = error.downcast_ref::<Explained>();
+            let explained = explained.filter(|explained| !explained.unwanted);
+            match explained.map(|explained| &explained.failure) {
+                // It gave way to a take, perhaps while the model was loading. If RYM quits instead, the
+                // next round fails.
+                Some(helper::Failure::Problem(Problem::Cancelled)) => {}
+                Some(helper::Failure::Problem(Problem::Endless)) => return Err(Failure::Endless),
+                _ => return Err(Failure::Other(error)),
             }
         }
     }
