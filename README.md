@@ -387,3 +387,5 @@ Three more scripts measure one thing each. `scripts/bench.sh` compares every ins
 ## License
 
 [MIT](LICENSE). The app contains [software of others](assets/third-party.txt) under their own licenses, and [Silero VAD](assets/silero-vad/LICENSE). All of these are in `RYM.app`, in `Contents/Resources/licenses`.
+
+After you change a dependency, run `scripts/notices.sh` to write that list of licenses again. It needs the network and cargo-about 0.9 (`cargo install cargo-about`). [`about.toml`](about.toml) names the licenses it accepts for Rust crates, and [`scripts/notices.hbs`](scripts/notices.hbs) is the template for their text.
