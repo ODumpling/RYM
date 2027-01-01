@@ -9,6 +9,17 @@ let languageModel: URL? = {
     return FileManager.default.fileExists(atPath: model.path) ? model : nil
 }()
 
+/// The processes with a language model that this RYM started.
+func languageModelHelpers(of rym: RYM) throws -> [pid_t] {
+    let list = Process(), output = Pipe()
+    list.executableURL = URL(filePath: "/usr/bin/pgrep")
+    list.arguments = ["-P", "\(rym.pid)", "-x", "rym-language-model"]
+    list.standardOutput = output
+    try list.run()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    return text.split(separator: "\n").compactMap { pid_t($0) }
+}
+
 /// Loads a language model in Settings, then says “make this shorter” about a selected paragraph, also
 /// while the model is missing, killed or cancelled, and while Settings unloads, switches or removes it.
 /// Its process must not outlive that, or RYM. Saves
@@ -36,16 +47,7 @@ func testLanguageModel() throws {
     let settings = rym.folder.appending(path: "settings/language-model.json")
     func choose(_ path: String) throws { try JSONEncoder().encode(["path": path]).write(to: settings) }
 
-    /// The helpers that this RYM started.
-    func helpers() throws -> [pid_t] {
-        let list = Process(), output = Pipe()
-        list.executableURL = URL(filePath: "/usr/bin/pgrep")
-        list.arguments = ["-P", "\(rym.pid)", "-x", "rym-language-model"]
-        list.standardOutput = output
-        try list.run()
-        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        return text.split(separator: "\n").compactMap { pid_t($0) }
-    }
+    func helpers() throws -> [pid_t] { try languageModelHelpers(of: rym) }
     /// A button of the model with this file.
     func button(_ label: String, of file: URL? = nil) -> AXUIElement? {
         app.row((file ?? model).lastPathComponent).flatMap {

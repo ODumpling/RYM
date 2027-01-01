@@ -352,33 +352,11 @@ func testReview(_ wav: URL, _ expected: String) throws {
         let all = try copied { try app.clickInMeetings("Copy Transcript") }
         try check("the copy has a line for each: \(all.split(separator: "\n").count)", all.split(separator: "\n").count == lineCount + 3)
 
-        /// Saves in the folder of RYM, and returns the text.
-        func export(_ button: String, _ name: String) throws -> String {
-            try app.clickInMeetings(button)
-            try waitFor("the dialog to save") {
-                app.meetings.map { children($0).contains { string($0, kAXRoleAttribute) == kAXSheetRole } } == true
-            }
-            pump(0.5)
-            // Opens the field for a path.
-            tap(Key(name: "G", code: 5), with: command | shift.flags!)
-            pump(0.7)
-            app.paste(rym.folder.appending(path: name).path)
-            pump(0.3)
-            tap(enter)
-            pump(0.7)
-            tap(enter)
-            let file = rym.folder.appending(path: name)
-            try waitFor("the file \(name)") { files.fileExists(atPath: file.path) }
-            try app.expectInMeetings("Exported")
-            // The user's own copy, which must not count as one that RYM left behind.
-            defer { try? files.removeItem(at: file) }
-            return try String(contentsOf: file, encoding: .utf8)
-        }
-        let plain = try export("Export Text…", "talk.txt")
+        let plain = try app.exportInMeetings("Export Text…", "talk.txt")
         try check("the file is the same as the copy", plain == all)
         try check("it begins with the title", plain.hasPrefix("Long talk\n20"))
         try check("it says what is missing", plain.contains("[40:03] (\(missing))"))
-        let markdown = try export("Export Markdown…", "talk.md")
+        let markdown = try app.exportInMeetings("Export Markdown…", "talk.md")
         try check("the Markdown begins with the title", markdown.hasPrefix("# Long talk\n\n20"))
         try check(
             "what was said is no Markdown",

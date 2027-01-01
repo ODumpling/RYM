@@ -30,6 +30,8 @@ let tests: KeyValuePairs = [
     "saved-meetings": { try testSavedMeetings(wav, expected) },
     "speakers": { try testSpeakers(wav) },
     "review": { try testReview(wav, expected) },
+    "summary": { try testSummary() },
+    "written-summary": { try testWrittenSummary() },
     "full-disk": { try testFullDisk(wav) },
     "quit": { try testQuit() },
     "first-launch": { try measureFirstLaunch(wav) },
