@@ -6,12 +6,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use rym::archive::{MeetingId, Record, SegmentId};
 use rym::review::{self, Format, Style, Text};
+use rym::summary::kept;
 use rym_mcp::{Active, Broker, Kind, Material, Passage};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::archive::SavedMeetings;
@@ -235,24 +237,48 @@ impl Share {
     }
 }
 
+/// What the user wants to share of a meeting.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Part {
+    /// The one that the user has, and not a newer one that waits for their decision.
+    Summary,
+    Transcript {
+        first: SegmentId,
+        last: SegmentId,
+        speakers: bool,
+    },
+}
+
 /// The longest title that a share can have.
 const TITLE: usize = 200;
 
-/// A part of the transcript, as the user would copy it. Always with its times.
-fn transcript(record: &Record, part: (SegmentId, SegmentId), speakers: bool) -> Result<Material> {
-    let range = part.0..=part.1;
-    let style = Style {
-        format: Format::Plain,
-        times: true,
-        speakers,
+/// What a client would get, with the title that the meeting has now.
+fn material(record: &Record, part: Part) -> Result<Material> {
+    let (kind, passage) = match part {
+        // As the user would export it, with every warning. It is about the whole meeting.
+        Part::Summary => {
+            let (start, end) = (Duration::ZERO, record.meeting()?.length);
+            let text = kept::markdown(record)?;
+            (Kind::Summary, Passage { start, end, text })
+        }
+        // As the user would copy it, but always with its times.
+        Part::Transcript {
+            first,
+            last,
+            speakers,
+        } => {
+            let range = first..=last;
+            let style = Style {
+                format: Format::Plain,
+                times: true,
+                speakers,
+            };
+            let (start, end) = review::times(record, &range)?;
+            let text = review::text(record, &Text::Part(range), style)?;
+            (Kind::Transcript, Passage { start, end, text })
+        }
     };
-    let (start, end) = review::times(record, &range)?;
-    let text = review::text(record, &Text::Part(range), style)?;
-    material(record, Kind::Transcript, vec![Passage { start, end, text }])
-}
-
-/// What a client would get of a meeting. The title is the one that the meeting has now.
-fn material(record: &Record, kind: Kind, passages: Vec<Passage>) -> Result<Material> {
     let title = review::title(record)?;
     Ok(Material {
         meeting: record.id().0.to_string(),
@@ -261,7 +287,7 @@ fn material(record: &Record, kind: Kind, passages: Vec<Passage>) -> Result<Mater
             None => title,
         },
         kind,
-        passages,
+        passages: vec![passage],
     })
 }
 
@@ -319,12 +345,11 @@ pub fn preview_share(
     sharing: State<Sharing>,
     meetings: State<SavedMeetings>,
     id: MeetingId,
-    part: (SegmentId, SegmentId),
-    speakers: bool,
+    part: Part,
 ) -> Result<Preview, String> {
-    // Not while somebody deletes the meeting, which ends its draft too.
+    // Not while somebody changes the meeting, or deletes it, which ends its draft too.
     let preview = meetings.correct(|| {
-        let material = transcript(&meetings.open(id)?, part, speakers)?;
+        let material = material(&meetings.open(id)?, part)?;
         anyhow::Ok(sharing.draft(material))
     });
     preview.map_err(|error| format!("RYM could not prepare this: {error:#}."))
@@ -367,7 +392,6 @@ mod tests {
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
-    use std::time::Duration;
 
     use super::*;
 

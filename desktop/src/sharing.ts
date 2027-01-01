@@ -33,9 +33,13 @@ export const kinds: Record<Kind, string> = { summary: "Summary", transcript: "Tr
 
 export const useSharing = () => useLive<Sharing>("sharing");
 
+/** What the user wants to share of a meeting. */
+export type Part =
+  | { kind: "summary" }
+  | { kind: "transcript"; first: number; last: number; speakers: boolean };
+
 /** Shares nothing yet. Rejects with what to tell the user. */
-export const previewShare = (id: number, part: number[], speakers: boolean) =>
-  invoke<Preview>("preview_share", { id, part, speakers });
+export const previewShare = (id: number, part: Part) => invoke<Preview>("preview_share", { id, part });
 
 /** Shares what this preview shows. Rejects with what to tell the user. */
 export const approveShare = ({ draft }: Preview) => invoke<void>("approve_share", { draft });

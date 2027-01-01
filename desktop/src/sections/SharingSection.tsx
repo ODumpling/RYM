@@ -116,7 +116,7 @@ function Shares({ shares, focusOutside }: { shares: Share[]; focusOutside: () =>
 }
 
 function summary(shares: number) {
-  if (shares === 0) return "Nothing is shared. In Meetings, select lines of a transcript and choose Share….";
+  if (shares === 0) return "Nothing is shared. In Meetings, choose Share Summary…, or select lines of a transcript and choose Share….";
   return shares === 1 ? "Agents can read 1 item now." : `Agents can read ${shares} items now.`;
 }
 

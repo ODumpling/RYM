@@ -2,7 +2,7 @@
 
 An agent, such as Claude Code, can read the meeting summaries and transcript excerpts that you approve in RYM, and nothing else. It is off until you turn it on.
 
-[How to use it](../README.md#share-with-an-agent). Only lines of a transcript can be shared so far, not a summary.
+[How to use it](../README.md#share-with-an-agent).
 
 ## How it works
 
@@ -130,9 +130,10 @@ Claude Code sends what it reads to its model provider. It also keeps the convers
 
 ### The preview
 
-Share… on a selection in the window with the meetings shows a preview. RYM makes the `Material` for it, keeps it, and sends the window a copy with a number. Share sends only that number back. So what the user saw is what is shared, and a change of the transcript, the title or the names in between, or later, does not reach it. Only the last preview can be approved, and only once. If the meeting is deleted, its preview goes too.
+Share Summary…, or Share… on a selection of lines, shows a preview in the window with the meetings. RYM makes the `Material` for it, keeps it, and sends the window a copy with a number. Share sends only that number back. So what the user saw is what is shared, and a change of the transcript, the title or the names in between, or later, does not reach it. Only the last preview can be approved, and only once. If the meeting is deleted, its preview goes too.
 
-- The text is the one that [Copy](meetings.md#copy-and-export) gives for the same lines, always with the times. It has the speakers if "With speakers" is on. It marks what is unclear, a guess or missing, and says which echoes it left out. It is one passage, from the start of the first line to the end of the last one.
+- The text of a summary is the Markdown that Export Summary… writes, with what the user changed, [every warning](summaries.md) and the date. It is one passage with the time of the whole meeting. A newer summary that waits for the user's decision cannot be shared, because they have not accepted it yet.
+- The text of a transcript is the one that [Copy](meetings.md#copy-and-export) gives for the same lines, always with the times. It has the speakers if "With speakers" is on. It marks what is unclear, a guess or missing, and says which echoes it left out. It is one passage, from the start of the first line to the end of the last one.
 - The title is the one of the meeting, cut after 200 characters.
 - The window sets all of it as plain text. Characters without a shape, such as U+200B, are shown by their number, because the agent reads them too.
 - The preview says who can read it, that a client may send it to its provider and may keep it, and what ends it.
@@ -156,6 +157,7 @@ Share… on a selection in the window with the meetings shows a preview. RYM mak
 
 - It gets nothing while sharing is off, while only a preview is there, and after the preview was left with Escape
 - It gets exactly the lines that were approved, with an invisible character, and with text that looks like HTML or the end of the quotation. A new title for the meeting does not change them
+- It gets a summary with its warnings, the same as the exported file. A newer summary does not change it
 - It gets nothing for the number, the title, the path or a word of a meeting that is not shared
 - It gets nothing any more after Stop Sharing in Settings or in the menu, after the meeting was deleted, after sharing was turned off, and after Quit and `kill -9`, also once RYM shares again
 - The log and the output of RYM have no text and no title

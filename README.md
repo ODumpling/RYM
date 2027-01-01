@@ -207,7 +207,7 @@ Choose Meetings in the menu to read them. They are apart from the [history](#his
 
 #### Summaries
 
-Once the transcript is done, the [language model on this Mac](#get-a-language-model) can write a summary of a meeting. Choose Write Summary above the transcript. RYM never does that by itself, and never sends a meeting to Anthropic.
+Once the transcript is done, the [language model on this Mac](#get-a-language-model) can write a summary of a meeting. Choose Write Summary above the transcript. RYM never does that by itself, and never sends a meeting to Anthropic. An agent can, if you [share a summary](#share-with-an-agent) with it.
 
 - The summary has an overview, the decisions and the tasks. Each has the times of the lines that it is from. Click one to read what was really said, and Back to Summary to go on.
 - **The model makes mistakes, so check them.** RYM looks for the names, dates and numbers in those lines and warns you if they are not there. It only compares words, so something without a warning can still be wrong, such as the person who has to do a task.
@@ -220,11 +220,11 @@ Once the transcript is done, the [language model on this Mac](#get-a-language-mo
 
 ### Share with an agent
 
-An agent on your Mac, such as Claude Code, can read lines of a transcript that you pick. It gets nothing else, and sharing is off at first and after each start of RYM.
+An agent on your Mac, such as Claude Code, can read a summary, or lines of a transcript, that you pick. It gets nothing else, and sharing is off at first and after each start of RYM.
 
 1. In Settings, turn on "Let agents read what you share".
 2. Connect Claude Code once: copy the first command under Connect Claude Code and run it in Terminal. The second command disconnects it.
-3. In Meetings, select lines and choose Share…. A preview shows all that an agent would get. Choose Share there.
+3. In Meetings, choose Share Summary…, or select lines of a transcript and choose Share…. A preview shows all that an agent would get. Choose Share there.
 4. Ask for it in Claude Code, such as "Read what I shared from RYM and list the open questions".
 
 - While something is shared, the menu bar says "Sharing" next to the icon. Stop Sharing in the menu ends all shares, and Settings lists each one. Deleting the meeting, turning sharing off and quitting RYM end them too.
@@ -351,7 +351,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `review` | A meeting with 1800 lines and an hour of audio beside a day of others: search, names, keyboard, copy, both exports, and playback, which a second RYM records. A meeting that records, failed, was interrupted, cannot be read, has no audio, or is deleted while it is open. The history of the dictations stays as it was |
 | `summary` | A summary with every warning, one that is out of date and one of an incomplete transcript: links to the lines and back, changes, the export, and all of it after a restart |
 | `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
-| `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
+| `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines and the summary of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

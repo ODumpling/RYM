@@ -1,20 +1,35 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
-import { approveShare, kinds, type Preview, useSharing } from "../sharing";
+import { useLayoutEffect, useRef, useState } from "react";
+import { approveShare, kinds, type Part, type Preview, previewShare, useSharing } from "../sharing";
 import { clock } from "../sound";
 
+/** Asks whether to share a part of the meeting `id`. The dialog has to be on the page. */
+export function useShare(id: number, tell: (news: string) => void) {
+  const [preview, setPreview] = useState<Preview>();
+  const close = (shared: boolean) => {
+    setPreview(undefined);
+    if (shared) tell("Shared. To stop, choose Stop Sharing in the menu of RYM or in Settings.");
+  };
+  return {
+    share: (part: Part) => void previewShare(id, part).then(setPreview, tell),
+    dialog: preview && <ShareDialog key={preview.draft} {...{ preview, close }} />,
+  };
+}
+
 /** Shows everything that an agent would get. Only the button Share shares it. */
-export function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boolean) => void }) {
+function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boolean) => void }) {
   const { title, kind, passages } = preview;
   const sharing = useSharing();
   const [problem, setProblem] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
+  useLayoutEffect(() => {
+    const shown = dialog.current;
+    shown?.showModal();
     // Return does nothing there, and the arrow keys scroll it.
     text.current?.focus();
-    return () => dialog.current?.close();
+    // The button that opened it has the keyboard again, if it closes before it goes away.
+    return () => shown?.close();
   }, []);
   const isOff = sharing?.enabled === false;
   return (

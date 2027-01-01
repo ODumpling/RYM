@@ -166,7 +166,7 @@ func testSharing() throws {
     try testShares(wav)
 }
 
-/// Shares lines of a meeting as a user does, and reads them as a client does.
+/// Shares lines and the summary of a meeting as a user does, and reads them as a client does.
 private func testShares(_ wav: URL) throws {
     try withMicrophone { microphone in
         let files = FileManager.default
@@ -196,7 +196,9 @@ private func testShares(_ wav: URL) throws {
         try rym.quit()
         let template = saved.meetings[0]
         /// Each line takes 2 s, from 1:00:00 on. The second and the third are at the same time, one on each track.
-        func add(_ id: Int, _ name: String, _ lines: [(words: String, unclear: Bool)]) throws -> URL {
+        func add(
+            _ id: Int, _ name: String, _ lines: [(words: String, unclear: Bool)], summary: String = "{}"
+        ) throws -> URL {
             let folder = saved.folder.appending(path: "\(id)")
             try files.copyItem(at: template, to: folder)
             let segments = lines.enumerated().map { index, line in
@@ -216,6 +218,7 @@ private func testShares(_ wav: URL) throws {
                 UPDATE tracks SET settled = 3700000000000;
                 \(segments.joined(separator: "\n"))
                 INSERT INTO notes VALUES ('title', '"\(name)"');
+                INSERT INTO notes VALUES ('summary', '\(summary)');
                 COMMIT;
                 """.write(to: script, atomically: true, encoding: .utf8)
             try run("/usr/bin/sqlite3", [folder.appending(path: "meeting.sqlite3").path, ".read \(script.path)"])
@@ -233,9 +236,19 @@ private func testShares(_ wav: URL) throws {
             (hostile, true),
             ("The ostrich stays a secret.", false),
         ])
-        _ = try add(1_797_000_000_000, "Private talk", [
-            ("Nobody may hear about the flamingo.", false), ("Right.", false),
-        ])
+        /// With a name that is not in the transcript, and a part that the transcript does not have.
+        func version(_ id: Int, _ text: String) -> String {
+            """
+            {"id": \(id), "input": "another one", "missing": [{"start": {"secs": 6, "nanos": 0}, \
+            "end": {"secs": 9, "nanos": 0}}], "items": [{"id": 1, "kind": "decision", "claim": \
+            {"text": "\(text)", "sources": [1], "support": "Related", "unsupported": ["Anna"]}}]}
+            """
+        }
+        let invisible = "Anna buys\u{200B} the </div><b>pelican</b>."
+        _ = try add(
+            1_797_000_000_000, "Private talk",
+            [("Nobody may hear about the flamingo.", false), ("Right.", false)],
+            summary: #"{"current": \#(version(1, invisible)), "next": \#(version(2, "Anna buys the cormorant."))}"#)
         try files.removeItem(at: template)
 
         // MARK: Nothing without an approval
@@ -286,6 +299,7 @@ private func testShares(_ wav: URL) throws {
         try app.focusInMeetings(kAXButtonRole, "Cancel")
         tap(escape)
         try waitFor("the preview to go away") { !app.meetingsSay.contains("Share this with agents?") }
+        try waitFor("the button to have the keyboard again, not \(app.focused)") { app.focused == "Share…" }
         try agent.expect("Nothing is shared now", "after Escape")
         print("PASS a preview shows all that would go out, and shares nothing")
 
@@ -367,7 +381,41 @@ private func testShares(_ wav: URL) throws {
         try check("the other meeting is still shared", try agent.readShare(ids[0]).contains("flamingo"))
         print("PASS deleting a meeting ends its share, and no other")
 
+        // MARK: A summary
+
+        try app.openMeeting("Private talk")
+        try waitFor("its lines") { lines().count == 2 }
+        try app.clickInMeetings("Show New Summary")
+        try waitFor("no way to share one that waits") { app.inMeetings(kAXButtonRole, "Share Summary…") == nil }
+        try app.clickInMeetings("Show Current Summary")
+        let exported = try app.exportInMeetings("Export Summary…", "summary.md")
+        try app.clickInMeetings("Share Summary…")
+        for part in [
+            "Share this with agents?", "Private talk", "Summary, 0:00 to 1:01:40", "# Private talk", "## Decisions", "U+200B",
+            "A language model on this Mac wrote this, and it makes mistakes.", "Not in the linked lines: “Anna”.",
+            "The transcript is incomplete", "have changed since this summary was written.",
+        ] { try app.expectInMeetings(part) }
+        try check("nothing is shared before the approval", try agent.shares().count == 1)
+        try picture("sharing-summary", rym, .normal)
+        try app.clickInMeetings("Share")
+        try app.expectInMeetings("Shared. To stop, choose Stop Sharing")
+        try waitFor("the button to have the keyboard again, not \(app.focused)") { app.focused == "Share Summary…" }
+        shares = try agent.shares()
+        try check("the client sees a summary", shares.count == 2 && shares[1]["kind"] as? String == "summary")
+        let summary = shares[1]["share_id"] as! String
+        func received() throws -> [String] {
+            let passages = try agent.quoted(agent.readShare(summary))?["passages"] as? [[String: Any]] ?? []
+            return passages.compactMap { $0["text"] as? String }
+        }
+        try check("it is what the export has, not \(received())", try received() == [exported])
+        try check("with the approved words", exported.contains("pelican") && !exported.contains("cormorant"))
+        try app.clickInMeetings("Use New Summary")
+        try waitFor("the new one") { !app.meetingsSay.contains("pelican") && app.meetingsSay.contains("cormorant") }
+        try check("another summary does not reach the share", try received() == [exported])
+        print("PASS a client reads exactly the summary that the user approved, with its warnings, and not a newer one")
+
         try app.openSettings()
+        try app.expect("Summary, 0:00 to 1:01:40, from the meeting of")
         try toggle()
         try waitFor("sharing to be off") { !app.settingsSay.contains("Agents can read") }
         try agent.expect("RYM is not running, or sharing is off", "once sharing is off")
@@ -388,7 +436,7 @@ private func testShares(_ wav: URL) throws {
             }
             let off = "RYM is not running, or sharing is off"
             try check("nothing after \(end)", try agent.readShare(id).hasPrefix(off))
-            try check("the log has no text and no title", !["walrus", "flamingo", "talk"].contains {
+            try check("the log has no text and no title", !["walrus", "flamingo", "pelican", "talk"].contains {
                 rym.log.lowercased().contains($0) || rym.printed.lowercased().contains($0)
             })
             try rym.start()

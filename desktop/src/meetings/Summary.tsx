@@ -13,6 +13,7 @@ import {
   type Version,
   type Words,
 } from "../summary";
+import { useShare } from "./ShareDialog";
 
 type Props = {
   meeting: SavedMeeting;
@@ -82,90 +83,100 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
       setNews,
     );
 
+  const { share, dialog } = useShare(id, setNews);
+
   if (!shown && !ready && !isWriting && !problem) return null;
   return (
-    <section aria-labelledby="summary" className="summary">
-      <h2 id="summary" ref={heading} tabIndex={-1}>
-        Summary
-      </h2>
-      {isWriting && (
-        <div className="writing">
-          <p role="status">
-            {summed < 1
-              ? `RYM reads the transcript: ${Math.floor(summed * 100)}%`
-              : "RYM writes the overview."}
-          </p>
-          <progress aria-label="Summed up" value={summed} max={1} />
-          <button onClick={cancel}>Cancel</button>
-        </div>
-      )}
-      {!shown && !isWriting && canWrite && (
-        <p>
-          The language model on this Mac can write a summary with the decisions and the tasks, and
-          links to what was said. This can take some minutes.
-        </p>
-      )}
-      {ready && !isWriting && models && !hasModel(models, "formatting") && (
-        <p>To write a summary, RYM needs a language model. Choose one in Settings.</p>
-      )}
-      {next && current && (
-        <div className="next" role="group" aria-label="New summary">
-          <p role="status">
-            {`RYM has written a new summary. The one that you have stays until you choose.${
-              current.edited ? " It has your changes, and the new one does not." : ""
-            }`}
-          </p>
-          <div className="actions below">
-            <button onClick={() => setShowsNext(!showsNext)}>
-              {showsNext ? "Show Current Summary" : "Show New Summary"}
-            </button>
-            <button onClick={() => choose("use")}>Use New Summary</button>
-            <button onClick={() => choose("discard")}>Keep Current Summary</button>
-          </div>
-        </div>
-      )}
-      <div role="status">
-        {[problem, !isWriting && summary?.problem, news].map(
-          (text) => text && <p key={text}>{text}</p>,
-        )}
-        {removed && removed.version === current?.id && (
-          <p>
-            {"Removed. "}
-            <button ref={undo} onClick={() => restore(removed.item)}>
-              Undo
-            </button>
-          </p>
-        )}
-      </div>
-      {shown && summary && (
-        <>
-          {shown.notices.map((notice) => (
-            <p key={notice} className="notice">
-              {notice}
+    <>
+      <section aria-labelledby="summary" className="summary">
+        <h2 id="summary" ref={heading} tabIndex={-1}>
+          Summary
+        </h2>
+        {isWriting && (
+          <div className="writing">
+            <p role="status">
+              {summed < 1
+                ? `RYM reads the transcript: ${Math.floor(summed * 100)}%`
+                : "RYM writes the overview."}
             </p>
-          ))}
-          <p>{summary.caution}</p>
-          {groups.map((group) => (
-            <Group
-              key={`${shown.id} ${group.kind}`}
-              {...{ group, places, follow }}
-              version={shown}
-              change={shown === current ? change : undefined}
-              tell={setNews}
-            />
-          ))}
-        </>
-      )}
-      <div className="actions below">
-        {canWrite && (
-          <button onClick={write}>
-            {current ? "Write New Summary" : summary?.problem ? "Try Again" : "Write Summary"}
-          </button>
+            <progress aria-label="Summed up" value={summed} max={1} />
+            <button onClick={cancel}>Cancel</button>
+          </div>
         )}
-        {current && !showsNext && <button onClick={save}>Export Summary…</button>}
-      </div>
-      {(canWrite || isWriting) && <Instruct />}
-    </section>
+        {!shown && !isWriting && canWrite && (
+          <p>
+            The language model on this Mac can write a summary with the decisions and the tasks, and
+            links to what was said. This can take some minutes.
+          </p>
+        )}
+        {ready && !isWriting && models && !hasModel(models, "formatting") && (
+          <p>To write a summary, RYM needs a language model. Choose one in Settings.</p>
+        )}
+        {next && current && (
+          <div className="next" role="group" aria-label="New summary">
+            <p role="status">
+              {`RYM has written a new summary. The one that you have stays until you choose.${
+                current.edited ? " It has your changes, and the new one does not." : ""
+              }`}
+            </p>
+            <div className="actions below">
+              <button onClick={() => setShowsNext(!showsNext)}>
+                {showsNext ? "Show Current Summary" : "Show New Summary"}
+              </button>
+              <button onClick={() => choose("use")}>Use New Summary</button>
+              <button onClick={() => choose("discard")}>Keep Current Summary</button>
+            </div>
+          </div>
+        )}
+        <div role="status">
+          {[problem, !isWriting && summary?.problem, news].map(
+            (text) => text && <p key={text}>{text}</p>,
+          )}
+          {removed && removed.version === current?.id && (
+            <p>
+              {"Removed. "}
+              <button ref={undo} onClick={() => restore(removed.item)}>
+                Undo
+              </button>
+            </p>
+          )}
+        </div>
+        {shown && summary && (
+          <>
+            {shown.notices.map((notice) => (
+              <p key={notice} className="notice">
+                {notice}
+              </p>
+            ))}
+            <p>{summary.caution}</p>
+            {groups.map((group) => (
+              <Group
+                key={`${shown.id} ${group.kind}`}
+                {...{ group, places, follow }}
+                version={shown}
+                change={shown === current ? change : undefined}
+                tell={setNews}
+              />
+            ))}
+          </>
+        )}
+        <div className="actions below">
+          {canWrite && (
+            <button onClick={write}>
+              {current ? "Write New Summary" : summary?.problem ? "Try Again" : "Write Summary"}
+            </button>
+          )}
+          {current && !showsNext && (
+            <>
+              <button onClick={save}>Export Summary…</button>
+              <button onClick={() => share({ kind: "summary" })}>Share Summary…</button>
+            </>
+          )}
+        </div>
+        {(canWrite || isWriting) && <Instruct />}
+      </section>
+      {dialog}
+    </>
   );
 });
 
