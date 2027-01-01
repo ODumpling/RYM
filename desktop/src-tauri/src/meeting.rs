@@ -347,7 +347,7 @@ fn record(app: &AppHandle, opened: Option<(Events, Recording)>) -> Result<()> {
     };
     let ended = recording.end(app, ended);
     saved?;
-    ended.context("RYM could not save the end of the meeting. What it saved is below")?;
+    ended.context("RYM could not save the end of the meeting. What it saved is in Meetings")?;
     match &app.state::<Meetings>().lock().phase {
         Phase::Running(running) if !running.stopping => {
             bail!("The meeting stopped unexpectedly. RYM saved it until then.")
@@ -363,7 +363,7 @@ fn follow(app: &AppHandle, events: &mut Events, recording: &mut Recording) -> Re
             dump.write(&event)?;
         }
         let saved = recording.on(app, &event).context(
-            "RYM could not save more of the meeting, and stopped it. What it saved is below",
+            "RYM could not save more of the meeting, and stopped it. What it saved is in Meetings",
         )?;
         let left = match saved {
             Some(Room::Full) => bail!(

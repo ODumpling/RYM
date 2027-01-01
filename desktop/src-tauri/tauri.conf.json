@@ -19,6 +19,17 @@
         "minWidth": 380,
         "minHeight": 280,
         "center": true
+      },
+      {
+        "label": "meetings",
+        "create": false,
+        "url": "meetings.html",
+        "title": "RYM Meetings",
+        "width": 940,
+        "height": 700,
+        "minWidth": 640,
+        "minHeight": 360,
+        "center": true
       }
     ],
     "security": {

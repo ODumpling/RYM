@@ -16,6 +16,7 @@ use crate::dictation::{self, Dictation};
 use crate::formatting::LastTranscript;
 use crate::meeting::{self, Meetings, Stage};
 use crate::modes;
+use crate::review;
 use crate::show_settings;
 use crate::status::Status;
 
@@ -74,6 +75,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &meeting,
             &pause_meeting,
             &mute_meeting,
+            &item("meetings", "Meetings…", true, None)?,
             &PredefinedMenuItem::separator(app)?,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
             &PredefinedMenuItem::separator(app)?,
@@ -91,6 +93,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "pause-meeting" => app.state::<Meetings>().toggle_pause(app),
             "mute-meeting" => app.state::<Meetings>().toggle_mute(app),
             "copy" => app.state::<LastTranscript>().copy(),
+            "meetings" => review::show(app),
             "settings" => show_settings(app),
             "quit" => app.exit(0),
             id => {

@@ -1,50 +1,25 @@
-import { useState } from "react";
+import { Field } from "./Field";
 import { clock } from "./sound";
-import { type Edit, editSpeakers, type Person, type Segment, useSpeakers } from "./speakers";
+import type { Edit, Person, Segment } from "./speakers";
 
 type Change = (edit: Edit) => void;
 
 const places = { here: "On your microphone", there: "In the sound of this Mac" };
 
-/** Everything to correct the speakers of a meeting, with its transcript. */
-export function SpeakerEditor({ meeting }: { meeting: number }) {
-  const { speakers, problem } = useSpeakers(meeting);
-  const [refusal, setRefusal] = useState<string>();
-  const change: Change = (edit) =>
-    void editSpeakers(meeting, edit).then(() => setRefusal(undefined), setRefusal);
-  return (
-    <div className="speakers">
-      <div role="status">{(refusal ?? problem) && <p>{refusal ?? problem}</p>}</div>
-      {speakers && (
-        <>
-          {speakers.people.length === 0 && <p>RYM heard nobody clearly.</p>}
-          <People people={speakers.people} change={change} />
-          <ol className="entries" aria-label="Transcript" tabIndex={0}>
-            {speakers.segments.map((segment) => (
-              <li key={segment.id} className="said">
-                <time>{clock(segment.start)}</time>
-                <SpeakerPicker {...{ segment, change }} people={speakers.people} />
-                <div>
-                  <p>{segment.text}</p>
-                  <Doubts segment={segment} people={speakers.people} />
-                </div>
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
-    </div>
-  );
-}
-
 /** The people in a meeting: gives them names, and says who is the same person. */
 export function People({ people, change }: { people: Person[]; change: Change }) {
   return (
-    <ul className="people" aria-label="Speakers">
+    <ul role="list" className="people" aria-label="Speakers">
       {people.map((person) => (
         <li key={person.id}>
           <div className="person">
-            <Name key={person.name} {...{ person, change }} />
+            <Field
+              key={person.name}
+              label={`Name of ${person.title}`}
+              placeholder={person.title}
+              value={person.name ?? ""}
+              save={(name) => change({ action: "rename", speaker: person.id, name })}
+            />
             {people.length > 1 && (
               <select
                 aria-label={`${person.title} is the same person as`}
@@ -81,32 +56,21 @@ export function People({ people, change }: { people: Person[]; change: Change })
   );
 }
 
-function Name({ person, change }: { person: Person; change: Change }) {
-  const { id, title, name } = person;
-  const [draft, setDraft] = useState(name ?? "");
-  const save = () => {
-    if (draft.trim() !== (name ?? "")) change({ action: "rename", speaker: id, name: draft });
-  };
-  return (
-    <input
-      type="text"
-      aria-label={`Name of ${title}`}
-      placeholder={title}
-      value={draft}
-      onChange={({ target }) => setDraft(target.value)}
-      onBlur={save}
-      onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && save()}
-    />
-  );
-}
-
 /** Who says a segment, and a way to correct that. */
-export function SpeakerPicker(props: { segment: Segment; people: Person[]; change: Change }) {
-  const { segment, people, change } = props;
-  const { id, speaker, echo, byUser, start } = segment;
+export function SpeakerPicker(props: {
+  segment: Segment;
+  people: Person[];
+  change: Change;
+  tabIndex: number;
+}) {
+  const { segment, people, change, tabIndex } = props;
+  const { id, speaker, echo, byUser, start, place } = segment;
+  // Without speakers, it is at least known where it was heard. Like `who` in src/review/text.rs.
+  const nobody = people.length > 0 ? "Unknown" : place === "here" ? "Microphone" : "This Mac";
   return (
     <select
       aria-label={`Speaker at ${clock(start)}`}
+      tabIndex={tabIndex}
       value={speaker ?? "nobody"}
       onChange={({ target: { value } }) =>
         change(
@@ -118,7 +82,7 @@ export function SpeakerPicker(props: { segment: Segment; people: Person[]; chang
     >
       {speaker === null && (
         <option value="nobody" disabled>
-          {echo ? "Echo" : "Unknown"}
+          {echo ? "Echo" : nobody}
         </option>
       )}
       {people.map(({ id, title }) => (
@@ -139,7 +103,7 @@ export function Doubts({ segment, people }: { segment: Segment; people: Person[]
   const doubts = [
     unclear && "Nobody was clearly heard, so this text can be wrong.",
     speaker !== null && !sure && "The speaker is a guess.",
-    speaker === null && !echo && "RYM does not know who said this.",
+    speaker === null && !echo && people.length > 0 && "RYM does not know who said this.",
     echo && "Your microphone heard the loudspeakers.",
     also.length > 0 && !byUser && `${new Intl.ListFormat("en").format(also)} can be heard too.`,
     byUser && "You chose the speaker.",
