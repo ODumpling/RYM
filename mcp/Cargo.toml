@@ -1,6 +1,8 @@
 [package]
 name = "rym-mcp"
 version.workspace = true
+license.workspace = true
+publish.workspace = true
 edition = "2024"
 description = "Shares approved meeting material with an MCP client on the same computer"
 

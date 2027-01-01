@@ -42,6 +42,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # Prints the most common matches.
 finds() { grep "$@" | sort | uniq -c | sort -rn | awk 'NR <= 5; END { exit !NR }'; }
+secrets='sk-ant-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9]{20}|hf_[A-Za-z0-9]{30}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
 newer='smmla|ummla|usmmla|usdot|sudot|bfdot|bfmmla|bfmlalb|bfmlalt|smstart'
 for program in "$app"/Contents/MacOS/*; do
     name=$(basename "$program")
@@ -60,6 +61,10 @@ for program in "$app"/Contents/MacOS/*; do
     fi
     if finds -F -e "$HOME" -e "$root" "$work/strings"; then
         fail "$name contains folders of this Mac"
+    fi
+    # Without the match in the message, because it would be a secret.
+    if grep -qE "$secrets" "$work/strings"; then
+        fail "$name contains what looks like a key or a token"
     fi
 done
 [ -x "$app/Contents/MacOS/rym-language-model" ] || fail "the helper for language models is missing"
