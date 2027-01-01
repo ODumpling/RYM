@@ -286,7 +286,6 @@ fn with_helper<T>(
     let unloading = || unload.load(Ordering::Relaxed);
     let take = matches!(need, Need::Take(_));
     let cancelled = || need.is_cancelled() || model.current().quitting;
-    // The loading goes on, because the take needs the model too.
     let gives_way = || need.gives_way(&model);
     let give_up = || cancelled() || gives_way();
     let (path, loaded) = {
@@ -316,7 +315,7 @@ fn with_helper<T>(
         (path, loaded)
     };
     publish(app);
-    let stop_loading = || (!take && unloading()) || cancelled();
+    let stop_loading = || (!take && unloading()) || give_up();
     let (helper, result) = match loaded.map_or_else(|| load(&path, stop_loading), Ok) {
         Ok(mut helper) => {
             if let Activity::Busy { loading, .. } = &mut model.current().activity {
@@ -332,7 +331,7 @@ fn with_helper<T>(
         Err(failure) => (None, Err(failure)),
     };
 
-    let gave_up = stop_loading() || gives_way();
+    let gave_up = stop_loading();
     let out_of_memory = matches!(result, Err(Failure::Problem(Problem::OutOfMemory)));
     let mut current = model.current();
     // With the lock, so that no request to unload it gets lost.

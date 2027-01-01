@@ -156,6 +156,8 @@ fn write(app: &AppHandle, id: MeetingId, work: &Work) -> Result<()> {
     if !kept::is_ready(&record)? {
         return Ok(());
     }
+    // Before the minutes of work, because the new one could not be saved.
+    Kept::of(&record)?;
     let transcript = kept::transcript(&record)?;
     let summaries = app.state::<Summaries>();
     let mut job = {
@@ -174,13 +176,21 @@ fn write(app: &AppHandle, id: MeetingId, work: &Work) -> Result<()> {
         work.sums_up(share);
         archive::publish(app);
     });
-    let problem = match written {
-        Ok(summary) => {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-            return app
-                .state::<SavedMeetings>()
-                .correct(|| kept::add(&record, &transcript, summary, now as u64));
-        }
+    let save = |summary| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+        app.state::<SavedMeetings>().correct(|| {
+            // Cancel can come after the last word of the model.
+            let is_wanted = !work.has_ended();
+            if is_wanted {
+                kept::add(&record, &transcript, summary, now as u64)?;
+            }
+            Ok(is_wanted)
+        })
+    };
+    let problem = match written.map(save) {
+        Ok(Ok(true)) => return Ok(()),
+        Ok(Ok(false)) => None,
+        Ok(Err(error)) => Some(error),
         Err(Failure::Cancelled) => None,
         Err(Failure::Endless) => Some(anyhow!("The language model did not come to an end.")),
         Err(Failure::Other(error)) => Some(error),
