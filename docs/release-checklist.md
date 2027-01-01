@@ -60,24 +60,11 @@ Not tested:
 ## Make a release
 
 1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the zip take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
-2. In a fresh clone, run `scripts/package.sh` with `APPLE_SIGNING_IDENTITY` set to a Developer ID Application identity.
-3. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud`, `paths` and `models`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac). Fill in the tables above.
-
-`scripts/package.sh` never uploads anything. These steps are left to the maintainer:
-
-4. Notarize the app. This needs an Apple Developer account and sends the app to Apple:
-
-   ```sh
-   cd target/package
-   xcrun notarytool submit RYM-0.1.0-arm64.zip --keychain-profile PROFILE --wait
-   xcrun stapler staple release/bundle/macos/RYM.app
-   rm RYM-0.1.0-arm64.zip
-   ditto -c -k --keepParent release/bundle/macos/RYM.app RYM-0.1.0-arm64.zip
-   ```
-
-   `xcrun notarytool store-credentials PROFILE` creates the profile. Pack the app again as above, because the ticket goes into the app and not into the zip. Then `spctl --assess -vv release/bundle/macos/RYM.app` must say `source=Notarized Developer ID`.
-5. Choose a license for the repository, and add the notices of the bundled libraries. Only [the one of Silero VAD](../assets/silero-vad/LICENSE) is in the app yet, in `Contents/Resources/licenses`.
-6. Tag the commit and upload the zip to a GitHub release, with its SHA-256.
+2. If a dependency changed since the last release, run `scripts/notices.sh` and commit `assets/third-party.txt`.
+3. In a fresh clone of `main`, run `scripts/release.sh build` with `APPLE_SIGNING_IDENTITY` set to a Developer ID Application identity. It runs `scripts/package.sh`, sends the app to Apple to notarize it, and packs it again with the ticket. It needs an Apple Developer account, whose login `xcrun notarytool store-credentials rym` saves in your keychain once.
+4. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud`, `paths` and `models`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac).
+5. Run `scripts/release.sh publish` in the same clone. It tags the commit that the zip was built from, and uploads that zip to a GitHub release with its SHA-256.
+6. Fill in the tables above.
 
 ### What macOS does without notarization
 

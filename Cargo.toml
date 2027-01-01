@@ -6,10 +6,14 @@ default-members = ["."]
 # The version of the tool, the app and its bundle.
 [workspace.package]
 version = "0.1.0"
+license = "MIT"
+publish = false
 
 [package]
 name = "rym"
 version.workspace = true
+license.workspace = true
+publish.workspace = true
 edition = "2024"
 description = "Offline push-to-talk dictation for macOS"
 

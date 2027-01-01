@@ -1,6 +1,8 @@
 [package]
 name = "rym-desktop"
 version.workspace = true
+license.workspace = true
+publish.workspace = true
 edition = "2024"
 description = "The RYM menu bar app"
 default-run = "rym-desktop"

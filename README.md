@@ -10,13 +10,13 @@ RYM comes as a menu bar app and as a command-line tool. Both use the same engine
 
 ## Install the app
 
-RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only on [macOS 26 and an M3 Pro](docs/release-checklist.md). There is no download yet, so [build the zip](#package-the-app) first.
+RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only on [macOS 26 and an M3 Pro](docs/release-checklist.md).
 
-1. Open `RYM-<version>-arm64.zip`, move `RYM.app` to Applications and open it.
+1. Download `RYM-<version>-arm64.zip` from the [latest release](https://github.com/ODumpling/RYM/releases/latest), open it, move `RYM.app` to Applications and open it.
 2. In Settings, [get a speech model](#get-a-model) and allow the [permissions](#permissions).
 3. Click into a text field in any app, hold Right Option, speak, and release.
 
-A zip that you downloaded or got by AirDrop is a different case: RYM is not notarized, so [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) at first.
+The app is signed and notarized. A zip that you [build yourself](#package-the-app) is not notarized, and [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) on another Mac that downloaded it or got it by AirDrop.
 
 To remove RYM, quit it, [remove its data](#remove-your-data) and move it to the Trash.
 
@@ -48,7 +48,7 @@ This app is for your own Mac. whisper.cpp is built for its chip, and may crash o
 scripts/package.sh  # target/package/RYM-<version>-arm64.zip
 ```
 
-This builds an app for every Mac with Apple silicon, checks it, and packs it. It uses `APPLE_SIGNING_IDENTITY` too, and uploads nothing. The [release checklist](docs/release-checklist.md) has the steps that are left, such as notarization, and what was tested.
+This builds an app for every Mac with Apple silicon, checks it, and packs it. It uses `APPLE_SIGNING_IDENTITY` too, and uploads nothing. `scripts/release.sh` also notarizes the app and publishes a release. The [release checklist](docs/release-checklist.md) has the steps, and what was tested.
 
 ## Get a model
 
@@ -381,3 +381,7 @@ Three more scripts measure one thing each. `scripts/bench.sh` compares every ins
 - If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app is missing, [or more if another app plays as well](docs/meetings.md#a-tap-can-lose-an-app).
 - While the Mac sleeps, a meeting records nothing, and the time of the sleep is missing from its clock.
 - Killing `rym` with `kill -9` in the moment between paste and restore loses the previous clipboard.
+
+## License
+
+[MIT](LICENSE). The app contains [software of others](assets/third-party.txt) under their own licenses, and [Silero VAD](assets/silero-vad/LICENSE). All of these are in `RYM.app`, in `Contents/Resources/licenses`.
