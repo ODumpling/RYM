@@ -2,6 +2,23 @@
 
 What was tested for a release, and what was not. Fill it in again for each version.
 
+## 0.1.2
+
+Released on 2027-01-01. The first release that comes as a disk image. The code of the app is the same as in 0.1.1, except for the version.
+
+| | |
+| --- | --- |
+| Build | Commit `c6ad178`, disk image SHA-256 `8dcbeff98a1b138c095dd2b9ee4920a445ef3d7a577f5ff5d5f99a98b88c9f09` |
+| Signature | Developer ID, notarized |
+
+| Check | Result |
+| --- | --- |
+| `scripts/release.sh build` in a fresh clone, with the checks of `scripts/package.sh` | Passed |
+| The published files, downloaded again | Same SHA-256. `spctl --assess` accepts the disk image, marked as a download, and the app in it. |
+| `https://rym.ox7.dev/latest.json` | Shows 0.1.2, and its update can be downloaded |
+
+Not done with this disk image, by decision of the maintainer: `scripts/test.sh`, every live part of `scripts/desktop-test.sh`, the [offline check](#offline), the steps on a [clean Mac](#clean-mac), and an update from 0.1.1. Nobody had opened the app from it when it was published.
+
 ## 0.1.1
 
 Released on 2027-01-01. The first release that can [update itself](updates.md).
