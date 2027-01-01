@@ -61,22 +61,18 @@ impl<'a> Evidence<'a> {
         found
     }
 
-    /// Whether the segments say when, in these words.
+    /// Whether a segment says when, in these words next to each other, in any order.
     pub fn has_date(&self, date: &str) -> bool {
-        const SMALL: [&str; 11] = [
-            "by", "on", "the", "of", "a", "an", "in", "at", "until", "for", "before",
-        ];
-        let words = words(date);
-        let mut index = 0;
-        while index < words.len() {
-            let (word, length) =
-                number(&words[index..]).unwrap_or_else(|| (words[index].lower.clone(), 1));
-            if !SMALL.contains(&&*word) && !self.words.contains(&word) {
-                return false;
-            }
-            index += length;
-        }
-        !words.is_empty()
+        let mut date = date_words(date);
+        date.sort();
+        !date.is_empty()
+            && self.segments.iter().any(|segment| {
+                date_words(&segment.text).windows(date.len()).any(|said| {
+                    let mut said = said.to_vec();
+                    said.sort();
+                    said == date
+                })
+            })
     }
 
     /// Whether each person was named, or said something about themselves. Who only speaks about a task
@@ -104,6 +100,25 @@ impl<'a> Evidence<'a> {
                 })
             })
     }
+}
+
+/// What matters in a date, with numbers as digits.
+fn date_words(text: &str) -> Vec<String> {
+    const SMALL: [&str; 11] = [
+        "by", "on", "the", "of", "a", "an", "in", "at", "until", "for", "before",
+    ];
+    let words = words(text);
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < words.len() {
+        let (word, length) =
+            number(&words[index..]).unwrap_or_else(|| (words[index].lower.clone(), 1));
+        if !SMALL.contains(&&*word) {
+            found.push(word);
+        }
+        index += length;
+    }
+    found
 }
 
 /// Dates without a capital letter. A month or a day of the week is a name.

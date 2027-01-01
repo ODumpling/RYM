@@ -141,6 +141,25 @@ fn what_the_model_makes_up_is_not_a_link_or_is_flagged() {
 }
 
 #[test]
+fn nobody_and_another_day_stay_what_they_are() {
+    let talk = transcript(&[
+        ("Anna", "I'll update the budget."),
+        ("Ben", "The review moves from March 12 to April 5."),
+    ]);
+    let mut script = Script::new([
+        "TASK: The budget will be updated | OWNER: none | DUE: none [1]\n\
+         TASK: Hold the review | OWNER: none | DUE: March 5 [2]\n\
+         TASK: Prepare the review | OWNER: none | DUE: the 5th of April [2]",
+        "All [1]",
+    ]);
+    let tasks = run(talk, &mut script).tasks;
+    assert!(tasks.iter().all(|task| task.owner.is_none()));
+    let dues = tasks.iter().map(|task| task.due.as_ref());
+    let dues: Vec<_> = dues.map(|due| due.map(|due| due.supported)).collect();
+    assert_eq!(dues, [None, Some(false), Some(true)]);
+}
+
+#[test]
 fn reads_the_forms_that_small_models_use() {
     let lines = [("Anna", "I'll book the room by Monday."); 9];
     let mut script = Script::new([

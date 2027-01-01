@@ -97,6 +97,10 @@ impl Content {
         }
         let both = self.words.intersection(&other.words).count();
         let less = self.words.len().min(other.words.len());
+        // One word can make it another task: "Send the draft to legal", "Send the draft to finance".
+        if note.kind != Kind::Point && of_other.kind != Kind::Point {
+            return both == less && both >= 2;
+        }
         let same_place = !note.sources.is_disjoint(&of_other.sources);
         let enough = if same_place {
             less.div_ceil(2)
@@ -166,6 +170,8 @@ mod tests {
             note(Kind::Task, "Test the app on an iPad", "", &[3]),
             note(Kind::Task, "Read the contract", "Ben", &[4]),
             note(Kind::Task, "Read the contract", "David", &[4]),
+            note(Kind::Task, "Send the new draft to legal", "", &[5]),
+            note(Kind::Task, "Send the new draft to finance", "", &[5]),
         ];
         assert_eq!(texts(&all).len(), all.len());
     }

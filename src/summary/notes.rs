@@ -29,6 +29,7 @@ pub fn parse(answer: &str, part: &Range<usize>) -> Vec<Note> {
 fn note(line: &str, part: &Range<usize>) -> Option<Note> {
     let (line, sources) = references(line, part);
     let (line, due) = field(&line, "DUE:");
+    let has_owner = line.contains("OWNER:");
     let (line, owner) = field(line, "OWNER:");
     let kinds = [
         ("DECISION:", Kind::Decision),
@@ -40,8 +41,10 @@ fn note(line: &str, part: &Range<usize>) -> Option<Note> {
         let (_, text) = line.split_once(name)?;
         Some((clean(text), kind))
     })?;
-    let named = |text: &str| (kind == Kind::Task).then(|| doer(text)).flatten();
-    let owner = owner.or_else(|| named(&text));
+    let owner = match kind {
+        Kind::Task if !has_owner => doer(&text),
+        _ => owner,
+    };
     // "DECISION: None." is no decision.
     let nothing = said(text.split('.').next()?).is_none();
     let note = Note {
@@ -58,7 +61,8 @@ fn note(line: &str, part: &Range<usize>) -> Option<Note> {
 fn doer(task: &str) -> Option<String> {
     let (doer, _) = task.split_once(" will ")?;
     let short = doer.split(' ').count() <= 2 && doer.starts_with(char::is_uppercase);
-    let vague = ["They", "We", "It", "This", "That"].contains(&doer);
+    let first = doer.split(' ').next()?;
+    let vague = ["They", "We", "It", "This", "That", "The", "A", "Our"].contains(&first);
     said(doer).filter(|_| short && !vague)
 }
 
