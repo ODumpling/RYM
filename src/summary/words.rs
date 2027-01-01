@@ -146,7 +146,8 @@ pub fn number(words: &[Word]) -> Option<(String, usize)> {
     let digits = words.first()?.lower.replace(',', "");
     if digits.starts_with(|c: char| c.is_ascii_digit()) {
         let value = digits.trim_end_matches(char::is_alphabetic);
-        let thousand = words.get(1).is_some_and(|word| word.lower == "thousand");
+        let thousand = words.get(1);
+        let thousand = thousand.is_some_and(|word| !word.first && word.lower == "thousand");
         return Some(match (digits.ends_with('k'), thousand) {
             (true, _) => (format!("{value}000"), 1),
             (_, true) => (format!("{value}000"), 2),

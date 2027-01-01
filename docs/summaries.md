@@ -26,7 +26,7 @@ A claim has its text, the IDs of its segments, how far they can be trusted, and 
 ## How it works
 
 1. **Notes.** The model gets one part of the transcript after another, at most 4,000 bytes and always whole segments. It writes decisions, tasks and points, one in each line, with the numbers of the lines that say it. If the part, the instructions and an answer of 1024 tokens do not fit into the context of the model, the part gets shorter. The model itself counts the tokens.
-2. **Repeats.** Notes that say the same become one, with the segments of both. This compares words and asks no model. Two decisions or tasks become one only if they have the same words, or if they are from the same line and one has all the words of the other.
+2. **Repeats.** Notes that say the same become one, with the segments of both. This compares words and asks no model. Two decisions or tasks become one only if they have the same words, or if one has all the words and all the lines of the other.
 3. **Overview.** The model gets the notes with new numbers, and the instructions: 15 notes at a time, or a fifth of them if there are more than 75. Each group gets its share of ten lines. With all the notes of an hour at once, a small model wrote about the first topics and then the same line seven times. Each sentence names notes, and gets the segments of those notes. The model never sees an ID, so it cannot get one wrong on the way. If a group does not fit, the model sums up each half first.
 
 The decisions and the tasks come from the notes, not from the overview. So the last step cannot lose one.

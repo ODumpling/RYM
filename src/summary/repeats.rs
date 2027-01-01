@@ -97,13 +97,19 @@ impl Content {
         }
         let both = self.words.intersection(&other.words).count();
         let less = self.words.len().min(other.words.len());
-        let same_place = !note.sources.is_disjoint(&of_other.sources);
-        // One word can make it another task: "Send the draft to legal", "Send the draft to finance". Only
-        // from the same line, a shorter one is the same again.
+        // One word can make it another task: "Send the draft to legal", "Send the draft to finance". A
+        // shorter one is the same again only if all its lines are those of the longer one.
         if note.kind != Kind::Point && of_other.kind != Kind::Point {
+            let (short, long) = if self.words.len() < other.words.len() {
+                (note, of_other)
+            } else {
+                (of_other, note)
+            };
             let more = self.words.len().max(other.words.len());
-            return both == if same_place { less } else { more } && both >= 2;
+            let covered = short.sources.is_subset(&long.sources);
+            return both == if covered { less } else { more } && both >= 2;
         }
+        let same_place = !note.sources.is_disjoint(&of_other.sources);
         let enough = if same_place {
             less.div_ceil(2)
         } else {
@@ -174,7 +180,7 @@ mod tests {
             note(Kind::Task, "Read the contract", "David", &[4]),
             note(Kind::Task, "Send the new draft to legal", "", &[5]),
             note(Kind::Task, "Send the new draft to finance", "", &[5]),
-            note(Kind::Decision, "Cancel the launch", "", &[6]),
+            note(Kind::Decision, "Cancel the launch", "", &[6, 7]),
             note(Kind::Decision, "Cancel the launch rehearsal", "", &[7]),
         ];
         assert_eq!(texts(&all).len(), all.len());
