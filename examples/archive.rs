@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use hound::{SampleFormat, WavReader, WavSpec};
-use rym::archive::{Archive, Ended, Heard, Record, Recorder, Step, Transcript};
+use rym::archive::{Archive, Ended, Heard, Record, Recorder, Segment, Step, Transcript};
 use rym::audio::Clip;
 use rym::meeting::{Buffer, Event, HostTime, Track};
 use rym::speakers::{self, Found, Network};
@@ -182,5 +182,26 @@ fn finish(record: Record, model: &Path) -> Result<()> {
         record.segments()?.len(),
         record.missing()?.len(),
     );
+    println!("{} repeats", repeats(&record.segments()?));
     Ok(())
+}
+
+/// How many segments have the last words of the one before them, in less time than anybody needs to
+/// say them. Whisper does that if its encoder is too short.
+fn repeats(segments: &[Segment]) -> usize {
+    let words = |text: &str| -> Vec<String> {
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        words
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let of = |track| segments.iter().filter(move |one| one.track == track);
+    let repeat = |(one, next): &(&Segment, &Segment)| {
+        let (before, again) = (words(&one.text), words(&next.text));
+        let said = Duration::from_millis(100) * again.len() as u32;
+        !again.is_empty() && next.end - next.start < said && before.ends_with(&again)
+    };
+    let count = |track| of(track).zip(of(track).skip(1)).filter(repeat).count();
+    count(Track::Microphone) + count(Track::System)
 }

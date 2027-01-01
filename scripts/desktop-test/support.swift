@@ -260,8 +260,10 @@ func hold(_ key: Key = rightOption, in target: Target, while body: () throws -> 
 /// A text view that notes when a paste read the clipboard.
 class TextView: NSTextView {
     var read: Date?
+    var pastes = 0
 
     override func paste(_ sender: Any?) {
+        pastes += 1
         _ = NSPasteboard.general.string(forType: .string)
         read = Date()
         super.paste(sender)
@@ -391,6 +393,8 @@ final class RYM {
     /// Where a meeting leaves what it recorded. The app then uses its own permissions, not those of
     /// the terminal.
     var meeting: URL?
+    /// The same without those files.
+    var opensAlone = false
     let folder: URL
     private(set) var pid: pid_t = 0
     private var process = Process()
@@ -446,7 +450,7 @@ final class RYM {
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
         // macOS asks whoever started RYM for the microphone, which is nobody after ssh.
         let needsDesktop = usesKeychain || wav == nil
-        let opens = host == .app && (meeting != nil || needsDesktop && !isInDesktopSession())
+        let opens = host == .app && (meeting != nil || opensAlone || needsDesktop && !isInDesktopSession())
         if opens {
             process.executableURL = URL(filePath: "/usr/bin/open")
             let variables = environment.filter { $0.key.hasPrefix("RYM_") }

@@ -150,3 +150,45 @@ fn live_text_does_not_change_the_text_of_a_complete_clip() {
     assert_eq!(stopped.unwrap_err().to_string(), "stopped");
     assert_eq!(transcriber.transcribe(&clip).unwrap(), EXPECTED.trim_end());
 }
+
+#[test]
+fn a_sentence_is_read_as_often_as_it_was_said() {
+    let model = rym::transcribe::default_model().unwrap();
+    let mut transcriber = Transcriber::load(&model).unwrap();
+    let wav = fixture().with_file_name("good-morning.wav");
+    let once = Clip::from_wav(&wav).unwrap();
+    for times in 1..=2 {
+        let samples = once.samples().repeat(times);
+        let segments = transcriber.read(&samples, Reading::Everything, &|| false);
+        let text: Vec<_> = segments.unwrap().into_iter().map(|one| one.text).collect();
+        let heard = text
+            .join(" ")
+            .to_lowercase()
+            .matches("good morning")
+            .count();
+        assert_eq!(heard, times, "{text:?}");
+    }
+}
+
+#[test]
+fn a_long_reading_does_not_depend_on_those_before_it() {
+    let model = rym::transcribe::default_model().unwrap();
+    let mut transcriber = Transcriber::load(&model).unwrap();
+    let meeting = Clip::from_wav(&fixture()).unwrap();
+    let morning = Clip::from_wav(&fixture().with_file_name("good-morning.wav")).unwrap();
+    let mut read = |parts: &[&Clip]| {
+        let samples: Vec<&[f32]> = parts.iter().map(|part| part.samples()).collect();
+        let segments = transcriber.read(&samples.concat(), Reading::Everything, &|| false);
+        segments.unwrap()
+    };
+    // 14 s, which needs all of the encoder, and 9 s.
+    let long = [&morning, &meeting, &morning, &meeting];
+    let first = read(&long);
+    read(&[&meeting, &morning, &morning]);
+    assert_eq!(read(&long), first);
+    let text: Vec<_> = first.iter().map(|one| one.text.to_lowercase()).collect();
+    let text = text.join(" ");
+    for words in ["good morning", "moved to thursday"] {
+        assert_eq!(text.matches(words).count(), 2, "{text}");
+    }
+}

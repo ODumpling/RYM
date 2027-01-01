@@ -1,3 +1,5 @@
+use std::process;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -12,6 +14,15 @@ use rym::engine::{Engine, Event};
 use rym::paste::{Delivery, Snapshot};
 
 type Contents = Vec<Vec<(String, Vec<u8>)>>;
+
+/// `pasteboardWithUniqueName` makes the name from the clock, so two tests that start at once can get the
+/// same one.
+fn new_pasteboard() -> Retained<NSPasteboard> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("rym-test-{}-{count}", process::id());
+    NSPasteboard::pasteboardWithName(&NSString::from_str(&name))
+}
 
 fn write(pasteboard: &NSPasteboard, contents: &Contents) {
     let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = contents
@@ -61,7 +72,7 @@ fn two_mixed_items() -> Contents {
 
 #[test]
 fn the_text_is_lent_until_it_is_received() {
-    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let pasteboard = new_pasteboard();
     write(&pasteboard, &two_mixed_items());
     let before = read(&pasteboard);
     assert_eq!(before, two_mixed_items());
@@ -99,7 +110,7 @@ fn copied_by_the_user() -> Contents {
 
 #[test]
 fn something_copied_meanwhile_is_kept() {
-    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let pasteboard = new_pasteboard();
     write(&pasteboard, &two_mixed_items());
     let send_paste = || {
         write(&pasteboard, &copied_by_the_user());
@@ -114,7 +125,7 @@ fn something_copied_meanwhile_is_kept() {
 
 #[test]
 fn something_copied_just_before_is_kept() {
-    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let pasteboard = new_pasteboard();
     write(&pasteboard, &two_mixed_items());
     let snapshot = Snapshot::take(&pasteboard).unwrap();
     write(&pasteboard, &copied_by_the_user());
@@ -128,7 +139,7 @@ fn something_copied_just_before_is_kept() {
 
 #[test]
 fn a_failed_paste_still_restores() {
-    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let pasteboard = new_pasteboard();
     write(&pasteboard, &two_mixed_items());
     let lend = |send_paste: fn() -> anyhow::Result<()>, received: fn() -> bool| {
         let delivery = Snapshot::take(&pasteboard)
@@ -144,7 +155,7 @@ fn a_failed_paste_still_restores() {
 
 #[test]
 fn an_empty_clipboard_ends_empty() {
-    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let pasteboard = new_pasteboard();
     pasteboard.clearContents();
     Snapshot::take(&pasteboard)
         .unwrap()
@@ -170,7 +181,7 @@ impl Recording for Silence {
 /// Shuts an engine down while its paste is in progress, waits as a quitting host does, and returns
 /// what is left on the clipboard.
 fn quit_during_paste(meanwhile: impl FnOnce(&NSPasteboard)) -> Contents {
-    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let pasteboard = new_pasteboard();
     write(&pasteboard, &two_mixed_items());
     let name = pasteboard.name().to_string();
     let (sent_tx, sent) = channel();
@@ -206,7 +217,7 @@ fn quitting_during_a_paste_keeps_something_newer() {
 
 #[test]
 fn only_a_text_that_is_not_private_can_be_context() {
-    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let pasteboard = new_pasteboard();
     let entry = |kind: &str| (kind.to_owned(), b"text".to_vec());
     let plain = "public.utf8-plain-text";
     for (types, expected) in [

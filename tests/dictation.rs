@@ -65,7 +65,8 @@ fn only_a_finished_take_with_speech_inserts_its_text_and_does_so_once() {
     }
     let mut outcomes = Vec::new();
     while outcomes.len() < 4 {
-        match events.recv_timeout(Duration::from_secs(60)).unwrap() {
+        // A busy machine needs more than a minute for a take. Only a real hang reaches this.
+        match events.recv_timeout(Duration::from_secs(600)).unwrap() {
             Event::Cancelled { take } => outcomes.push((take.0, "cancelled")),
             Event::NoSpeech { take } => outcomes.push((take.0, "no speech")),
             Event::Delivered { take, .. } => outcomes.push((take.0, "delivered")),
