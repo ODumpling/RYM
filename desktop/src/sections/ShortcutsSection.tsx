@@ -26,8 +26,9 @@ export function ShortcutsSection() {
         </div>
       )}
       <p className="note">
-        Choose a modifier key, such as Right Command or Fn, or one of F13 to F20. The app in front
-        gets the key too. A modifier key does nothing there on its own, but F13 to F20 might.
+        Choose a modifier key, such as Left Option, or one of F13 to F20. The app in front gets the
+        key too. A modifier key does nothing there on its own, but F13 to F20 might. Two quick
+        presses of a Command key open Type to Siri, if it is on.
       </p>
     </section>
   );
