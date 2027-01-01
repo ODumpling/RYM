@@ -185,7 +185,7 @@ RYM tells you this before the first meeting:
 - RYM transcribes during the meeting, and may need some time after it. A dictation comes first. If a part cannot be read, RYM says so and offers to try again.
 - If RYM or your Mac stops during a meeting, what was recorded is kept. RYM then offers to finish the transcript or to discard the meeting.
 - RYM warns you if the disk has room for less than 2 h more, and stops the meeting before the disk is full.
-- Meetings are in `~/Library/Application Support/rym/meetings`, which RYM does not encrypt. Only your macOS account can read them. Deleting one removes its audio and its transcript. A backup, such as Time Machine, can still have a copy.
+- Meetings are in `~/Library/Application Support/rym/meetings`, which RYM does not encrypt. Only your macOS account can read them. Deleting one removes its audio, its transcript and its summary. A backup, such as Time Machine, can still have a copy.
 
 RYM can also find out who said what, on this Mac. That needs a speaker model of 107 MB, which you download or choose under Models in Settings. Without one, a meeting has no speakers:
 
@@ -204,6 +204,19 @@ Choose Meetings in the menu to read them. They are apart from the [history](#his
 - All of it works with the keyboard. Command-F goes to the search. In the transcript, the arrow keys, Home and End go through the lines, with Shift they select, Return plays, Command-A selects all, and Command-C copies.
 
 [How it works, what was tested, and a test by hand](docs/meetings.md).
+
+#### Summaries
+
+Once the transcript is done, the [language model on this Mac](#get-a-language-model) can write a summary of a meeting. Choose Write Summary above the transcript. RYM never does that by itself, and never sends a meeting to Anthropic.
+
+- The summary has an overview, the decisions and the tasks. Each has the times of the lines that it is from. Click one to read what was really said, and Back to Summary to go on.
+- **The model makes mistakes, so check them.** RYM looks for the names, dates and numbers in those lines and warns you if they are not there. It only compares words, so something without a warning can still be wrong, such as the person who has to do a task.
+- If nobody said who does a task or until when, RYM says "not specified". If the transcript has gaps, it says what is not in the summary.
+- It takes some minutes. A dictation comes first. You can cancel, and go on later if RYM was not quit meanwhile.
+- You can change, add and remove everything, and export it as Markdown. If you let RYM write a new summary, yours stays until you choose the new one. If the transcript or a name has changed since, RYM says so.
+- Under Instructions, you can say what the overview is to be about. Narrow ones, such as "only the risks", can still bring other points.
+
+[How it works, and how good it is](docs/summaries.md).
 
 ### History
 
@@ -319,6 +332,8 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `saved-meetings` | What RYM says before the first meeting. `kill -9` during a meeting and during its transcription, then finishing or discarding it in the window with the meetings: no text or audio is lost or there twice. No audio is left if it is not to be kept, and nothing at all of a deleted meeting |
 | `speakers` | A meeting of two voices, first without a speaker model. The model is downloaded from a server on this Mac, and the speakers are found, named, merged and corrected. That stays after a new analysis and a restart. A broken model, a dictation meanwhile, `kill -9`, and the audio after each of them. Skipped without the [speaker model](docs/speakers.md#try-it) |
 | `review` | A meeting with 1800 lines and an hour of audio beside a day of others: search, names, keyboard, copy, both exports, and playback, which a second RYM records. A meeting that records, failed, was interrupted, cannot be read, has no audio, or is deleted while it is open. The history of the dictations stays as it was |
+| `summary` | A summary with every warning, one that is out of date and one of an incomplete transcript: links to the lines and back, changes, the export, and all of it after a restart |
+| `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

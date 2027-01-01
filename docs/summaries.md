@@ -1,8 +1,10 @@
 # Meeting summaries
 
-RYM can write a summary of a meeting, with the decisions and the tasks, on this Mac. Each claim has the segments of the transcript that it is from, so that a reader can check it. The code is [`src/summary.rs`](../src/summary.rs). It knows no window, no file and no model: it gets a transcript and something that writes.
+RYM can write a summary of a meeting, with the decisions and the tasks, on this Mac. Each claim has the segments of the transcript that it is from, so that a reader can check it.
 
-So far this is only the engine. The app does not offer it yet.
+- [`src/summary.rs`](../src/summary.rs) writes it. It knows no window, no file and no model: it gets a transcript and something that writes.
+- [`src/summary/kept.rs`](../src/summary/kept.rs) keeps it with the meeting, with what the user changed, and makes its Markdown.
+- [`summaries.rs`](../desktop/src-tauri/src/summaries.rs) in the app starts it, stops it and has the user's instructions. [`Summary.tsx`](../desktop/src/meetings/Summary.tsx) shows it above the transcript.
 
 ## What goes in and out
 
@@ -43,11 +45,25 @@ The decisions and the tasks come from the notes, not from the overview. So the l
 
 The check compares words. It does not find a wrong statement in the right words, a made-up word that is no name, date or number, or a segment that has only one word in common with the claim. It knows English only: in another language it says less, or warns too much. A person has to read it, and that is what the links are for.
 
+So the window and the Markdown say above every summary that a claim without a warning can be wrong too. In the hour below, one task had the wrong owner and no warning.
+
+## In the app
+
+- **Only on request.** RYM writes a summary when the user chooses Write Summary, once the meeting is over and its transcript is done. It never starts one by itself, because it takes minutes and gigabytes.
+- **What the model reads** is the transcript as the user sees it, with the names that they gave. A speaker that is a guess is left out, because the guess would become the owner of a task. So is an echo.
+- **Missing** is every gap of at least a second that is not a pause, a mute or a change of the input. The summary names these times.
+- **A new summary never replaces the old one.** It waits beside it. The user can look at both, and then uses the new one or keeps the one that they have. Nothing else takes away what they changed, and nothing merges the two.
+- **Out of date.** With each summary, RYM stores a SHA-256 hash of exactly what the model got: the segments with their times and speakers, and what is missing. If a name, a speaker or the transcript changes, the window and the Markdown say so. Nothing is written anew by itself. If the user keeps the old summary after they have seen a new one, it counts for the transcript of the new one.
+- **Changes.** The user can change, add and remove claims, and take back the last removal. A changed claim keeps its links, and its warnings about the words that are still there. What they wrote themselves has no warning.
+- **Your own instructions** count for the overview of every meeting, up to 2000 characters. The decisions and the tasks come all the same. Narrow ones, such as "only the risks", can bring filler: a small model rarely writes nothing. The window says that too.
+- **One job for a meeting at a time.** The transcript, the speakers and the summary of a meeting do not run together. Deleting the meeting ends the job first. Deleting its audio changes nothing in the summary.
+- **Where it is:** in a note in the database of the meeting. It goes away with the meeting, and nothing of it is in a log. What a cancelled summary has so far is only in memory, until RYM quits.
+
 ## Stopping, going on and dictation
 
 - `Job::run` returns after a failure or a cancellation, and keeps the notes that it has. Calling it again goes on with the next part, also with another model. A new `Job` starts again.
 - If the model does not come to an end or writes no notes, it gets half of the part, and again half. A single segment that still fails is in `Summary.missing`.
-- **A dictation goes first.** The model does one thing at a time. When a dictation needs it during a summary, the summary gives it up at once, in the middle of a step, and does that step again afterwards. This costs the summary up to one step, and the dictation the time until the model stops: at most one batch of 512 tokens. If that takes more than 2 s, RYM ends the process of the model, and the dictation has to load it again. A dictation also goes before a summary that has waited longer.
+- **A dictation goes first,** also one that needs no language model: both models want the same processor. From the moment that the key goes down until the text is there, the summary gives up what it does, in the middle of a step, and does that step again afterwards. This costs the summary up to one step, and the dictation the time until the model stops: at most one batch of 512 tokens. If that takes more than 2 s, RYM ends the process of the model, and the dictation has to load it again. A dictation also goes before a summary that has waited longer.
 - Only the model on this Mac writes summaries. There is no way to send a meeting to Anthropic.
 - No text, name or instruction is in an error or in the debug output of these types.
 
