@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { SavedMeeting } from "../archive";
 import { Field } from "../Field";
-import { hasModel, useModels } from "../models";
+import { hasBrokenModel, hasModel, useModels } from "../models";
 import { clock } from "../sound";
 import { dates, describe, size } from "./state";
 
@@ -57,7 +57,11 @@ export function About({ meeting, keepAudio, tell }: Props) {
         </p>
       )}
       {isDone && !speakers.found && hasAudio && models && !hasSpeakerModel && (
-        <p>To find out who speaks, RYM needs a speaker model. Download one in Settings.</p>
+        <p>
+          {hasBrokenModel(models, "speakers")
+            ? "The speaker model does not work. To find out who speaks, download it again or choose another one in Settings."
+            : "To find out who speaks, RYM needs a speaker model. Download one in Settings."}
+        </p>
       )}
       {state !== "recording" && (
         <div className="actions below">

@@ -197,8 +197,7 @@ func testSpeakers(_ wav: URL) throws {
 
         try app.openSettings()
         try app.press("Keep the audio") { app.inSettings(kAXCheckBoxRole, "Keep the audio after transcription") }
-        let good = rym.folder.appending(path: "good.gguf")
-        try files.moveItem(at: downloaded, to: good)
+        try files.removeItem(at: downloaded)
         try Data("GGUF".utf8).write(to: downloaded)
         let second = try record()
         try done(second)
@@ -206,11 +205,19 @@ func testSpeakers(_ wav: URL) throws {
         try app.press("the newest meeting") { app.meetingList.first }
         try app.expectInMeetings("RYM could not find the speakers. RYM cannot use")
         try app.expectInMeetings("The audio is still there, so that you can try again.")
+        // RYM looks at the file when its window comes to the front, so this can be a moment later.
+        try app.expectInMeetings("The speaker model does not work.")
+        try check("nothing offers another try", app.inMeetings(kAXButtonRole, "Find Speakers") == nil)
         try check("the transcript is there", try !saved.segments(second).isEmpty)
         try check("the audio is there", !saved.audio(second).isEmpty)
         try picture("speakers-failed", rym, .normal)
-        try files.removeItem(at: downloaded)
-        try files.moveItem(at: good, to: downloaded)
+        try app.openSettings()
+        publisher.next(.sends(try Data(contentsOf: published, options: .mappedIfSafe)))
+        try app.press("Download of the speaker model", offer)
+        try waitFor("the good file", timeout: 60) {
+            files.contentsEqual(atPath: downloaded.path, andPath: published.path)
+        }
+        try app.openMeetings()
         try app.clickInMeetings("Find Speakers")
         try waitFor("the audio to go", timeout: 30) { saved.audio(second).isEmpty }
         try check("the speakers are found", try analysis(second) != nil)

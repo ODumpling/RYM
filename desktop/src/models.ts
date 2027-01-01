@@ -36,6 +36,14 @@ export const hasModel = (groups: Group[], purpose: Purpose) =>
       group.models.some((model) => model.usable && model.usage !== "unused"),
   );
 
+/** Whether the file in use for this is there, but does not work. */
+export const hasBrokenModel = (groups: Group[], purpose: Purpose) =>
+  groups.some(
+    (group) =>
+      group.purpose === purpose &&
+      group.models.some((model) => model.installed && !model.usable && model.usage !== "unused"),
+  );
+
 /** Like `size` in src-tauri/src/download.rs. */
 export const formatSize = (bytes: number) =>
   bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`;

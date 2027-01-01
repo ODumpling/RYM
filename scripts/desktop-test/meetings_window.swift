@@ -24,7 +24,7 @@ extension App {
     func openMeetings() throws {
         try openMenu()
         try press("Meetings… in the menu") { menu().flatMap { find($0) { title($0) == "Meetings…" } } }
-        try waitFor("the window with the meetings") { isInFront && meetings != nil }
+        try waitFor("the window with the meetings") { hasKeyboard("RYM Meetings") }
     }
 
     /// Everything but the transcript.
