@@ -158,6 +158,10 @@ pub fn number(words: &[Word]) -> Option<(String, usize)> {
     let mut part = 0;
     let mut length = 0;
     for (index, word) in words.iter().enumerate() {
+        // "On April twenty. One of us can come."
+        if word.first && index > 0 {
+            break;
+        }
         let fits = match value(&word.lower) {
             // "a thousand" and "a hundred" have no number before them.
             Some(1000) if total == 0 => {
@@ -287,6 +291,7 @@ mod tests {
             );
         }
         assert_eq!(number(&words("two three")).unwrap(), ("2".into(), 1));
+        assert_eq!(number(&words("twenty. One")).unwrap(), ("20".into(), 1));
         assert_eq!(number(&words("month")), None);
     }
 }
