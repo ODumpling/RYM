@@ -59,7 +59,7 @@ export function About({ meeting, keepAudio, tell }: Props) {
       {isDone && !speakers.found && hasAudio && models && !hasSpeakerModel && (
         <p>
           {hasBrokenModel(models, "speakers")
-            ? "The speaker model does not work. To find out who speaks, download it again or choose another one in Settings."
+            ? "The speaker model does not work. To find out who speaks, RYM needs one that does: see Models in Settings."
             : "To find out who speaks, RYM needs a speaker model. Download one in Settings."}
         </p>
       )}

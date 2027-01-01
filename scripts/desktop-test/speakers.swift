@@ -129,9 +129,8 @@ func testSpeakers(_ wav: URL) throws {
         publisher.next(.sends(try Data(contentsOf: published, options: .mappedIfSafe)))
         let offer = { app.row(speakerModel).flatMap { find($0) { isNamed("Download", $0) } } }
         try app.press("Download of the speaker model", offer)
-        try waitFor("the speaker model to be in use", timeout: 60) {
-            app.row(speakerModel).map { texts(tree($0)).joined(separator: " ") }?.contains("In use.") == true
-        }
+        func modelRow() -> String? { app.row(speakerModel).map { texts(tree($0)).joined(separator: " ") } }
+        try waitFor("the speaker model to be in use", timeout: 60) { modelRow()?.contains("In use.") == true }
         try check("the download is complete", files.contentsEqual(atPath: downloaded.path, andPath: published.path))
         try picture("speakers-model", rym, .normal)
         try check("the meeting still has no speakers", try note(first, "speakers") == nil)
@@ -214,9 +213,7 @@ func testSpeakers(_ wav: URL) throws {
         try app.openSettings()
         publisher.next(.sends(try Data(contentsOf: published, options: .mappedIfSafe)))
         try app.press("Download of the speaker model", offer)
-        try waitFor("the good file", timeout: 60) {
-            files.contentsEqual(atPath: downloaded.path, andPath: published.path)
-        }
+        try waitFor("the good model to be loaded", timeout: 60) { modelRow()?.contains("In use. Loaded.") == true }
         try app.openMeetings()
         try app.clickInMeetings("Find Speakers")
         try waitFor("the audio to go", timeout: 30) { saved.audio(second).isEmpty }
