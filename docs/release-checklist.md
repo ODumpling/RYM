@@ -4,6 +4,26 @@ What was tested for a release, and what was not. Fill it in again for each versi
 
 ## 0.1.0
 
+Released on 2027-01-01.
+
+| | |
+| --- | --- |
+| Build | Commit `794211d`, zip SHA-256 `ac4e55fcf3df5c3d0222127558795910f881442fc3042e24282a8c57fbe72f3a` |
+| Signature | Developer ID, notarized |
+
+| Check | Result |
+| --- | --- |
+| `scripts/release.sh build` in a fresh clone, with the checks of `scripts/package.sh` | Passed |
+| The published zip, downloaded again | Same SHA-256. `spctl --assess` accepts an app from this zip that is marked as a download. |
+| Unit and integration tests, in a virtual machine with macOS 26.6 | Passed on the same code |
+| `textedit-app`, `textedit-cli`, `overlay`, `shortcuts`, `together`, `starting`, in a virtual machine with macOS 26.6 and `base.en` | Passed on a build of `447fc4d`, which has the same code |
+
+Not done with this zip, by decision of the maintainer: every live part of `scripts/desktop-test.sh`, the [offline check](#offline) and the steps on a [clean Mac](#clean-mac). Nobody had dictated with it when it was published. The section below has the last results of these checks.
+
+### Before the release
+
+An earlier build, of 0.1.0 as well:
+
 | | |
 | --- | --- |
 | Tested build | Commit `90ae7dc`, zip SHA-256 `7234c121e2fa604434e36d516f1b251b6d42bb3a00478054367b061484510767`. It has no modes, vocabulary or language model: [these came later](#since-that-build). |
@@ -12,7 +32,7 @@ What was tested for a release, and what was not. Fill it in again for each versi
 | Model | `ggml-large-v3-turbo-q5_0.bin` (574 MB) |
 | Signature | Developer ID, not notarized |
 
-### Automatic checks
+#### Automatic checks
 
 | Check | Result |
 | --- | --- |
@@ -20,7 +40,7 @@ What was tested for a release, and what was not. Fill it in again for each versi
 | `scripts/test.sh` | Passed |
 | Offline: `scripts/desktop-test.sh` with the packaged app and [no network](#offline) | Passed, every part |
 
-### On a clean Mac, and by hand
+#### On a clean Mac, and by hand
 
 | Check | Result |
 | --- | --- |
@@ -39,7 +59,7 @@ What was tested for a release, and what was not. Fill it in again for each versi
 
 The [known limits](../README.md#known-limits) are in the README.
 
-### Since that build
+#### Since that build
 
 Modes, the vocabulary and the language models were tested on 2026-12-31, on the same Mac with the default model and Gemma 4 E2B, and in a virtual machine with macOS 26.6 and `base.en`. The app was built with `npm run tauri -- build`, not with `scripts/package.sh`, so repeat the tables above for the next zip.
 
