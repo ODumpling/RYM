@@ -267,13 +267,16 @@ tccutil reset All io.github.odumpling.rym
 target/release/rym run                  # hold Right Option to dictate
 target/release/rym transcribe clip.wav  # text on stdout, timing on stderr
 target/release/rym paste "some text"
+target/release/rym type "some text"    # key by key, into a remote desktop
 ```
 
 Holds under 300 ms are ignored. Pressing any other key during a hold cancels it. Each transcript is also printed to stdout. Ctrl-C quits.
 
-Only one RYM dictates at a time. While the app or another `rym run` does, `rym run` ends with an error that says to quit that one first. Pause Dictation in the app is not enough. `transcribe` and `paste` always work.
+Only one RYM dictates at a time. While the app or another `rym run` does, `rym run` ends with an error that says to quit that one first. Pause Dictation in the app is not enough. `transcribe`, `paste` and `type` always work.
 
 The text goes to the field that had focus when the hold began. If the focus has moved, or the field is a password field, nothing is pasted and `rym` says so. After a paste, `rym` checks that the field shows the text. If the field does not, `rym` reports the paste as unconfirmed and never repeats it. In every case your previous clipboard comes back, unless you copied something newer.
+
+`type` waits 5 s, so that you can click into the field. `--layout` is the Windows keyboard layout of the remote computer, `gb` or `us`. Line breaks become spaces. A key, a click or another app in front stops it. RYM cannot see whether the text arrived, or whether the field is for a password.
 
 ## Permissions
 

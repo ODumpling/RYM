@@ -3,7 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail, ensure};
 use clap::{Parser, Subcommand};
@@ -16,6 +16,7 @@ use rym::engine::{Engine, Event};
 use rym::paste::Delivery;
 use rym::shortcut::Shortcuts;
 use rym::transcribe::{self, Transcriber};
+use rym::typing::{self, Layout, Route};
 use rym::{paste, run_loop};
 
 /// Offline push-to-talk dictation.
@@ -43,6 +44,21 @@ enum Command {
     },
     /// Paste text into the focused app and restore the clipboard
     Paste { text: String },
+    /// Type text into the focused app key by key, for a remote desktop that takes no paste
+    Type {
+        text: String,
+        /// The keyboard layout of the remote computer
+        #[arg(long, value_enum, default_value = "gb")]
+        layout: Layout,
+        #[arg(long, value_enum, default_value = "app")]
+        route: Route,
+        /// Seconds to go to the other app
+        #[arg(long, default_value_t = 5)]
+        delay: u64,
+        /// Milliseconds for each character
+        #[arg(long, default_value_t = 12)]
+        pause: u64,
+    },
 }
 
 fn main() -> Result<()> {
@@ -68,6 +84,20 @@ fn main() -> Result<()> {
                 Delivery::Confirmed => Ok(()),
                 other => bail!("{other}"),
             }
+        }
+        Command::Type {
+            text,
+            layout,
+            route,
+            delay,
+            pause,
+        } => {
+            paste::ensure_access()?;
+            eprintln!("typing in {delay} s: click into the field now");
+            thread::sleep(Duration::from_secs(delay));
+            typing::type_text(&text, layout, route, Duration::from_millis(pause))?;
+            eprintln!("typed");
+            Ok(())
         }
     }
 }

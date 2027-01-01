@@ -15,6 +15,7 @@ unsafe extern "C" {
     fn TISCopyCurrentKeyboardLayoutInputSource() -> Option<NonNull<CFType>>;
     fn TISGetInputSourceProperty(source: &CFType, key: &CFString) -> Option<NonNull<c_void>>;
     fn LMGetKbdType() -> u8;
+    fn KBGetLayoutType(keyboard: i16) -> u32;
     fn UCKeyTranslate(
         layout: *const u8,
         key: u16,
@@ -37,34 +38,44 @@ pub fn paste_key() -> Result<CGKeyCode> {
     paste_key_in(&layout).context("the keyboard layout has no key for Command-V")
 }
 
+/// Whether the keyboard in use has the extra key beside the left Shift. Call it on the main thread.
+pub fn is_iso() -> bool {
+    unsafe { KBGetLayoutType(LMGetKbdType().into()) == u32::from_be_bytes(*b"ISO ") }
+}
+
 fn paste_key_in(layout: &CFType) -> Option<CGKeyCode> {
+    (0..128).find(|&key| translate(layout, key, COMMAND).as_deref() == Some("v"))
+}
+
+/// What `key` types.
+fn translate(layout: &CFType, key: CGKeyCode, modifiers: u32) -> Option<String> {
     let data = unsafe { TISGetInputSourceProperty(layout, kTISPropertyUnicodeKeyLayoutData) }?;
     let data = unsafe { data.cast::<CFData>().as_ref() };
-    (0..128).find(|&key| {
-        let (mut dead_keys, mut length, mut output) = (0, 0, [0; 4]);
-        let status = unsafe {
-            UCKeyTranslate(
-                data.byte_ptr(),
-                key,
-                KEY_DOWN,
-                COMMAND,
-                LMGetKbdType().into(),
-                NO_DEAD_KEYS,
-                &mut dead_keys,
-                output.len(),
-                &mut length,
-                output.as_mut_ptr(),
-            )
-        };
-        status == 0 && output[..length] == [u16::from(b'v')]
-    })
+    let (mut dead_keys, mut length, mut output) = (0, 0, [0; 4]);
+    let status = unsafe {
+        UCKeyTranslate(
+            data.byte_ptr(),
+            key,
+            KEY_DOWN,
+            modifiers,
+            LMGetKbdType().into(),
+            NO_DEAD_KEYS,
+            &mut dead_keys,
+            output.len(),
+            &mut length,
+            output.as_mut_ptr(),
+        )
+    };
+    (status == 0).then(|| String::from_utf16_lossy(&output[..length]))
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use objc2_core_foundation::{CFArray, CFDictionary};
 
     use super::*;
+
+    const SHIFT: u32 = 2;
 
     unsafe extern "C" {
         static kTISPropertyInputSourceID: &'static CFString;
@@ -74,11 +85,20 @@ mod tests {
         ) -> Option<NonNull<CFArray<CFType>>>;
     }
 
-    fn key(layout: &str) -> Option<CGKeyCode> {
+    fn layout(layout: &str) -> CFRetained<CFType> {
         let id = CFString::from_str(&format!("com.apple.keylayout.{layout}"));
         let filter = CFDictionary::from_slices(&[unsafe { kTISPropertyInputSourceID }], &[&*id]);
         let found = unsafe { CFRetained::from_raw(TISCreateInputSourceList(&filter, 1).unwrap()) };
-        paste_key_in(&found.get(0).expect(layout))
+        found.get(0).expect(layout)
+    }
+
+    fn key(name: &str) -> Option<CGKeyCode> {
+        paste_key_in(&layout(name))
+    }
+
+    /// What `key` types on a layout of macOS.
+    pub fn character(name: &str, key: CGKeyCode, shift: bool) -> String {
+        translate(&layout(name), key, if shift { SHIFT } else { 0 }).unwrap()
     }
 
     #[test]
