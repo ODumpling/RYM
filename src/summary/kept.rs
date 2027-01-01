@@ -206,8 +206,8 @@ impl Kept {
 
 /// Keeps what the model wrote about `transcript`.
 pub fn add(record: &Record, transcript: &Transcript, summary: Summary, now: u64) -> Result<()> {
-    // One that cannot be read must not stop the new one.
-    let mut kept = Kept::of(record).unwrap_or_default();
+    // One that cannot be read can have changes of the user, so it stays.
+    let mut kept = Kept::of(record)?;
     let last = [&kept.current, &kept.next].into_iter().flatten();
     let last = last.map(|version| version.id).max().unwrap_or_default();
     let version = Version::new(transcript, summary, now.max(last + 1));
@@ -230,11 +230,8 @@ pub fn choose(record: &Record, version: u64, choice: Choice) -> Result<()> {
     let mut kept = Kept::of(record)?;
     let next = kept.next.take_if(|next| next.id == version);
     let next = next.context("this summary was replaced meanwhile")?;
-    match (choice, &mut kept.current) {
-        // The user has seen what the changed transcript gives, and wants the old one.
-        (Choice::Discard, Some(current)) => current.input = next.input,
-        (Choice::Use, current) => *current = Some(next),
-        (Choice::Discard, None) => {}
+    if choice == Choice::Use {
+        kept.current = Some(next);
     }
     kept.save(record)
 }

@@ -209,11 +209,10 @@ fn a_change_of_the_transcript_or_a_name_makes_it_outdated() {
     meeting.change("DELETE FROM missing");
     meeting.say(5, "system", 40, "One more thing.", false);
     assert!(meeting.is_outdated());
-
-    // The user has seen the new one, and wants the old one.
+    // The old one does not become right by that.
     meeting.write(summary(), 2);
     kept::choose(&meeting.1, 2, Choice::Discard).unwrap();
-    assert!(!meeting.is_outdated() && meeting.current().id == 1);
+    assert!(meeting.is_outdated() && meeting.current().id == 1);
 }
 
 #[test]
@@ -310,9 +309,12 @@ fn a_summary_from_an_older_version_can_be_read() {
     meeting.change(&format!("INSERT INTO notes VALUES ('summary', '{json}')"));
     assert_eq!(texts(&meeting.current()), ["Yes"]);
     assert!(meeting.is_outdated());
-    // A damaged one stops neither a new one nor the meeting.
+    // One that it cannot read, such as from a newer version, is not replaced.
     meeting.change("UPDATE notes SET json = '7' WHERE name = 'summary'");
-    assert!(Kept::of(&meeting.1).is_err());
-    meeting.write(summary(), 2);
-    assert_eq!(meeting.current().id, 2);
+    let transcript = kept::transcript(&meeting.1).unwrap();
+    assert!(kept::add(&meeting.1, &transcript, summary(), 2).is_err());
+    meeting.change(&format!(
+        "UPDATE notes SET json = '{json}' WHERE json = '7'"
+    ));
+    assert_eq!(texts(&meeting.current()), ["Yes"]);
 }
