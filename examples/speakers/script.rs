@@ -1,12 +1,12 @@
 //! Turns a script into sound. Each line is `[mic:]voice[@volume] | start | text`. The start is in
 //! seconds after the end of the line before, so a negative one interrupts it.
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::thread;
 
 use anyhow::{Context, Result, ensure};
 use rym::audio::Clip;
@@ -91,18 +91,56 @@ pub fn random(minutes: usize) -> Vec<Line> {
         .collect()
 }
 
-/// Writes the two tracks, their sum, and who spoke when.
-pub fn render(lines: &[Line], to: &Path) -> Result<()> {
-    let mut spoken = HashMap::new();
+/// The text of a file in `tests/fixtures/meetings` for about this many minutes. The pauses get longer if it is
+/// too short, and its end is left out if it is too long. The first who speaks is the one at the microphone.
+pub fn meeting(text: &str, minutes: f64) -> Result<Vec<Line>> {
+    const VOICES: [&str; 5] = ["Samantha", "Daniel", "Moira", "Rishi", "Tessa"];
+    /// What these voices say in a second.
+    const WORDS: f64 = 3.3;
+    let (_, text) = text.split_once("\n---\n").context("no text")?;
+    let words = text.split_whitespace().count() as f64;
+    let pause = (minutes * 60.0 - words / WORDS) / text.lines().count() as f64;
+    let pause = pause.max(0.5);
+    let mut speakers = Vec::new();
+    let mut length = 0.0;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let (speaker, said) = line.split_once(": ").context("nobody says this")?;
+        let said = said.split_once(" {").map_or(said, |(said, _)| said);
+        length += pause + said.split_whitespace().count() as f64 / WORDS;
+        if length > minutes * 60.0 + 1.0 {
+            break;
+        }
+        // Somebody unknown has the voice of another one.
+        let known = speakers.iter().position(|known| *known == speaker);
+        let index = known.unwrap_or_else(|| {
+            if speaker != "Unknown" {
+                speakers.push(speaker);
+            }
+            speakers.len() - 1
+        });
+        lines.push(Line {
+            voice: VOICES[index].into(),
+            here: index == 0,
+            volume: 1.0,
+            start: pause,
+            text: said.into(),
+        });
+    }
+    Ok(lines)
+}
+
+/// Writes the two tracks, their sum, who spoke when, and what. With `echo`, the microphone also hears the
+/// others from the loudspeakers.
+pub fn render(lines: &[Line], echo: bool, to: &Path) -> Result<()> {
+    let spoken = say_all(lines, to)?;
     let mut microphone = Vec::new();
     let mut system = Vec::new();
     let mut truth = String::new();
+    let mut texts = String::new();
     let mut end = RATE;
     for line in lines {
-        let speech = match spoken.entry((&line.voice, &line.text)) {
-            Entry::Occupied(speech) => speech.into_mut(),
-            Entry::Vacant(new) => new.insert(say(&line.voice, &line.text, to)?),
-        };
+        let speech = &spoken[&(line.voice.as_str(), line.text.as_str())];
         let start = (end as f64 + line.start * RATE as f64).max(0.0) as usize;
         let track = if line.here {
             &mut microphone
@@ -110,11 +148,19 @@ pub fn render(lines: &[Line], to: &Path) -> Result<()> {
             &mut system
         };
         add(track, start, speech, 0.5 * line.volume);
+        let side = if line.here { "here" } else { "there" };
+        writeln!(
+            texts,
+            "{:.3}\t{:.3}\t{side}\t{}\t{}",
+            seconds(start),
+            seconds(start + speech.len()),
+            line.voice,
+            line.text,
+        )?;
         for (from, to) in parts(speech) {
             writeln!(
                 truth,
-                "SPEAKER {} 1 {:.3} {:.3} <NA> <NA> {} <NA> <NA>",
-                if line.here { "here" } else { "there" },
+                "SPEAKER {side} 1 {:.3} {:.3} <NA> <NA> {} <NA> <NA>",
                 seconds(start + from),
                 seconds(to - from),
                 line.voice.replace(' ', "_"),
@@ -133,7 +179,7 @@ pub fn render(lines: &[Line], to: &Path) -> Result<()> {
         })
         .collect();
     let mut echoed = microphone.clone();
-    if !microphone.is_empty() {
+    if echo && !microphone.is_empty() {
         for (delay, volume) in [(0.012, 0.25), (0.031, 0.12), (0.057, 0.07)] {
             add(&mut echoed, (delay * RATE as f64) as usize, &heard, volume);
         }
@@ -161,6 +207,7 @@ pub fn render(lines: &[Line], to: &Path) -> Result<()> {
         wav.finalize()?;
     }
     fs::write(to.with_extension("rttm"), truth)?;
+    fs::write(to.with_extension("tsv"), texts)?;
     Ok(())
 }
 
@@ -177,9 +224,35 @@ fn add(track: &mut Vec<f32>, start: usize, samples: &[f32], volume: f32) {
     }
 }
 
+/// What is said in any of the lines, by its voice and text.
+type Spoken<'a> = HashMap<(&'a str, &'a str), Vec<f32>>;
+
+/// Says several lines at once, because each takes most of a second.
+fn say_all<'a>(lines: &'a [Line], to: &Path) -> Result<Spoken<'a>> {
+    let lines = lines.iter().map(|line| (&*line.voice, &*line.text));
+    let lines: Vec<_> = lines.collect::<HashSet<_>>().into_iter().collect();
+    let size = lines.len().div_ceil(6).max(1);
+    thread::scope(|scope| {
+        let parts = lines.chunks(size).enumerate().map(|(index, part)| {
+            let file = to.with_extension(format!("{index}.wav"));
+            scope.spawn(move || -> Result<Vec<_>> {
+                let said = part
+                    .iter()
+                    .map(|line| Ok((*line, say(line.0, line.1, &file)?)));
+                said.collect()
+            })
+        });
+        let parts: Vec<_> = parts.collect();
+        let mut spoken = HashMap::new();
+        for part in parts {
+            spoken.extend(part.join().expect("no part panics")?);
+        }
+        Ok(spoken)
+    })
+}
+
 /// The speech at full scale, without the silence around it.
-fn say(voice: &str, text: &str, to: &Path) -> Result<Vec<f32>> {
-    let file = to.with_extension("line.wav");
+fn say(voice: &str, text: &str, file: &Path) -> Result<Vec<f32>> {
     let status = Command::new("say")
         .args([
             "-v",
@@ -188,12 +261,12 @@ fn say(voice: &str, text: &str, to: &Path) -> Result<Vec<f32>> {
             "--data-format=LEI16@16000",
             "-o",
         ])
-        .arg(&file)
+        .arg(file)
         .arg(text)
         .status()?;
     ensure!(status.success(), "say has no voice {voice}");
-    let clip = Clip::from_wav(&file)?;
-    fs::remove_file(&file)?;
+    let clip = Clip::from_wav(file)?;
+    fs::remove_file(file)?;
     let peak = clip
         .samples()
         .iter()

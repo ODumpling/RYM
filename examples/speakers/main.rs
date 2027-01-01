@@ -1,8 +1,9 @@
 //! Synthetic conversations with exact times, and the errors of a speaker analysis against them.
 //!
 //! ```sh
-//! speakers build <script.txt> <folder>       # <script>.microphone.wav, .system.wav, .mix.wav, .rttm
+//! speakers build <script.txt> <folder>       # <script>.microphone.wav, .system.wav, .mix.wav, .rttm, .tsv
 //! speakers long <minutes> <folder>           # the same for a random conversation of five voices
+//! speakers meeting <meeting.txt> <minutes> <folder>  # the same for a file of tests/fixtures/meetings
 //! speakers find <model> <microphone.wav> <system.wav> <result.json>  # - for a track without sound
 //! speakers score <truth.rttm> <result.rttm or .json>
 //! speakers labels <truth.rttm> <result.json>  # each part of the truth is a segment of a transcript
@@ -29,12 +30,17 @@ fn main() -> anyhow::Result<()> {
         ["build", file, folder] => {
             let name = Path::new(file).file_stem().unwrap_or_default();
             let lines = script::read(&std::fs::read_to_string(file)?)?;
-            script::render(&lines, &Path::new(folder).join(name))
+            script::render(&lines, true, &Path::new(folder).join(name))
         }
         ["long", minutes, folder] => {
             let name = format!("long-{minutes}");
             let lines = script::random(minutes.parse()?);
-            script::render(&lines, &Path::new(folder).join(name))
+            script::render(&lines, true, &Path::new(folder).join(name))
+        }
+        ["meeting", file, minutes, folder] => {
+            let name = Path::new(file).file_stem().unwrap_or_default();
+            let lines = script::meeting(&std::fs::read_to_string(file)?, minutes.parse()?)?;
+            script::render(&lines, false, &Path::new(folder).join(name))
         }
         ["find", model, microphone, system, result] => find(model, [microphone, system], result),
         ["labels", truth, result] => {
