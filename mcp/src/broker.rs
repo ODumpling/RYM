@@ -54,6 +54,9 @@ pub struct Active {
     pub meeting: String,
     pub title: String,
     pub kind: Kind,
+    /// From the start of the meeting.
+    pub start: Duration,
+    pub end: Duration,
 }
 
 /// Sharing is on for as long as this exists. That is the session: all shares end with it, and the
@@ -88,8 +91,6 @@ struct Inner {
 
 struct Share {
     active: Active,
-    start: Duration,
-    end: Duration,
     /// Made once, so that what a client gets cannot change after the approval.
     answer: Arc<[u8]>,
 }
@@ -164,9 +165,9 @@ impl Broker {
                 meeting: material.meeting,
                 title: material.title,
                 kind: material.kind,
+                start: start.unwrap_or_default(),
+                end: end.unwrap_or_default(),
             },
-            start: start.unwrap_or_default(),
-            end: end.unwrap_or_default(),
             answer: answer.into(),
         });
         Ok(id)
@@ -271,8 +272,8 @@ impl State {
                     share_id: share.active.id.clone(),
                     title: share.active.title.clone(),
                     kind: share.active.kind,
-                    start: clock(share.start),
-                    end: clock(share.end),
+                    start: clock(share.active.start),
+                    end: clock(share.active.end),
                 });
                 (
                     shares.iter().map(|share| share.active.id.clone()).collect(),

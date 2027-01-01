@@ -4,6 +4,11 @@ version.workspace = true
 edition = "2024"
 description = "Shares approved meeting material with an MCP client on the same computer"
 
+# For the tests. The app has the same program as `rym-mcp`, and Cargo puts both in one folder.
+[[bin]]
+name = "rym-mcp-dev"
+path = "src/main.rs"
+
 # No async runtime and no MCP SDK, see docs/sharing.md.
 [dependencies]
 libc = "0.2"

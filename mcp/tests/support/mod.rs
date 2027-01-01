@@ -95,7 +95,7 @@ impl Client {
 
     /// Only the process, for a test that has a stdout of its own.
     pub fn spawn(home: &Home, stdout: Stdio) -> Child {
-        Command::new(env!("CARGO_BIN_EXE_rym-mcp"))
+        Command::new(env!("CARGO_BIN_EXE_rym-mcp-dev"))
             .env("RYM_DATA_DIR", &home.0)
             .stdin(Stdio::piped())
             .stdout(stdout)
