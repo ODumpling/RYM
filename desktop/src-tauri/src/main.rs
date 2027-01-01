@@ -30,11 +30,10 @@ mod summaries;
 mod tray;
 mod vocabulary;
 
-use std::fs::{self, File, TryLockError};
-
 use anyhow::{Context, Result};
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
+use rym::claim::Claim;
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::apps::Apps;
@@ -224,17 +223,10 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Two apps would both type each transcript. Holds the lock until the file is dropped, and macOS
-/// releases it if the app crashes. `None` if another app has it.
-fn claim_instance() -> Result<Option<File>> {
-    let dir = rym::data_dir()?;
-    fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let file = File::create(dir.join("app.lock"))?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Ok(None),
-        Err(TryLockError::Error(error)) => Err(error).context("cannot lock app.lock"),
-    }
+/// Two apps would both write the settings and the meetings. Not the claim of the dictation, which
+/// `rym run` can have while the app runs. `None` if another app has it.
+fn claim_instance() -> Result<Option<Claim>> {
+    Claim::take_in(&rym::data_dir()?, "app.lock")
 }
 
 /// Call it on the main thread.

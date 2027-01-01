@@ -11,6 +11,7 @@ use core_foundation::runloop::{
     CFRunLoop, CFRunLoopTimer, CFRunLoopTimerRef, kCFRunLoopDefaultMode,
 };
 use rym::audio::{self, Clip, Microphone, Source};
+use rym::claim::Claim;
 use rym::engine::{Engine, Event};
 use rym::paste::Delivery;
 use rym::shortcut::Shortcuts;
@@ -84,6 +85,10 @@ fn load(model: Option<PathBuf>) -> Result<Transcriber> {
 }
 
 fn run(model: Option<PathBuf>, audio_file: Option<PathBuf>) -> Result<()> {
+    // Until the end, when the engine has released the hotkey.
+    let Some(_claim) = Claim::take()? else {
+        bail!("only one RYM can dictate at a time; quit the app or the other `rym run` first");
+    };
     let source: Box<dyn Source> = match audio_file {
         Some(path) => Box::new(Clip::from_wav(&path)?),
         None => {
