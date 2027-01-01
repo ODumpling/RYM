@@ -106,7 +106,7 @@ impl Content {
                 (of_other, note)
             };
             let more = self.words.len().max(other.words.len());
-            let covered = short.sources.is_subset(&long.sources);
+            let covered = !short.sources.is_empty() && short.sources.is_subset(&long.sources);
             return both == if covered { less } else { more } && both >= 2;
         }
         let same_place = !note.sources.is_disjoint(&of_other.sources);
@@ -182,6 +182,8 @@ mod tests {
             note(Kind::Task, "Send the new draft to finance", "", &[5]),
             note(Kind::Decision, "Cancel the launch", "", &[6, 7]),
             note(Kind::Decision, "Cancel the launch rehearsal", "", &[7]),
+            note(Kind::Decision, "Sell the old boat", "", &[]),
+            note(Kind::Decision, "Sell the old boat trailer", "", &[8]),
         ];
         assert_eq!(texts(&all).len(), all.len());
     }
