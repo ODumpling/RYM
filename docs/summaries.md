@@ -73,23 +73,23 @@ Gemma 4 E2B, the model that RYM already uses to rewrite text, with its context o
 
 Two invented meetings have known decisions, tasks and traps, such as a joke, a price that they change later, a task for nobody and a letter with orders that somebody reads aloud. [One](../tests/fixtures/meetings/hour.txt) takes about an hour and has 442 segments. We tuned the prompts on it, so its numbers may flatter the model. [The other](../tests/fixtures/meetings/club.txt) has 123 segments and was not used for that.
 
-**All of this ran in a macOS 26.6 VM with a virtual GPU, one run each.** It says nothing about the time on a Mac without a VM, which nobody has measured yet. Where it says "paused", other tests stopped the run at times.
+**All of this ran in a macOS 26.6 VM with a virtual GPU, one run each, and a second one of the hour with Gemma that found the same.** It says nothing about the time on a Mac without a VM, which nobody has measured yet. Where it says "paused", other tests stopped the run at times.
 
 | The hour | Decisions | Tasks | Claims | References right / to another line | Time of the process on the CPU | Peak memory |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Gemma 4 E2B** | 8 of 8 | 8 of 9 | 14 + 26 | 25 / 2 | 1045 s | 5.25 GB |
+| **Gemma 4 E2B** | 8 of 8 | 8 of 9 | 14 + 26 | 25 / 2 | 1100 s | 5.26 GB |
 | Granite 4.2 3B | 5 of 8 | 7 of 9 | 22 + 39 | 14 / 13 | 10719 s | 5.33 GB |
 
 | The other meeting | Decisions | Tasks | Claims | References right / to another line | Time of the process on the CPU | Peak memory |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Gemma 4 E2B** | 4 of 4 | 5 of 6 | 4 + 8 | 14 / 2 | 672 s | 5.28 GB |
+| **Gemma 4 E2B** | 4 of 4 | 5 of 6 | 4 + 8 | 14 / 2 | 483 s | 5.30 GB |
 | Ministral 3 3B | 4 of 4 | 5 of 6 | 6 + 11 | 17 / 6 | 791 s | 5.75 GB |
 | Granite 4.2 3B | 3 of 4 | 5 of 6 | 5 + 11 | 8 / 3 | Not recorded | 5.50 GB |
 | Qwen3.5 2B | 2 of 4 | 0 of 6 | 4 + 4 | 7 / 0 | Not recorded | 3.10 GB |
 
 "Claims" are the decisions and the tasks that the model wrote, so most of the hour's tasks are not among the nine that we looked for. The references are those of the decisions and tasks that it found. Gemma's numbers are of the final code. The others ran before the overview was written in groups, which changes none of these columns. Their time limits were wide and their runs were paused, so we do not compare the time on the clock.
 
-- **Time.** In a quiet VM the hour took Gemma 684 s, of which 42 s for an overview of all the notes at once. In groups the overview took 71 and 92 s there.
+- **Time.** In a quiet VM the hour took Gemma 684 s, of which 42 s for an overview of all the notes at once. In groups the overview took 61 to 92 s there.
 - **Memory** includes the model file, which is mapped into it.
 - **Gemma** found the task that it missed in the hour, a new pricing page, but wrote it as a decision. In the other meeting it missed that somebody has to arrange a course. It gave the later price and not the earlier one, and wrote nothing about the jokes or the orders in the letter as a decision or a task.
 - **What Gemma got wrong in the hour, without a warning:** one task has the person who asked for it as its owner instead of the one who was asked. Two are no tasks: a question about the testers, and a date that somebody mentioned only for information. Two owners and a date that are right have a warning.
@@ -118,7 +118,7 @@ When something else wanted the model, it was free after 1.4 s while it read, and
 
 ## Not tested
 
-- The app in front of it: a dictation that interrupts a summary has only tests of the queue and of the process.
+- The hour in the app. Only the model and the engine had it, without a window. The app was tested with a shorter meeting, also with dictations during its summary.
 - Real meetings, and other languages than English.
 - Speed on a Mac without a VM.
 - Speech recognition and a summary on the GPU at the same time.
