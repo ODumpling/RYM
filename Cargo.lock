@@ -3147,6 +3147,7 @@ dependencies = [
  "objc2-quartz-core",
  "rusqlite",
  "rym",
+ "rym-mcp",
  "security-framework",
  "serde",
  "serde_json",
@@ -3156,6 +3157,15 @@ dependencies = [
  "tauri-plugin-dialog",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "rym-mcp"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

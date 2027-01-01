@@ -1,6 +1,6 @@
 # Commands at the root build only the CLI. The desktop app also needs Node, see README.md.
 [workspace]
-members = [".", "desktop/src-tauri"]
+members = [".", "desktop/src-tauri", "mcp"]
 default-members = ["."]
 
 # The version of the tool, the app and its bundle.

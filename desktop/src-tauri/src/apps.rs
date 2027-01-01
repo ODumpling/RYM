@@ -18,6 +18,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::formatting;
 use crate::modes::{self, Modes};
+use crate::sharing::Sharing;
 use crate::store::Store;
 use crate::tray;
 
@@ -166,7 +167,15 @@ pub fn show(app: &AppHandle) {
     let once = apps.once().as_ref().map(|once| once.mode.clone());
     let once = once.filter(|id| modes.mode(id).is_some());
     let next = choose(&modes, once.as_deref(), &apps.rules(), front.as_deref());
-    tray::show_modes(app, tray::ModeMenu { modes, once, next });
+    tray::show_modes(
+        app,
+        tray::ModeMenu {
+            modes,
+            once,
+            next,
+            is_sharing: app.state::<Sharing>().count() > 0,
+        },
+    );
 }
 
 /// Keeps the menu bar up to date with the app in front. Call it on the main thread.

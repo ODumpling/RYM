@@ -273,7 +273,8 @@ select {
   white-space: pre-wrap;
 }
 
-.word p {
+.word p,
+.entries .numbers {
   color: var(--secondary);
 }
 
@@ -298,6 +299,21 @@ select {
 .note {
   margin: 8px 12px 0;
   color: var(--secondary);
+}
+
+.command {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.command code {
+  flex: 1;
+  min-width: 0;
+  font: 12px/1.5 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .allowed {

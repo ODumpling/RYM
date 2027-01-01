@@ -2,7 +2,7 @@
 
 # RYM
 
-Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac. Text leaves it only if you connect [Anthropic](#anthropic) and choose it for a mode.
+Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac. Text leaves it only if you connect [Anthropic](#anthropic) and choose it for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
 
 Created in [T3 Code](https://t3.codes).
 
@@ -207,7 +207,7 @@ Choose Meetings in the menu to read them. They are apart from the [history](#his
 
 #### Summaries
 
-Once the transcript is done, the [language model on this Mac](#get-a-language-model) can write a summary of a meeting. Choose Write Summary above the transcript. RYM never does that by itself, and never sends a meeting to Anthropic.
+Once the transcript is done, the [language model on this Mac](#get-a-language-model) can write a summary of a meeting. Choose Write Summary above the transcript. RYM never does that by itself, and never sends a meeting to Anthropic. An agent can, if you [share a summary](#share-with-an-agent) with it.
 
 - The summary has an overview, the decisions and the tasks. Each has the times of the lines that it is from. Click one to read what was really said, and Back to Summary to go on.
 - **The model makes mistakes, so check them.** RYM looks for the names, dates and numbers in those lines and warns you if they are not there. It only compares words, so something without a warning can still be wrong, such as the person who has to do a task.
@@ -217,6 +217,22 @@ Once the transcript is done, the [language model on this Mac](#get-a-language-mo
 - Under Instructions, you can say what the overview is to be about. Narrow ones, such as "only the risks", can still bring other points.
 
 [How it works, and how good it is](docs/summaries.md).
+
+### Share with an agent
+
+An agent on your Mac, such as Claude Code, can read a summary, or lines of a transcript, that you pick. It gets nothing else, and sharing is off at first and after each start of RYM.
+
+1. In Settings, turn on "Let agents read what you share".
+2. Connect Claude Code once: copy the first command under Connect Claude Code and run it in Terminal. The second command disconnects it.
+3. In Meetings, choose Share Summary…, or select lines of a transcript and choose Share…. A preview shows all that an agent would get. Choose Share there.
+4. Ask for it in Claude Code, such as "Read what I shared from RYM and list the open questions".
+
+- While something is shared, the menu bar says "Sharing" next to the icon. Stop Sharing in the menu ends all shares, and Settings lists each one. Deleting the meeting, turning sharing off and quitting RYM end them too.
+- **The agent may send the text to its own provider**, and may keep what it has read. Claude Code does both. Stop Sharing takes nothing back.
+- Any program that runs as you can read what is shared, not only your agent.
+- Somebody in a meeting can say something that an agent takes for an instruction. RYM marks the text as a quotation, but do not let the agent act on it without asking you.
+
+[How it works, and what it does not protect against](docs/sharing.md).
 
 ### History
 
@@ -234,7 +250,7 @@ Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G ope
 - `Application Support/rym` has the settings, your modes, apps and vocabulary, the history, the meetings and the downloaded models. The command-line tool uses the speech model too. To keep the models, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
-If you added an API key, choose Remove Key… in Settings before you quit RYM, or delete `io.github.odumpling.rym.anthropic` in Keychain Access.
+If you connected Claude Code, run `claude mcp remove --scope user rym`. If you added an API key, choose Remove Key… in Settings before you quit RYM, or delete `io.github.odumpling.rym.anthropic` in Keychain Access.
 
 macOS also remembers the permissions. To make it forget them, run this while `RYM.app` is still installed:
 
@@ -272,11 +288,12 @@ If RYM still says "Not allowed" after you allowed it, macOS may remember an earl
 ```sh
 cd desktop
 cargo build -p rym-desktop --bin rym-language-model  # only for language models
+cargo build -p rym-desktop --bin rym-mcp             # only for sharing with an agent
 npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the programs for language models and for agents in `src/bin`, and `desktop/src` is the Settings window, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
 RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
 
@@ -334,6 +351,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `review` | A meeting with 1800 lines and an hour of audio beside a day of others: search, names, keyboard, copy, both exports, and playback, which a second RYM records. A meeting that records, failed, was interrupted, cannot be read, has no audio, or is deleted while it is open. The history of the dictations stays as it was |
 | `summary` | A summary with every warning, one that is out of date and one of an incomplete transcript: links to the lines and back, changes, the export, and all of it after a restart |
 | `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
+| `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines and the summary of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

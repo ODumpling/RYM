@@ -63,6 +63,7 @@ for program in "$app"/Contents/MacOS/*; do
     fi
 done
 [ -x "$app/Contents/MacOS/rym-language-model" ] || fail "the helper for language models is missing"
+[ -x "$app/Contents/MacOS/rym-mcp" ] || fail "the program for agents is missing"
 
 zip=$out/RYM-$version-arm64.zip
 rm -f "$zip"

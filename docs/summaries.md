@@ -64,7 +64,7 @@ So the window and the Markdown say above every summary that a claim without a wa
 - `Job::run` returns after a failure or a cancellation, and keeps the notes that it has. Calling it again goes on with the next part, also with another model. A new `Job` starts again.
 - If the model does not come to an end or writes no notes, it gets half of the part, and again half. A single segment that still fails is in `Summary.missing`.
 - **A dictation goes first,** also one that needs no language model: both models want the same processor. From the moment that the key goes down until the text is there, the summary gives up what it does, in the middle of a step, and does that step again afterwards. This costs the summary up to one step, and the dictation the time until the model stops: at most one batch of 512 tokens. If that takes more than 2 s, RYM ends the process of the model, and the dictation has to load it again. A dictation also goes before a summary that has waited longer.
-- Only the model on this Mac writes summaries. There is no way to send a meeting to Anthropic.
+- Only the model on this Mac writes summaries. RYM has no way to send a meeting to Anthropic. An agent can send a summary on, if the user [shares it](sharing.md).
 - No text, name or instruction is in an error or in the debug output of these types.
 
 ## Which model

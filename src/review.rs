@@ -11,7 +11,7 @@ use anyhow::Result;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-pub use self::text::{Format, Style, Text, text};
+pub use self::text::{Format, Style, Text, text, times};
 pub(crate) use self::text::{MARKDOWN, clock, leave_out_echoes};
 use crate::archive::{Archive, Content, Gap, MeetingId, Record, Segment, SegmentId, State, Tape};
 use crate::audio::Clip;

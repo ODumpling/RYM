@@ -20,6 +20,7 @@ mod panel;
 mod permissions;
 mod preview;
 mod review;
+mod sharing;
 mod shortcuts;
 mod speaker_model;
 mod speakers;
@@ -48,6 +49,7 @@ use crate::meeting::Meetings;
 use crate::model::Model;
 use crate::modes::Modes;
 use crate::preview::Preview;
+use crate::sharing::Sharing;
 use crate::shortcuts::ShortcutSettings;
 use crate::speaker_model::SpeakerModel;
 use crate::store::Store;
@@ -81,6 +83,7 @@ fn main() -> Result<()> {
         .manage(SpeakerModel::default())
         .manage(Cloud::default())
         .manage(Meetings::default())
+        .manage(Sharing::new(rym::data_dir()?, &std::env::current_exe()?))
         // Without a window at launch, the activation would wait for the overlay and take the keyboard.
         .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
@@ -107,6 +110,13 @@ fn main() -> Result<()> {
             review::meeting_audio,
             review::copy_meeting,
             review::export_meeting,
+            sharing::sharing,
+            sharing::preview_share,
+            sharing::approve_share,
+            sharing::show_sharing,
+            sharing::enable_sharing,
+            sharing::stop_share,
+            sharing::stop_all_shares,
             speakers::speakers,
             speakers::edit_speakers,
             summaries::summary,
@@ -199,6 +209,8 @@ fn main() -> Result<()> {
         } => shortcuts::cancel(app),
         // Every way out ends here: Quit in either menu, or a logout.
         RunEvent::Exit => {
+            // First, because the others can take a while.
+            app.state::<Sharing>().release();
             app.state::<Meetings>().release();
             app.state::<SavedMeetings>().release();
             app.state::<Dictation>().release();

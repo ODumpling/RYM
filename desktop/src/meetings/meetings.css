@@ -443,3 +443,65 @@ main h2 {
     max-width: 136px;
   }
 }
+
+dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--window);
+  color: inherit;
+}
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+dialog h2,
+dialog p,
+dialog ul {
+  margin: 0;
+}
+
+dialog ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 16px;
+  color: var(--secondary);
+}
+
+dialog .actions {
+  justify-content: flex-end;
+}
+
+/* Gives way first, so that the rest stays in sight. */
+dialog .shared {
+  flex: 0 1 auto;
+  overflow-y: auto;
+  min-height: 80px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--group);
+  user-select: text;
+}
+
+.shared p {
+  white-space: pre-wrap;
+}
+
+.shared > div {
+  margin-top: 6px;
+}
+
+.shared .numbers {
+  color: var(--secondary);
+}

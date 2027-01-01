@@ -7,6 +7,7 @@ import { People } from "../SpeakerEditor";
 import { type Edit, editSpeakers, useSpeakers } from "../speakers";
 import { About } from "./About";
 import { Lines, row } from "./Lines";
+import { useShare } from "./ShareDialog";
 import { Summary } from "./Summary";
 import { usePlayer } from "./usePlayer";
 
@@ -139,6 +140,11 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
       (saved) => setNews(saved ? "Exported" : undefined),
       setNews,
     );
+  const { share, dialog } = useShare(id, setNews);
+  const shareLines = () =>
+    first !== undefined && last !== undefined
+      ? share({ kind: "transcript", first, last, speakers: names })
+      : setNews("Select the lines to share first. Click the time of one, then Shift-click the time of another.");
   const select = useCallback((from: number | undefined, to: number) => {
     setAnchor(from);
     setCurrent(to);
@@ -213,6 +219,9 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
               <button onClick={() => copy(ends ?? null)}>
                 {selected === 0 ? "Copy Transcript" : selected === 1 ? "Copy 1 Line" : `Copy ${selected} Lines`}
               </button>
+              <button aria-disabled={!ends} onClick={shareLines}>
+                Share…
+              </button>
               <button onClick={() => save("plain")}>Export Text…</button>
               <button onClick={() => save("markdown")}>Export Markdown…</button>
               <label>
@@ -243,6 +252,7 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
           />
         )}
       </section>
+      {dialog}
     </main>
   );
 }

@@ -402,8 +402,11 @@ fn text_has_the_corrected_names_and_marks_what_is_not_sure() {
         text(&part, speakers),
         "Speaker 2 (guess): Thank you. [unclear]\nSpeaker 2: Bye.\n"
     );
-    let gone = Text::Part(SegmentId(3)..=SegmentId(99));
-    assert!(review::text(&record, &gone, bare).is_err());
+    let (start, end) = review::times(&record, &(SegmentId(3)..=SegmentId(4))).unwrap();
+    assert_eq!((start.as_secs(), end.as_secs()), (31, 35));
+    let gone = SegmentId(3)..=SegmentId(99);
+    assert!(review::times(&record, &gone).is_err());
+    assert!(review::text(&record, &Text::Part(gone), bare).is_err());
 
     // It is not an echo any more once the user says who it is.
     let (segment, speaker) = (SegmentId(2), Some(TWO));

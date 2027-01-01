@@ -29,7 +29,7 @@ use crate::model::{self, Model};
 use crate::speakers::{self, Outcome};
 use crate::store::Store;
 use crate::summaries::Summaries;
-use crate::{preview, review as window, show_settings};
+use crate::{preview, review as window, sharing, show_settings};
 
 /// The name of the settings file, and of the event with the new [`View`] for every window.
 const NAME: &str = "archive";
@@ -398,7 +398,7 @@ impl Recording {
             Ok(false) => Ok(()),
             Ok(true) => {
                 let _reserved = meetings.reserve(id);
-                meetings.archive.delete(id)
+                delete(app, id)
             }
             Err(error) => {
                 // The files still say that it records, so the transcript would wait for more. Without
@@ -638,7 +638,7 @@ pub fn delete_meeting(window: WebviewWindow, id: MeetingId) {
     confirm(&window, title, message, "Delete Meeting", move |app| {
         let meetings = app.state::<SavedMeetings>();
         let _reserved = meetings.reserve(id);
-        let deleted = meetings.correct(|| meetings.archive.delete(id));
+        let deleted = meetings.correct(|| delete(app, id));
         app.state::<Summaries>().forget(id);
         deleted
     });
@@ -655,6 +655,12 @@ pub fn delete_meeting_audio(window: WebviewWindow, id: MeetingId) {
         let _reserved = meetings.reserve(id);
         meetings.archive.open(id)?.delete_audio()
     });
+}
+
+/// The only way to delete a meeting, because its shares must end first.
+fn delete(app: &AppHandle, id: MeetingId) -> Result<()> {
+    let archive = &app.state::<SavedMeetings>().archive;
+    sharing::delete_meeting(app, id, || archive.delete(id))
 }
 
 fn confirm(
