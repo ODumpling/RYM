@@ -220,7 +220,7 @@ func testSavedMeetings(_ wav: URL, _ expected: String) throws {
         print("PASS kill -9 during the transcription, then the meeting is discarded")
 
         // Without the audio.
-        try app.openSettings()
+        try app.openSettings("Meetings")
         try app.press("Keep the audio") { app.inSettings(kAXCheckBoxRole, "Keep the audio after transcription") }
         try app.expect("deletes the audio once all of it is transcribed.")
         try controls.choose("Start Meeting")

@@ -542,7 +542,7 @@ func testJourney(_ wav: URL, _ expected: String) throws {
             return passages.compactMap { $0["text"] as? String }.joined()
         }
         func allowSharing() throws {
-            try app.openSettings()
+            try app.openSettings("Agents")
             try app.press("the switch") { app.inSettings(kAXCheckBoxRole, "Let agents read what you share") }
             try app.expect("Nothing is shared.")
             try agent.expect("Nothing is shared now", "once sharing is on")
@@ -572,7 +572,7 @@ func testJourney(_ wav: URL, _ expected: String) throws {
         let shared = try share("Share Summary…")
         try check("the client gets the summary that was exported", try received(shared) == summary)
         try picture("journey-sharing", rym, .normal)
-        try app.openSettings()
+        try app.openSettings("Agents")
         try app.expect("Agents can read 2 items now.")
         try app.click("Stop Sharing")
         try app.expect("Agents can read 1 item now.")

@@ -57,7 +57,7 @@ func testVocabulary(_ wav: URL, _ expected: String) throws {
         try waitFor("“\(written)” \(when), in: \(said())") { says("RYM writes: \(written)") }
     }
     try rym.start()
-    try app.openSettings()
+    try app.openPage("Vocabulary")
     try fill("new-word-written", "IT")
     try waitFor("the warning before a term is added") { says("Changes every “it” to “IT”") }
     try add("GitHub")
@@ -86,7 +86,7 @@ func testVocabulary(_ wav: URL, _ expected: String) throws {
     try expect("Supabase, on github, by the by.", "after an edit and a switch")
     try rym.quit()
     try rym.start()
-    try app.openSettings()
+    try app.openPage("Vocabulary")
     try expect("Supabase, on github, by the by.", "after a restart")
     print("PASS an edited and a disabled word are the same after a restart")
 
@@ -94,7 +94,7 @@ func testVocabulary(_ wav: URL, _ expected: String) throws {
     try waitFor("a word to go") { buttons("Delete").count == 2 }
     try rym.quit()
     try rym.start()
-    try app.openSettings()
+    try app.openPage("Vocabulary")
     try expect("Supabase, on github, by the way.", "after deleting one and a restart")
     try check("the log has no word of the vocabulary", !rym.log.lowercased().contains("superbase"))
     print("PASS a deleted word stays away after a restart, and the log has no words")
@@ -123,12 +123,12 @@ func testVocabulary(_ wav: URL, _ expected: String) throws {
     }
     print("PASS a dictation has the replacement, and the menu has what RYM heard with the history off")
 
-    try app.openSettings()
+    try app.openSettings("Dictation")
     try app.press("Save dictations") { field("save-history") }
     let saved = rym.folder.appending(path: "settings/history.json")
     try waitFor("the history to be on") { FileManager.default.fileExists(atPath: saved.path) }
     try dictate()
-    try app.openSettings()
+    try app.openPage("Home")
     try waitFor("the dictation in Settings") { says(corrected) }
     NSPasteboard.general.clearContents()
     try app.press("Copy Transcript") { buttons("Copy Transcript").first }

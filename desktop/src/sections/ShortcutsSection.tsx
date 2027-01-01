@@ -1,12 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
+import { Info } from "../app/Info";
 import { type Shortcuts, type Slot, useShortcuts } from "../shortcuts";
 
 export function ShortcutsSection() {
   const shortcuts = useShortcuts();
   return (
     <section aria-labelledby="shortcuts">
-      <h2 id="shortcuts">Shortcuts</h2>
+      <div className="title">
+        <h2 id="shortcuts">Shortcuts</h2>
+        <Info label="the keys">
+          <p>
+            Choose a modifier key, such as Left Option, or one of F13 to F20. The app in front gets
+            the key too. A modifier key does nothing there on its own, but F13 to F20 might.
+          </p>
+          <p>Two quick presses of a Command key open Type to Siri, if it is on.</p>
+        </Info>
+      </div>
       {shortcuts && (
         <div className="group">
           <Shortcut
@@ -25,11 +35,6 @@ export function ShortcutsSection() {
           />
         </div>
       )}
-      <p className="note">
-        Choose a modifier key, such as Left Option, or one of F13 to F20. The app in front gets the
-        key too. A modifier key does nothing there on its own, but F13 to F20 might. Two quick
-        presses of a Command key open Type to Siri, if it is on.
-      </p>
     </section>
   );
 }
@@ -45,14 +50,21 @@ function Shortcut(props: {
   const { slot, title, shortcuts } = props;
   const change = useRef<HTMLButtonElement>(null);
   const picking = shortcuts.picking === slot;
+  // The window gets the Escape that ended the pick too, and would close Settings with it.
+  const ended = useRef(-Infinity);
+  useEffect(() => {
+    if (picking) return () => void (ended.current = performance.now());
+  }, [picking]);
   const problem = shortcuts.problem?.slot === slot ? shortcuts.problem.message : null;
   return (
     <div className="row" role="group" aria-label={title}>
       <div>
         <strong>{title}</strong>
-        <div role="status">
-          <span className="key">{picking ? "Press a key…" : (shortcuts[slot] ?? "Off")}</span>
+        <div role="status" className="shortcut">
           <p>{problem ?? (picking ? "Escape cancels." : props.use)}</p>
+          <span className={shortcuts[slot] && !picking ? "key" : "key none"}>
+            {picking ? "Press a key…" : (shortcuts[slot] ?? "Off")}
+          </span>
         </div>
       </div>
       <div className="actions">
@@ -74,6 +86,10 @@ function Shortcut(props: {
           onClick={(event) => {
             event.currentTarget.focus();
             void (picking ? invoke("cancel_pick") : invoke("pick_shortcut", { slot }));
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            if (picking || performance.now() - ended.current < 500) event.preventDefault();
           }}
           onBlur={() => picking && void invoke("cancel_pick")}
         >

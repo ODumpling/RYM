@@ -29,7 +29,7 @@ use crate::model::{self, Model};
 use crate::speakers::{self, Outcome};
 use crate::store::Store;
 use crate::summaries::Summaries;
-use crate::{preview, review as window, sharing, show_settings};
+use crate::{place, preview, review as window, sharing};
 
 /// The name of the settings file, and of the event with the new [`View`] for every window.
 const NAME: &str = "archive";
@@ -330,7 +330,7 @@ pub fn explain(app: &AppHandle) -> bool {
     let (shown, is_shown) = mpsc::channel();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        show_settings(&handle);
+        place::open(&handle, place::MEETINGS);
         let _ = shown.send(());
     });
     let _ = is_shown.recv();

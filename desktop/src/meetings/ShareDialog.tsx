@@ -80,7 +80,7 @@ function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boo
         <li>It stays as it is here, also if you change the meeting later.</li>
       </ul>
       <div role="status">
-        {isOff && <p>Sharing is off. Turn it on in Settings first, under “Sharing with an Agent”.</p>}
+        {isOff && <p>Sharing is off. Turn it on in Settings first, under “Agents”.</p>}
         {problem && <p>{problem}</p>}
       </div>
       <div className="actions">

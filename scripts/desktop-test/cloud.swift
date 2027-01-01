@@ -93,7 +93,7 @@ func deleteTestKey() throws {
 extension App {
     /// Types an API key into the password field that this button opens.
     func enterKey(_ button: String, _ key: String) throws {
-        try openSettings()
+        try openSettings("Anthropic")
         try click(button)
         try waitFor("the password field") {
             window.flatMap { find($0) { string($0, kAXSubroleAttribute) == kAXSecureTextFieldSubrole } }
@@ -170,7 +170,7 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     /// Changes the first mode in Settings.
     func edit(_ change: () throws -> Void) throws {
         try waitFor("the end of the take") { !overlay.text.contains("Pasting…") }
-        try app.openSettings()
+        try app.openPage("Dictate")
         pump(0.5)
         try app.click("Edit")
         try waitFor("the editor") { app.inSettings(kAXPopUpButtonRole, "Language model") != nil }
@@ -324,7 +324,7 @@ func testCloud(_ wav: URL, _ expected: String) throws {
 
     service.write("WRITTEN")
     let last = service.requests.count
-    try app.openSettings()
+    try app.openSettings("Anthropic")
     try app.click("Remove Key…")
     try app.click("Remove Key")
     try waitFor("the key to be gone") { shows("Removed. RYM has no API key.") }

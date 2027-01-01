@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 use crate::archive::{self, Recording};
 use crate::panel::{self, Panel, Place};
 use crate::permissions::{self, Access, Permission};
-use crate::{dictation, show_settings};
+use crate::{dictation, place};
 
 use self::dump::Dump;
 use self::sources::Sources;
@@ -276,7 +276,7 @@ fn start(app: &AppHandle) {
         publish(&app);
         if ended.is_err() {
             let handle = app.clone();
-            let _ = app.run_on_main_thread(move || show_settings(&handle));
+            let _ = app.run_on_main_thread(move || place::open(&handle, place::MEETINGS));
         }
     });
 }

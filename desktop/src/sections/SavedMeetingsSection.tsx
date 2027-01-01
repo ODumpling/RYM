@@ -1,32 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useArchive } from "../archive";
+import { Info } from "../app/Info";
+import { saved, useArchive } from "../archive";
 import { hasModel, useModels } from "../models";
 import { RequiredModel } from "./ModelsSection";
 
-/** What becomes of a meeting. The meetings themselves have a window of their own. */
+/** What becomes of a meeting. */
 export function SavedMeetingsSection() {
   const archive = useArchive();
   const models = useModels();
   return (
-    <section aria-labelledby="saved-meetings">
-      <h2 id="saved-meetings">Saved Meetings</h2>
+    <section aria-labelledby="meeting-settings">
+      <h2 id="meeting-settings">Meetings</h2>
       {archive && (
         <div className="group">
-          <div className="row">
-            <div>
-              <strong>{count(archive.meetings.length)}</strong>
-              <p>Read, search, play and export them, or delete them.</p>
-              <div className="actions below">
-                <button onClick={() => invoke("show_meetings")}>Show Meetings</button>
-              </div>
-            </div>
-          </div>
           <div className="row">
             <div>
               <label htmlFor="keep-audio">
                 <strong>Keep the audio after transcription</strong>
               </label>
-              <div id="keep-audio-use">
+              <Info label="the audio">
                 <p>
                   RYM saves the audio of a meeting while it records, about 230 MB for an hour, and
                   transcribes it on this Mac. Nothing is sent anywhere.
@@ -37,7 +29,8 @@ export function SavedMeetingsSection() {
                   something fails, the audio stays until you retry or delete it.
                 </p>
                 <p>Saves to {archive.path}</p>
-              </div>
+              </Info>
+              <p id="keep-audio-use">{saved(archive)}</p>
               <div role="status">{archive.problem && <p>{archive.problem}</p>}</div>
             </div>
             <input
@@ -62,9 +55,4 @@ export function SavedMeetingsSection() {
       )}
     </section>
   );
-}
-
-function count(meetings: number) {
-  if (meetings === 0) return "No meetings yet";
-  return meetings === 1 ? "1 meeting" : `${meetings} meetings`;
 }

@@ -1,11 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
+import { useId } from "react";
 import { useLive } from "../live";
 
 /** These mirror src-tauri/src/permissions.rs. */
 type Permission = "microphone" | "accessibility" | "inputMonitoring" | "systemAudio";
 type Grant = { permission: Permission; access: "allowed" | "denied" | "notAsked" | "unknown" };
 
+/** At Home while something is missing, and in Settings. */
 export function PermissionsSection() {
+  const heading = useId();
   const grants = useLive<Grant[]>("permissions") ?? [];
   // Meetings go on without the system audio.
   const missing = grants.filter(
@@ -13,8 +16,8 @@ export function PermissionsSection() {
   );
   const accessibilityMissing = missing.some(({ permission }) => permission === "accessibility");
   return (
-    <section aria-labelledby="permissions">
-      <h2 id="permissions">Permissions</h2>
+    <section aria-labelledby={heading}>
+      <h2 id={heading}>Permissions</h2>
       <p role="status">
         {missing.length > 0 &&
           "Dictation and changing shortcuts need all of these but the last. You can choose a speech model now."}

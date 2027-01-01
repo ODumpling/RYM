@@ -1,11 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef } from "react";
 import { useLive } from "../live";
 import { formatSize } from "../models";
 
 /** Mirrors `View` in src-tauri/src/updates.rs. */
-type Updates = {
+export type Updates = {
   version: string;
   automatic: boolean;
   work:
@@ -18,17 +16,9 @@ type Updates = {
 
 export function UpdatesSection() {
   const updates = useLive<Updates>("updates");
-  const section = useRef<HTMLElement>(null);
-
-  // The item in the menu bar, while Settings is already open.
-  useEffect(() => {
-    const unlisten = listen("reveal-updates", () => section.current?.scrollIntoView({ block: "center" }));
-    return () => void unlisten.then((stop) => stop());
-  }, []);
-
   const busy = updates?.work.state !== "none";
   return (
-    <section ref={section} aria-labelledby="updates">
+    <section aria-labelledby="updates">
       <h2 id="updates">Updates</h2>
       {updates && (
         <div className="group">

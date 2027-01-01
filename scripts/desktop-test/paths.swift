@@ -243,7 +243,7 @@ func testPaths(_ wav: URL, _ expected: String) throws {
 
         try prepare()
         try record("Cloud", in: page) {
-            try app.openSettings()
+            try app.openPage("Dictate")
             // The first mode is Cloud.
             try app.click("Delete…")
             try app.click("Delete Mode")

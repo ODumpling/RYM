@@ -1,11 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type MouseEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { Info } from "../app/Info";
+import { Arrow } from "../app/icons";
+import { Empty, Page } from "../app/Page";
 import { useLive } from "../live";
 
 /** Mirrors `Entry` in src-tauri/src/vocabulary.rs. */
 type Word = { id: number; spoken: string | null; written: string; enabled: boolean };
 
-export function VocabularySection() {
+export function VocabularyPage({ hidden }: { hidden: boolean }) {
   const words = useLive<Word[]>("vocabulary");
   const add = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string>();
@@ -21,12 +24,29 @@ export function VocabularySection() {
   };
 
   return (
-    <section aria-labelledby="vocabulary">
-      <h2 id="vocabulary">Vocabulary</h2>
+    <Page
+      title="Vocabulary"
+      hidden={hidden}
+      info={
+        <Info label="the vocabulary">
+          <p>
+            For a name or term, leave “When RYM hears” empty. RYM then corrects only its capitals and
+            hyphens. If RYM writes another word instead, enter that word there.
+          </p>
+        </Info>
+      }
+    >
       <div className="group">
         <Form first={add} />
         <div role="status">{problem && <p className="note">{problem}</p>}</div>
-        {words && words.length > 0 && (
+      </div>
+      {words?.length === 0 && (
+        <Empty title="No words yet">
+          <p>Add a name, a term or an abbreviation, and RYM writes it your way.</p>
+        </Empty>
+      )}
+      {words && words.length > 0 && (
+        <div className="group">
           <ul className="entries" aria-label="Vocabulary, newest first">
             {words.map((word) => (
               <Entry
@@ -37,14 +57,10 @@ export function VocabularySection() {
               />
             ))}
           </ul>
-        )}
-        {words && words.length > 0 && <Preview words={words} />}
-      </div>
-      <p className="note">
-        For a name or term, leave “When RYM hears” empty. RYM then corrects only its capitals and
-        hyphens. If RYM writes another word instead, enter that word there.
-      </p>
-    </section>
+          <Preview words={words} />
+        </div>
+      )}
+    </Page>
   );
 }
 
@@ -80,12 +96,15 @@ function Entry(props: {
           onChange={(event) => enable(event.target.checked)}
         />
         <span>
+          {word.spoken !== null && (
+            <span className="heard">
+              <span className="spoken">When RYM hears </span>
+              {word.spoken}
+              <Arrow />
+            </span>
+          )}
           <strong id={`word-${word.id}`}>{word.written}</strong>
-          <p>
-            {word.spoken === null
-              ? (effect(word.written) ?? "Name or term")
-              : `When RYM hears “${word.spoken}”`}
-          </p>
+          {word.spoken === null && <p>{effect(word.written) ?? "Name or term"}</p>}
         </span>
       </label>
       <div className="actions">

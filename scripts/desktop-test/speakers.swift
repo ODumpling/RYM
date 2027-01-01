@@ -113,7 +113,7 @@ func testSpeakers(_ wav: URL) throws {
         try rym.start()
         let first = try record()
         try done(first)
-        try app.openSettings()
+        try app.openSettings("Meetings")
         try app.expect("and none is ready.")
         try app.expect("107 MB")
         try check("nothing is noted about speakers", try note(first, "speakers") == nil)
@@ -126,6 +126,7 @@ func testSpeakers(_ wav: URL) throws {
 
         // MARK: Found later
 
+        try app.openSettings("Models")
         publisher.next(.sends(try Data(contentsOf: published, options: .mappedIfSafe)))
         let offer = { app.row(speakerModel).flatMap { find($0) { isNamed("Download", $0) } } }
         try app.press("Download of the speaker model", offer)
@@ -134,6 +135,8 @@ func testSpeakers(_ wav: URL) throws {
         try check("the download is complete", files.contentsEqual(atPath: downloaded.path, andPath: published.path))
         try picture("speakers-model", rym, .normal)
         try check("the meeting still has no speakers", try note(first, "speakers") == nil)
+        // Settings has the keyboard after the change of its page.
+        try app.openMeetings()
         try app.clickInMeetings("Find Speakers")
         try waitFor("two speakers, not \(said().map(\.speaker))", timeout: 30) {
             speakers(of: "documentation") != speakers(of: "thursday") && !speakers(of: "thursday").isEmpty
@@ -194,7 +197,7 @@ func testSpeakers(_ wav: URL) throws {
 
         // MARK: Failed
 
-        try app.openSettings()
+        try app.openSettings("Meetings")
         try app.press("Keep the audio") { app.inSettings(kAXCheckBoxRole, "Keep the audio after transcription") }
         try files.removeItem(at: downloaded)
         try Data("GGUF".utf8).write(to: downloaded)
@@ -210,7 +213,7 @@ func testSpeakers(_ wav: URL) throws {
         try check("the transcript is there", try !saved.segments(second).isEmpty)
         try check("the audio is there", !saved.audio(second).isEmpty)
         try picture("speakers-failed", rym, .normal)
-        try app.openSettings()
+        try app.openSettings("Models")
         publisher.next(.sends(try Data(contentsOf: published, options: .mappedIfSafe)))
         try app.press("Download of the speaker model", offer)
         try waitFor("the good model to be loaded", timeout: 60) { modelRow()?.contains("In use. Loaded.") == true }

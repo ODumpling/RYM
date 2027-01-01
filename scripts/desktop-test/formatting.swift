@@ -163,7 +163,7 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
 
     // MARK: Both texts in the history
 
-    try app.openSettings()
+    try app.openSettings("Dictation")
     try app.press("Save dictations") {
         app.inSettings(kAXCheckBoxRole, "Save dictations")
     }
@@ -174,7 +174,7 @@ func testFormatting(_ wav: URL, _ expected: String) throws {
     try dictate(in: page)
     try reply("written")
     try waitFor("the formatted text") { page.text.string == "written" }
-    try app.openSettings()
+    try app.openPage("Home")
     func copyTranscript() -> AXUIElement? {
         app.window.flatMap { find($0) { isNamed("Copy Transcript", $0) } }
     }

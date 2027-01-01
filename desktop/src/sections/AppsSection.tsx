@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef } from "react";
+import { Info } from "../app/Info";
 import { useLive } from "../live";
 import type { Modes } from "./ModesSection";
 
@@ -12,7 +13,15 @@ export function AppsSection() {
   const add = useRef<HTMLButtonElement>(null);
   return (
     <section aria-labelledby="apps">
-      <h2 id="apps">Modes for apps</h2>
+      <div className="title">
+        <h2 id="apps">Modes for apps</h2>
+        <Info label="modes for apps">
+          <p>
+            The menu bar shows the mode for the app in front. There you can also choose another one
+            for the next dictation only. RYM looks at which app it is, not at what is in its windows.
+          </p>
+        </Info>
+      </div>
       <p>RYM uses these modes in these apps, and the default mode everywhere else.</p>
       {rules && modes && (
         <div className="group">
@@ -35,10 +44,6 @@ export function AppsSection() {
           </div>
         </div>
       )}
-      <p className="note">
-        The menu bar shows the mode for the app in front. There you can also choose another one for
-        the next dictation only. RYM looks at which app it is, not at what is in its windows.
-      </p>
     </section>
   );
 }

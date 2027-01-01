@@ -26,7 +26,7 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
 
     /// What the overlay shows, without Settings, which can be open.
     func shown() -> String {
-        texts(windows(app.element).filter { !isNamed("RYM Settings", $0) }.flatMap(tree))
+        texts(windows(app.element).filter { !isNamed("RYM", $0) }.flatMap(tree))
             .joined(separator: " ")
     }
     /// What it shows after "Recording 0:07".
@@ -51,7 +51,7 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
         return (page.text.string, took)
     }
     func enable(_ on: Bool) throws {
-        try app.openSettings()
+        try app.openSettings("Dictation")
         func box() -> AXUIElement? { app.inSettings(kAXCheckBoxRole, "Show words while you speak") }
         try app.press("the checkbox", box)
         try waitFor("the checkbox to change") {
@@ -144,6 +144,7 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
     print("PASS no words in a file or a log")
 
     var kept = ""
+    try app.openSettings("Models")
     try rym.logs("preview, a pass takes") {
         (kept, _) = try dictate(8) {
             try waitFor("words before the model is unloaded") { !words().isEmpty }

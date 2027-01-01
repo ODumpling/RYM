@@ -1,7 +1,7 @@
-//! The menu bar app: a host for `rym::engine` with a tray icon and a Settings window.
+//! The menu bar app: a host for `rym::engine` with a tray icon and a window with the pages and Settings.
 //!
 //! To add a feature, give it a module here for its commands and state, a section in
-//! `desktop/src/sections`, and its own file in the [`store::Store`].
+//! `desktop/src/sections` that `desktop/src/app` shows, and its own file in the [`store::Store`].
 
 mod apps;
 mod archive;
@@ -19,6 +19,7 @@ mod modes;
 mod overlay;
 mod panel;
 mod permissions;
+mod place;
 mod preview;
 mod review;
 mod sharing;
@@ -49,6 +50,7 @@ use crate::library::Library;
 use crate::meeting::Meetings;
 use crate::model::Model;
 use crate::modes::Modes;
+use crate::place::Place;
 use crate::preview::Preview;
 use crate::sharing::Sharing;
 use crate::shortcuts::ShortcutSettings;
@@ -79,6 +81,7 @@ fn main() -> Result<()> {
         .manage(Summaries::load(&store))
         .manage(Updates::load(&store))
         .manage(store)
+        .manage(Place::default())
         .manage(Dictation::default())
         .manage(Library::new(rym::data_dir()?.join("models")))
         .manage(Model::default())
@@ -91,6 +94,7 @@ fn main() -> Result<()> {
         // Without a window at launch, the activation would wait for the overlay and take the keyboard.
         .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
+            place::place,
             dictation::status,
             dictation::start_dictation,
             dictation::set_paused,
@@ -202,7 +206,7 @@ fn main() -> Result<()> {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
-        RunEvent::Reopen { .. } => show_settings(app),
+        RunEvent::Reopen { .. } => place::show(app),
         RunEvent::WindowEvent {
             event: WindowEvent::Focused(true),
             ..
@@ -237,11 +241,6 @@ fn main() -> Result<()> {
 /// `rym run` can have while the app runs. `None` if another app has it.
 fn claim_instance() -> Result<Option<Claim>> {
     Claim::take_in(&rym::data_dir()?, "app.lock")
-}
-
-/// Call it on the main thread.
-fn show_settings(app: &AppHandle) {
-    show_window(app, "settings");
 }
 
 /// Opens this window of `tauri.conf.json`, or brings it to the front. Call it on the main thread.
