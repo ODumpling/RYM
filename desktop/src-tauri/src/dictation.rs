@@ -27,7 +27,7 @@ use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
 use crate::vocabulary::Vocabulary;
-use crate::{overlay, permissions, preview, show_settings, tray};
+use crate::{early, overlay, permissions, preview, show_settings, tray};
 
 /// Emitted to every window with the new [`Status`].
 const STATUS_EVENT: &str = "status";
@@ -227,6 +227,13 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<(Receiver<Even
     if !enter(app, Phase::Loading) {
         return Err(Phase::Quitting);
     }
+    // No other app can have it, see `claim_instance`.
+    let claim = if allowed { Claim::take() } else { Ok(None) };
+    let Saved { paused } = app.state::<Store>().load("dictation");
+    let early = match claim {
+        Ok(Some(_)) if !paused => early::listen(app),
+        _ => None,
+    };
     // Also without the permissions, so that Settings can show whether the model works.
     if !model::open(app).map_err(problem)? {
         let problem = "Choose or download a speech model below.";
@@ -235,8 +242,7 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<(Receiver<Even
     if !allowed {
         return Err(Phase::Stopped(Vec::new()));
     }
-    // No other app can have it, see `claim_instance`.
-    let Some(claim) = Claim::take().map_err(problem)? else {
+    let Some(claim) = claim.map_err(problem)? else {
         let problem =
             "“rym run” is dictating in a terminal. Quit it there, then choose Check Again.";
         return Err(Phase::Stopped(vec![problem.into()]));
@@ -257,10 +263,10 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<(Receiver<Even
         consent: Box::new(move |mode| modes.state::<Modes>().access(&mode.id)),
     };
     let (engine, events) = Engine::with_formatter(source, formatter, transcribe, paste::aim);
-    let Saved { paused } = app.state::<Store>().load("dictation");
     if paused {
         engine.pause();
     }
+    drop(early);
     let watching = app.state::<ShortcutSettings>().with(|shortcuts| {
         engine.watch_hotkey(shortcuts)?;
         enter(app, Phase::Running(engine, Takes::new(paused)));

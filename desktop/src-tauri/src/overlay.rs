@@ -42,7 +42,7 @@ pub struct Overlay {
 pub struct Shown {
     /// Counts the views, so that a late answer about an earlier one is ignored.
     id: u64,
-    take: u64,
+    take: Option<u64>,
     view: View,
     /// The name of the mode during a recording, if there is more than one.
     mode: Option<String>,
@@ -70,7 +70,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
         takes: Mutex::default(),
         shown: Mutex::new(Shown {
             id: 0,
-            take: 0,
+            take: None,
             view: View::Hidden,
             mode: None,
         }),
@@ -81,6 +81,22 @@ pub fn create(app: &AppHandle) -> Result<()> {
 
 pub fn on(app: &AppHandle, event: &Event) {
     app.state::<Overlay>().takes().on(event);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || update(&handle));
+}
+
+/// Says that RYM could not record yet. Each call is a new notice, which stays its full time.
+pub fn not_ready(app: &AppHandle) {
+    app.state::<Overlay>().takes().not_ready();
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        handle.state::<Overlay>().shown().take = None;
+        update(&handle);
+    });
+}
+
+pub fn withdraw_not_ready(app: &AppHandle) {
+    app.state::<Overlay>().takes().withdraw_not_ready();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || update(&handle));
 }
@@ -146,7 +162,7 @@ fn update(app: &AppHandle) {
         let mode = takes
             .recording()
             .and_then(|(.., mode)| modes.current().label(mode).map(str::to_owned));
-        (takes.shown().map_or(0, |take| take.0), takes.view(), mode)
+        (takes.shown().map(|take| take.0), takes.view(), mode)
     };
     let shown = {
         let mut shown = overlay.shown();

@@ -5,8 +5,46 @@ func summary(_ values: [Double]) -> String {
     return "median \(ms[ms.count / 2]) ms, range \(ms[0])-\(ms[ms.count - 1]) ms, n=\(ms.count)"
 }
 
-/// Launches a copy that macOS has never seen, as after the first download. The copy has a bundle ID
-/// of its own, because macOS keeps the compiled GPU code of each app under its ID.
+/// Runs `body` with a copy of RYM.app, or of the tool in its place, that macOS has never seen, as after
+/// the first download. The copy has a bundle ID of its own, because macOS keeps the compiled GPU code of
+/// each app under its ID.
+func withFreshCopy(of rym: RYM, _ body: (URL) throws -> Void) throws {
+    let id = "io.github.odumpling.rym.first-launch-\(UUID().uuidString)"
+    let cache = URL(filePath: String(
+        cString: [CChar](unsafeUninitializedCapacity: Int(PATH_MAX)) {
+            $1 = confstr(_CS_DARWIN_USER_CACHE_DIR, $0.baseAddress, $0.count)
+        }))
+    let library = URL.libraryDirectory
+    let traces = [cache, library.appending(path: "Caches"), library.appending(path: "WebKit")]
+        .map { $0.appending(path: id) }
+    defer {
+        rym.crash()
+        for trace in traces { try? FileManager.default.removeItem(at: trace) }
+    }
+
+    let copy = rym.folder.appending(path: "RYM.app")
+    let contents = copy.appending(path: "Contents")
+    let program = contents.appending(path: "MacOS/rym-desktop")
+    try FileManager.default.copyItem(
+        at: RYM.Host.app.url.appending(path: "../../..").standardized, to: copy)
+    if rym.host == .cli {
+        try FileManager.default.removeItem(at: program)
+        try FileManager.default.copyItem(at: rym.host.url, to: program)
+    }
+    let plist = contents.appending(path: "Info.plist")
+    let info = NSMutableDictionary(contentsOf: plist)!
+    info["CFBundleIdentifier"] = id
+    try info.write(to: plist)
+    let sign = Process()
+    sign.executableURL = URL(filePath: "/usr/bin/codesign")
+    sign.arguments = ["--force", "--sign", "-", copy.path]
+    sign.standardError = FileHandle.nullDevice
+    try sign.run()
+    sign.waitUntilExit()
+    try check("the copy is signed", sign.terminationStatus == 0)
+    try body(program)
+}
+
 func measureFirstLaunch(_ wav: URL) throws {
     let page = Page("first launch")
     defer { page.window.close() }
@@ -15,61 +53,32 @@ func measureFirstLaunch(_ wav: URL) throws {
     for host in RYM.Host.allCases {
         var times: [Double] = []
         for _ in 0..<3 {
-            let id = "io.github.odumpling.rym.first-launch-\(UUID().uuidString)"
-            let cache = URL(filePath: String(
-                cString: [CChar](unsafeUninitializedCapacity: Int(PATH_MAX)) {
-                    $1 = confstr(_CS_DARWIN_USER_CACHE_DIR, $0.baseAddress, $0.count)
-                }))
-            let library = URL.libraryDirectory
-            let traces = [cache, library.appending(path: "Caches"), library.appending(path: "WebKit")]
-                .map { $0.appending(path: id) }
-            defer { for trace in traces { try? FileManager.default.removeItem(at: trace) } }
             let rym = try RYM(host, hears: wav)
             defer { rym.stop() }
-
-            let copy = rym.folder.appending(path: "RYM.app")
-            let contents = copy.appending(path: "Contents")
-            let program = contents.appending(path: "MacOS/rym-desktop")
-            try FileManager.default.copyItem(
-                at: RYM.Host.app.url.appending(path: "../../..").standardized, to: copy)
-            if host == .cli {
-                try FileManager.default.removeItem(at: program)
-                try FileManager.default.copyItem(at: host.url, to: program)
-            }
-            let plist = contents.appending(path: "Info.plist")
-            let info = NSMutableDictionary(contentsOf: plist)!
-            info["CFBundleIdentifier"] = id
-            try info.write(to: plist)
-            let sign = Process()
-            sign.executableURL = URL(filePath: "/usr/bin/codesign")
-            sign.arguments = ["--force", "--sign", "-", copy.path]
-            sign.standardError = FileHandle.nullDevice
-            try sign.run()
-            sign.waitUntilExit()
-            try check("the copy is signed", sign.terminationStatus == 0)
-
-            try page.focus()
-            var (pressed, released) = (false, false)
-            times.append(
-                try rym.start(program) { elapsed in
-                    // A hold in the middle of the launch. It must not delay the look for "ready".
-                    if elapsed > 1, !pressed {
-                        pressed = true
-                        early += 1
-                        try checkKeyboard(page)
-                        post(rightOption, down: true)
-                    }
-                    if elapsed > 1.5, !released {
-                        released = true
-                        post(rightOption, down: false)
-                    }
-                })
-            post(rightOption, down: false)
-            pump(0.1)
-            try check("a hold before RYM is ready does nothing", rym.count("recording,") == 0)
-            try page.focus()
-            try hold(in: page) {
-                try waitFor("a hold after RYM is ready", timeout: 2) { rym.count("recording,") == 1 }
+            try withFreshCopy(of: rym) { program in
+                try page.focus()
+                var (pressed, released) = (false, false)
+                times.append(
+                    try rym.start(program) { elapsed in
+                        // A hold in the middle of the launch. It must not delay the look for "ready".
+                        if elapsed > 1, !pressed {
+                            pressed = true
+                            early += 1
+                            try checkKeyboard(page)
+                            post(rightOption, down: true)
+                        }
+                        if elapsed > 1.5, !released {
+                            released = true
+                            post(rightOption, down: false)
+                        }
+                    })
+                post(rightOption, down: false)
+                pump(0.1)
+                try check("a hold before RYM is ready records nothing", rym.count("recording,") == 0)
+                try page.focus()
+                try hold(in: page) {
+                    try waitFor("a hold after RYM is ready", timeout: 2) { rym.count("recording,") == 1 }
+                }
             }
         }
         print("  \(host)  \(summary(times))")
