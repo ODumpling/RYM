@@ -191,7 +191,7 @@ Reading it, in the same virtual machine, with 13 meetings: an hour of 1800 lines
 | --- | --- |
 | The hour opens, with all lines | 0.2 to 0.3 s |
 | A search in all meetings, with 14,400 matches | 0.2 to 0.3 s |
-| The next match, the next line or the last line | 0.06 s at most |
+| The next match, the next line or the last line | 0.07 s at most |
 | A new name for a speaker, in all lines | 0.2 s at most |
 | Playback from 40:00, with a different tone on each track every 10 min, recorded by a second RYM | Both tones of that time at the same level, nothing else, and no click where two parts of the sound meet |
 | Memory while it plays | 502 MB for RYM with the speech model, and 489 MB for the second RYM, which has no such meeting open. The page has 260 to 300 MB |
