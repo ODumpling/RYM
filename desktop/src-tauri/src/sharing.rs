@@ -7,13 +7,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 
-use anyhow::Result;
-use rym::archive::MeetingId;
-use rym_mcp::{Active, Broker, Kind};
+use anyhow::{Context, Result, bail};
+use rym::archive::{MeetingId, Record, SegmentId};
+use rym::review::{self, Format, Style, Text};
+use rym_mcp::{Active, Broker, Kind, Material, Passage};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::dictation;
+use crate::archive::SavedMeetings;
+use crate::{dictation, show_settings};
 
 /// The event with the new [`View`] for every window.
 const NAME: &str = "sharing";
@@ -27,6 +29,32 @@ pub struct Sharing {
     session: Mutex<Session>,
     /// What the windows and the menu bar show. Nobody holds it for long.
     view: Mutex<View>,
+    /// What the user looks at before they approve it. Comes after `session` if somebody needs both.
+    draft: Mutex<Draft>,
+}
+
+/// Only the last one can be approved, and it is shared as it is here.
+#[derive(Default)]
+struct Draft {
+    number: u64,
+    material: Option<Material>,
+}
+
+/// Everything that a client would get.
+#[derive(Serialize)]
+pub struct Preview {
+    draft: u64,
+    title: String,
+    kind: Kind,
+    passages: Vec<Shown>,
+}
+
+#[derive(Serialize)]
+struct Shown {
+    /// Seconds since the start of the meeting.
+    start: u64,
+    end: u64,
+    text: String,
 }
 
 #[derive(Default)]
@@ -79,6 +107,7 @@ impl Sharing {
                 ),
                 remove: REMOVE,
             }),
+            draft: Mutex::default(),
         }
     }
 
@@ -125,6 +154,39 @@ impl Sharing {
         });
     }
 
+    /// Keeps the material until the user approves it, or looks at something else.
+    fn draft(&self, material: Material) -> Preview {
+        let mut draft = self.draft.lock().unwrap();
+        draft.number += 1;
+        let shown = |passage: &Passage| Shown {
+            start: passage.start.as_secs(),
+            end: passage.end.as_secs(),
+            text: passage.text.clone(),
+        };
+        let preview = Preview {
+            draft: draft.number,
+            title: material.title.clone(),
+            kind: material.kind,
+            passages: material.passages.iter().map(shown).collect(),
+        };
+        draft.material = Some(material);
+        preview
+    }
+
+    /// Shares the draft with this number, which is the only way to share anything.
+    fn approve(&self, number: u64) -> Result<()> {
+        self.change(|session| {
+            let Session::On(broker) = session else {
+                bail!("sharing is off");
+            };
+            let mut draft = self.draft.lock().unwrap();
+            let material = draft.material.as_ref().filter(|_| draft.number == number);
+            broker.share(material.context("it is not there any more")?.clone())?;
+            draft.material = None;
+            Ok(())
+        })
+    }
+
     fn stop(&self, id: &str) {
         self.change(|session| {
             if let Session::On(broker) = session {
@@ -147,6 +209,8 @@ impl Sharing {
             if let Session::On(broker) = session {
                 broker.meeting_deleted(&meeting.0.to_string());
             }
+            let material = &mut self.draft.lock().unwrap().material;
+            material.take_if(|material| material.meeting == meeting.0.to_string());
             delete()
         })
     }
@@ -169,6 +233,36 @@ impl Share {
             end: active.end.as_secs(),
         }
     }
+}
+
+/// The longest title that a share can have.
+const TITLE: usize = 200;
+
+/// A part of the transcript, as the user would copy it. Always with its times.
+fn transcript(record: &Record, part: (SegmentId, SegmentId), speakers: bool) -> Result<Material> {
+    let range = part.0..=part.1;
+    let style = Style {
+        format: Format::Plain,
+        times: true,
+        speakers,
+    };
+    let (start, end) = review::times(record, &range)?;
+    let text = review::text(record, &Text::Part(range), style)?;
+    material(record, Kind::Transcript, vec![Passage { start, end, text }])
+}
+
+/// What a client would get of a meeting. The title is the one that the meeting has now.
+fn material(record: &Record, kind: Kind, passages: Vec<Passage>) -> Result<Material> {
+    let title = review::title(record)?;
+    Ok(Material {
+        meeting: record.id().0.to_string(),
+        title: match title.char_indices().nth(TITLE) {
+            Some(_) => title.chars().take(TITLE - 1).chain(['…']).collect(),
+            None => title,
+        },
+        kind,
+        passages,
+    })
 }
 
 /// As one word for a shell.
@@ -219,6 +313,38 @@ pub fn sharing(sharing: State<Sharing>) -> View {
 
 // These can wait for a client, so they do not run on the main thread.
 
+/// Shows what a share of this part would have. Nothing is shared before [`approve_share`].
+#[tauri::command(async)]
+pub fn preview_share(
+    sharing: State<Sharing>,
+    meetings: State<SavedMeetings>,
+    id: MeetingId,
+    part: (SegmentId, SegmentId),
+    speakers: bool,
+) -> Result<Preview, String> {
+    // Not while somebody deletes the meeting, which ends its draft too.
+    let preview = meetings.correct(|| {
+        let material = transcript(&meetings.open(id)?, part, speakers)?;
+        anyhow::Ok(sharing.draft(material))
+    });
+    preview.map_err(|error| format!("RYM could not prepare this: {error:#}."))
+}
+
+/// Shares exactly what the preview with this number showed.
+#[tauri::command(async)]
+pub fn approve_share(app: AppHandle, draft: u64) -> Result<(), String> {
+    let approved = app.state::<Sharing>().approve(draft);
+    publish(&app);
+    approved.map_err(|error| format!("RYM could not share this: {error:#}."))
+}
+
+/// Opens Settings, where the user turns sharing on.
+#[tauri::command]
+pub fn show_sharing(app: AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || show_settings(&handle));
+}
+
 #[tauri::command(async)]
 pub fn enable_sharing(app: AppHandle, enabled: bool) {
     app.state::<Sharing>().enable(enabled);
@@ -242,8 +368,6 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
-
-    use rym_mcp::{Material, Passage};
 
     use super::*;
 
@@ -287,22 +411,25 @@ mod tests {
         }
     }
 
-    fn share(sharing: &Sharing, meeting: MeetingId) -> String {
+    fn hello(meeting: MeetingId) -> Material {
         let passage = |start, end| Passage {
             start: Duration::from_millis(start),
             end: Duration::from_millis(end),
             text: "Hello.".into(),
         };
-        let material = Material {
+        Material {
             meeting: meeting.0.to_string(),
             title: "Budget".into(),
             kind: Kind::Transcript,
             passages: vec![passage(12_300, 15_000), passage(60_000, 184_900)],
-        };
-        sharing.change(|session| match session {
-            Session::On(broker) => broker.share(material).unwrap(),
-            _ => panic!("sharing is off"),
-        })
+        }
+    }
+
+    /// As the user does.
+    fn share(sharing: &Sharing, meeting: MeetingId) -> String {
+        let preview = sharing.draft(hello(meeting));
+        sharing.approve(preview.draft).unwrap();
+        ids(sharing).pop().unwrap()
     }
 
     fn ids(sharing: &Sharing) -> Vec<String> {
@@ -333,6 +460,45 @@ mod tests {
         assert_eq!(sharing.count(), 0);
         sharing.enable(true);
         assert!(!home.read(&id).unwrap().contains("Hello."));
+    }
+
+    #[test]
+    fn shares_only_the_draft_that_the_user_approved() {
+        let home = Home::new("draft");
+        let sharing = home.sharing();
+        let old = sharing.draft(hello(MEETING)).draft;
+        let preview = sharing.draft(hello(OTHER));
+        assert!(sharing.approve(preview.draft).is_err(), "sharing is off");
+        sharing.enable(true);
+        assert!(sharing.approve(old).is_err(), "another one is shown");
+        assert_eq!(sharing.count(), 0);
+        sharing.approve(preview.draft).unwrap();
+        assert!(sharing.approve(preview.draft).is_err(), "only once");
+        assert_eq!(sharing.view().shares[0].meeting, OTHER);
+
+        // The client gets what the preview had.
+        let answer = home.read(&ids(&sharing)[0]).unwrap();
+        let share = &serde_json::from_str::<serde_json::Value>(&answer).unwrap()["share"];
+        assert_eq!(share["title"], preview.title);
+        for (sent, shown) in preview.passages.iter().enumerate() {
+            assert_eq!(share["passages"][sent]["text"], shown.text);
+        }
+    }
+
+    #[test]
+    fn a_draft_goes_with_its_meeting() {
+        let home = Home::new("gone");
+        let sharing = home.sharing();
+        // Also if sharing is turned on only after that.
+        let (kept, gone) = (hello(OTHER), hello(MEETING));
+        let preview = sharing.draft(gone).draft;
+        sharing.delete(MEETING, || {});
+        sharing.enable(true);
+        assert!(sharing.approve(preview).is_err());
+        let preview = sharing.draft(kept).draft;
+        sharing.delete(MEETING, || {});
+        sharing.approve(preview).unwrap();
+        assert_eq!(sharing.count(), 1);
     }
 
     #[test]

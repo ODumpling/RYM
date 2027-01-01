@@ -1,31 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type MouseEvent, useRef } from "react";
 import { Copy } from "../Copy";
-import { useLive } from "../live";
+import { kinds, type Share, useSharing } from "../sharing";
 import { clock } from "../sound";
 
-/** Mirrors `View` in src-tauri/src/sharing.rs. */
-type Sharing = {
-  enabled: boolean;
-  problem: string | null;
-  shares: Share[];
-  add: string;
-  remove: string;
-};
-
-/** Mirrors `Share` in src-tauri/src/sharing.rs. */
-type Share = {
-  id: string;
-  title: string;
-  /** When the meeting began, in milliseconds since 1970. */
-  meeting: number;
-  kind: "summary" | "transcript";
-  start: number;
-  end: number;
-};
-
 export function SharingSection() {
-  const sharing = useLive<Sharing>("sharing");
+  const sharing = useSharing();
   const toggle = useRef<HTMLInputElement>(null);
   return (
     <section aria-labelledby="sharing">
@@ -108,8 +88,7 @@ function Shares({ shares, focusOutside }: { shares: Share[]; focusOutside: () =>
             <div id={`share-${id}`}>
               <strong>{title}</strong>
               <p className="numbers">
-                {kind === "summary" ? "Summary" : "Transcript"}, {clock(start)} to {clock(end)}, from the
-                meeting of {dates.format(meeting)}
+                {`${kinds[kind]}, ${clock(start)} to ${clock(end)}, from the meeting of ${dates.format(meeting)}`}
               </p>
             </div>
             <button aria-describedby={`share-${id}`} onClick={(event) => stop(event, id)}>
@@ -137,7 +116,7 @@ function Shares({ shares, focusOutside }: { shares: Share[]; focusOutside: () =>
 }
 
 function summary(shares: number) {
-  if (shares === 0) return "Nothing is shared.";
+  if (shares === 0) return "Nothing is shared. In Meetings, select lines of a transcript and choose Share….";
   return shares === 1 ? "Agents can read 1 item now." : `Agents can read ${shares} items now.`;
 }
 

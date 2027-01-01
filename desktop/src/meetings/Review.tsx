@@ -2,11 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Archive, SavedMeeting } from "../archive";
 import { useMeeting } from "../meeting";
+import { type Preview, previewShare } from "../sharing";
 import { clock } from "../sound";
 import { People } from "../SpeakerEditor";
 import { type Edit, editSpeakers, useSpeakers } from "../speakers";
 import { About } from "./About";
 import { Lines, row } from "./Lines";
+import { ShareDialog } from "./ShareDialog";
 import { Summary } from "./Summary";
 import { usePlayer } from "./usePlayer";
 
@@ -139,6 +141,11 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
       (saved) => setNews(saved ? "Exported" : undefined),
       setNews,
     );
+  const [preview, setPreview] = useState<Preview>();
+  const share = () =>
+    ends
+      ? void previewShare(id, ends, names).then(setPreview, setNews)
+      : setNews("Select the lines to share first. Click the time of one, then Shift-click the time of another.");
   const select = useCallback((from: number | undefined, to: number) => {
     setAnchor(from);
     setCurrent(to);
@@ -213,6 +220,9 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
               <button onClick={() => copy(ends ?? null)}>
                 {selected === 0 ? "Copy Transcript" : selected === 1 ? "Copy 1 Line" : `Copy ${selected} Lines`}
               </button>
+              <button aria-disabled={!ends} onClick={share}>
+                Share…
+              </button>
               <button onClick={() => save("plain")}>Export Text…</button>
               <button onClick={() => save("markdown")}>Export Markdown…</button>
               <label>
@@ -243,6 +253,16 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
           />
         )}
       </section>
+      {preview && (
+        <ShareDialog
+          key={preview.draft}
+          preview={preview}
+          close={(shared) => {
+            setPreview(undefined);
+            if (shared) setNews("Shared. To stop, choose Stop Sharing in the menu of RYM or in Settings.");
+          }}
+        />
+      )}
     </main>
   );
 }

@@ -50,20 +50,12 @@ pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
     let header = match what {
         Text::Meeting => style.header(record)?,
         Text::Part(range) => {
-            let place = |id: &SegmentId| {
-                let mut segments = labels.segments.iter();
-                let place = segments.position(|(segment, _)| segment.id == *id);
-                place.context("this text is not in the meeting any more")
-            };
-            let (first, last) = (place(range.start())?, place(range.end())?);
-            let (last, count) = (last.max(first), labels.segments.len());
-            labels.segments = labels.segments.drain(first..=last).collect();
+            let count = labels.segments.len();
+            labels.segments = part(labels.segments, range)?;
             // All lines are all of the transcript, also what is missing before and after them.
-            if (first, last) != (0, count - 1) {
-                let segments = labels.segments.iter().map(|(segment, _)| segment);
-                let start = segments.clone().map(|segment| segment.start).min();
-                let end = segments.map(|segment| segment.end).max();
-                notes.retain(|note| Some(note.start) < end && start < Some(note.end));
+            if labels.segments.len() != count {
+                let (start, end) = span(&labels.segments);
+                notes.retain(|note| note.start < end && start < note.end);
             }
             Vec::new()
         }
@@ -140,6 +132,29 @@ pub(crate) const MARKDOWN: Style = Style {
     times: true,
     speakers: true,
 };
+
+/// From when to when the segments of a [`Text::Part`] are, in the time of the meeting.
+pub fn times(record: &Record, range: &RangeInclusive<SegmentId>) -> Result<(Duration, Duration)> {
+    Ok(span(&part(speakers::labels(record)?.segments, range)?))
+}
+
+fn part(
+    mut segments: Vec<(Segment, Label)>,
+    range: &RangeInclusive<SegmentId>,
+) -> Result<Vec<(Segment, Label)>> {
+    let place = |id: &SegmentId| {
+        let place = segments.iter().position(|(segment, _)| segment.id == *id);
+        place.context("this text is not in the meeting any more")
+    };
+    let (first, last) = (place(range.start())?, place(range.end())?);
+    Ok(segments.drain(first..=last.max(first)).collect())
+}
+
+fn span(segments: &[(Segment, Label)]) -> (Duration, Duration) {
+    let start = segments.iter().map(|(segment, _)| segment.start).min();
+    let end = segments.iter().map(|(segment, _)| segment.end).max();
+    (start.unwrap_or_default(), end.unwrap_or_default())
+}
 
 impl Style {
     /// The title, the date and the length.
