@@ -20,6 +20,7 @@ use crate::review;
 use crate::sharing::{self, Sharing};
 use crate::show_settings;
 use crate::status::Status;
+use crate::updates;
 
 /// Before the ID of a mode, in the ID of its item in each menu.
 const DEFAULT: &str = "default:";
@@ -30,6 +31,7 @@ const AUTOMATIC: &str = "automatic";
 /// The longest name next to the icon. macOS hides a menu bar item that has no room.
 const TITLE_LENGTH: usize = 20;
 const SHARING: &str = "Sharing";
+const CHECK_FOR_UPDATES: &str = "Check for Updates…";
 
 struct Tray {
     icon: TrayIcon,
@@ -42,6 +44,7 @@ struct Tray {
     pause_meeting: MenuItem<Wry>,
     mute_meeting: MenuItem<Wry>,
     stop_sharing: MenuItem<Wry>,
+    update: MenuItem<Wry>,
     shown: Mutex<Option<ModeMenu>>,
 }
 
@@ -65,6 +68,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let pause_meeting = item("pause-meeting", "Pause Meeting", false, None)?;
     let mute_meeting = item("mute-meeting", "Mute Me in Meeting", false, None)?;
     let stop_sharing = item("stop-sharing", "Stop Sharing", false, None)?;
+    let update = item("update", CHECK_FOR_UPDATES, true, None)?;
     let once = Submenu::new(app, "", true)?;
     let default = Submenu::new(app, "", true)?;
     let copy = item("copy", "Copy Last Transcript", false, None)?;
@@ -85,6 +89,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &stop_sharing,
             &PredefinedMenuItem::separator(app)?,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
+            &update,
             &PredefinedMenuItem::separator(app)?,
             &item("quit", "Quit RYM", true, Some("Cmd+Q"))?,
         ],
@@ -103,6 +108,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "copy" => app.state::<LastTranscript>().copy(),
             "meetings" => review::show(app),
             "settings" => show_settings(app),
+            "update" => updates::show(app),
             "quit" => app.exit(0),
             id => {
                 // macOS has already changed the check mark.
@@ -139,6 +145,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         pause_meeting,
         mute_meeting,
         stop_sharing,
+        update,
         shown: Mutex::default(),
     });
     apps::show(app);
@@ -234,6 +241,16 @@ pub fn show(app: &AppHandle, status: &Status) {
             tray.stop_sharing.set_enabled(shares > 0)
         });
     if let Err(error) = shown {
+        eprintln!("cannot update the menu bar: {error}");
+    }
+}
+
+/// Offers the version that RYM can install, if it found one.
+pub fn show_update(app: &AppHandle, found: Option<&str>) {
+    let text = found.map_or(CHECK_FOR_UPDATES.into(), |version| {
+        format!("Update to RYM {version}…")
+    });
+    if let Err(error) = app.state::<Tray>().update.set_text(text) {
         eprintln!("cannot update the menu bar: {error}");
     }
 }

@@ -12,12 +12,14 @@ import { PreviewSection } from "./sections/PreviewSection";
 import { SavedMeetingsSection } from "./sections/SavedMeetingsSection";
 import { SharingSection } from "./sections/SharingSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
+import { UpdatesSection } from "./sections/UpdatesSection";
 import { VocabularySection } from "./sections/VocabularySection";
 import "./settings.css";
 
 /** Settings from top to bottom. Each section loads and saves its own data. */
 const sections = [
   DictationSection,
+  UpdatesSection,
   MeetingSection,
   SavedMeetingsSection,
   SharingSection,

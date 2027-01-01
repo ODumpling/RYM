@@ -260,6 +260,11 @@ impl SavedMeetings {
         }
     }
 
+    /// Whether RYM transcribes a meeting, or does other work that quitting would end.
+    pub fn is_working(&self) -> bool {
+        !self.current().working.is_empty()
+    }
+
     /// Ends the summary that RYM writes now, and no other work.
     pub fn cancel_summary(&self, id: MeetingId) {
         if let Some(work) = self.current().working.get(&id)

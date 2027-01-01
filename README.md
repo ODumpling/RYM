@@ -18,6 +18,8 @@ RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only o
 
 The app is signed and notarized. A zip that you [build yourself](#package-the-app) is not notarized, and [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) on another Mac that downloaded it or got it by AirDrop.
 
+To update it, choose Check for Updates in Settings or in the menu of RYM, then Install and Relaunch. Your settings, models and permissions stay. RYM looks for updates by itself only if you turn on "Check automatically". [What it sends, and how it checks an update](docs/updates.md). RYM 0.1.0 cannot update itself, so replace it by hand once.
+
 To remove RYM, quit it, [remove its data](#remove-your-data) and move it to the Trash.
 
 ## Build
@@ -68,7 +70,7 @@ Models in Settings lists the speech and the language models with their size, whe
 - **Unload** frees the memory, after the dictation that uses the model. RYM loads it again for the next one, which takes longer then.
 - **Remove…** deletes a model that RYM downloaded, if its SHA-256 is still right. It only forgets a file of your own, wherever it is, and never deletes it. That includes a model that you put in the place of a download yourself, for example with `curl`. RYM names the modes that need the model. The speech model in use can only be removed once you use another one.
 
-RYM uses the network only for these downloads and for [Anthropic](#anthropic).
+RYM uses the network only for these downloads, for [updates](docs/updates.md) and for [Anthropic](#anthropic).
 
 For the command-line tool, use the default model that the app downloaded, or get it yourself:
 

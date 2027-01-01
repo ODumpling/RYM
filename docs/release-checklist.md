@@ -81,10 +81,11 @@ Not tested:
 
 1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the zip take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
 2. If a dependency changed since the last release, run `scripts/notices.sh` and commit `assets/third-party.txt`.
-3. In a fresh clone of `main`, run `scripts/release.sh build`. It runs `scripts/package.sh`, sends the app to Apple to notarize it, and packs it again with the ticket. It needs a Developer ID Application identity in your keychain, and an Apple Developer account, whose login `xcrun notarytool store-credentials rym` saves in your keychain once.
+3. In a fresh clone of `main`, run `scripts/release.sh build`. It runs `scripts/package.sh`, sends the app to Apple to notarize it, and packs it again with the ticket. It needs a Developer ID Application identity in your keychain, and an Apple Developer account, whose login `xcrun notarytool store-credentials rym` saves in your keychain once. It also makes the [signed update](updates.md#how-a-release-becomes-an-update), which needs the private key for updates.
 4. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud`, `paths` and `models`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac).
-5. Run `scripts/release.sh publish` in the same clone. It tags the commit that the zip was built from, and uploads that zip to a GitHub release with its SHA-256.
-6. Fill in the tables above.
+5. Run `scripts/release.sh publish` in the same clone. It tags the commit that the zip was built from, and uploads that zip to a GitHub release with its SHA-256, the signed update and `latest.json`. From then on every RYM that looks for an update finds it.
+6. Open <https://rym.ox7.dev/latest.json>, which must show the new version. Update the previous release with Check for Updates, and dictate with it.
+7. Fill in the tables above.
 
 ### What macOS does without notarization
 

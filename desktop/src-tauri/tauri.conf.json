@@ -51,5 +51,12 @@
       "minimumSystemVersion": "14.2",
       "signingIdentity": "-"
     }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://rym.ox7.dev/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk1MzU1M0UyMzU2NkU1NTMKUldSVDVXWTE0bE0xbGNaL3VEUms3ZDExRnVNbXRSK1BRMnU1d0kybjlKcTZqNzIydFozZXVyK0oK",
+      "requireSignedVersion": true
+    }
   }
 }
