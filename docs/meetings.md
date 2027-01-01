@@ -82,7 +82,7 @@ Against a power failure, the sound goes to the disk every 10 s, and each transac
 RYM transcribes while the meeting records, with [windows that end at a pause](live.md), one for each track. It reads the sound from the disk. If the model is slow, the disk has the rest, and the memory does not grow. After a stop, the same code finishes the transcript.
 
 - A dictation comes first. The meeting gives up the window that it reads, and reads it again later.
-- A window that fails twice is marked as missing, with its place and the reason. Settings offers to retry exactly that window. The rest of the transcript goes on.
+- A window that fails twice is marked as missing, with its place and the reason. RYM offers to retry exactly that window. The rest of the transcript goes on.
 - The model stays loaded during a meeting. If you unload it, the next window loads it again.
 
 **Text from noise.** Whisper invents words for noise, and is as sure of them as of real ones. `large-v3-turbo` wrote these with 0.00 as its chance that nobody speaks:
@@ -108,11 +108,34 @@ The detector is in RYM, so nothing is downloaded: 0.9 MB, `ggml-silero-v6.2.0.bi
 
 ## What stays, and for how long
 
-- **The audio stays after transcription, unless you choose otherwise.** It is the only way to check a doubtful text, to retry a part that failed, or to find out who spoke. It is only on this Mac, and Settings shows how much each meeting takes. If you switch it off, RYM deletes the audio of a meeting as soon as all of it is transcribed and its [speakers](speakers.md#in-a-meeting) are found. If a part is missing or the search for the speakers failed, the audio stays until you retry or delete it. Without a speaker model, RYM does not wait for one.
+- **The audio stays after transcription, unless you choose otherwise.** It is the only way to check a doubtful text, to retry a part that failed, or to find out who spoke. It is only on this Mac, and RYM shows how much each meeting takes. If you switch it off, RYM deletes the audio of a meeting as soon as all of it is transcribed and its [speakers](speakers.md#in-a-meeting) are found. If a part is missing or the search for the speakers failed, the audio stays until you retry or delete it. Without a speaker model, RYM does not wait for one.
 - **RYM says all this before the first meeting**, and records nothing until you agree.
-- **After a crash or a loss of power**, RYM opens Settings and offers to finish the transcript or to discard the meeting. It does neither by itself.
+- **After a crash or a loss of power**, RYM opens the window with the meetings and offers to finish the transcript or to discard the meeting. It does neither by itself.
 - **A disk with little room** gives a warning when there is less than 2 h left. With 250 MB free, RYM stops the meeting and keeps what it has. No other starts until there is room.
 - **Deleting a meeting** removes its folder: the audio, the transcript, the search index and what other parts of RYM noted about it. A note that is replaced is also overwritten in the database. A backup, such as Time Machine, can still have a copy.
+
+## Reading a meeting
+
+One window has the list of all meetings and the transcript of one. `src/review.rs` has what does not depend on a window: the title, the search, the gaps, the sound, and the text to copy or export. `desktop/src/meetings` shows it.
+
+- **The title** is a note in the database of the meeting. Without one, it comes from the time of the start. An empty title brings that back.
+- **The search** asks the index of each meeting, and also looks at the titles and at the names of the speakers. There is no other index, so nothing of a deleted meeting is left in one. A meeting that cannot be read is in the list as failed, and the search goes on without it.
+- **What was said is data.** The window sets it as text and never as HTML. The log has no text, no title and no name.
+- **All lines are in the page**, so that VoiceOver and the selection of text reach them. Only lines that change are drawn again.
+
+### The way of the sound
+
+The page asks for 10 s at a time. RYM reads that part of both tracks from the disk, puts it on the clock of the meeting with silence in the gaps, mixes it, and answers with the samples. The page has at most three parts, however long the meeting is, and skips what was paused.
+
+An `<audio>` element would need one file or address for the whole meeting. That means mixing an hour first, or a server for parts of files, and access to files for the page. This way the page gets the number of a meeting and a time to ask with, and never a path. The rules for the content of the page stay as strict as before.
+
+RYM plays nothing while a meeting records, because the system track would have it too.
+
+### Copy and export
+
+- Gaps, missing parts and the end of an unfinished transcript are in the text, each at its time in parentheses. Unclear text has `[unclear]` behind it, and a speaker of whom RYM is not sure has `(guess)`. Without times or speakers, these marks stay.
+- **An echo is left out if the same words are there without it.** Without headphones, the microphone hears the loudspeakers, so what the others say is on both tracks. The window shows both, and marks the one from the microphone as an echo. A copy has only the one from the system audio, and its last line says how many parts it left out. If nothing was transcribed from the system audio at that time, the echo stays, with "Echo" as its speaker. Give it a speaker, and it is a line like any other.
+- In Markdown, everything that was said is escaped. No name, title or sentence can make a heading, a hidden link or HTML. A web address stays readable, and some apps make it clickable.
 
 ## Decisions
 
@@ -157,13 +180,27 @@ What is saved, in the same virtual machine:
 | Check | Result |
 | --- | --- |
 | 200 `kill -9` of a process that records and transcribes, each at a random moment: 131 during the recording, 56 during the transcription, 13 before a meeting was there (`tests/archive.rs`, which does 25, with test tones and a stand-in for the speech model) | Every meeting finished. No sound and no text is lost or there twice |
-| `kill -9` of RYM.app during a meeting and during its transcription, with Whisper (`scripts/desktop-test.sh saved-meetings`) | Settings offers to finish or to discard. Both do |
+| `kill -9` of RYM.app during a meeting and during its transcription, with Whisper (`scripts/desktop-test.sh saved-meetings`) | RYM offers to finish or to discard. Both do |
 | A meeting is deleted (the same script) | No audio, no text and no search index of it is left in the files of RYM |
 | An hour of the AMI meetings, read from files (`examples/archive.rs`, Whisper Base), and `kill -9` 12 times during the transcription | All 60 min of both tracks transcribed, 1841 segments, none twice, no part missing. The text from before each kill is unchanged. At most 554 MB of memory, also with nearly the whole hour still to do |
 | A small disk that fills up (`scripts/desktop-test.sh full-disk`) | A warning, then a stop. What was heard until then is saved and transcribed |
 
+Reading it, in the same virtual machine, with 13 meetings: an hour of 1800 lines, two tracks of audio and four speakers, eight more hours of 1800 lines without audio, a short one, and one each that was cut off, failed or cannot be read. `scripts/desktop-test.sh review` repeats it in RYM.app and drives it with the keyboard. The times include the test's own look at the window:
+
+| Check | Result |
+| --- | --- |
+| The hour opens, with all lines | 0.2 to 0.3 s |
+| A search in all meetings, with 14,400 matches | 0.2 to 0.3 s |
+| The next match, the next line or the last line | 0.06 s at most |
+| A new name for a speaker, in all lines | 0.2 s at most |
+| Playback from 40:00, with a different tone on each track every 10 min, recorded by a second RYM | Both tones of that time at the same level, nothing else, and no click where two parts of the sound meet |
+| Memory while it plays | 502 MB for RYM with the speech model, and 489 MB for the second RYM, which has no such meeting open. The page has 261 MB |
+| Text that looks like HTML, a link and Markdown | The window shows it as it is. The Markdown file has it escaped. A parser finds only text in it (`tests/review.rs`) |
+| Deleted while it is open and plays | The window says so. No file has its words. The history of the dictations is the same as before |
+
 Not tested:
 
+- VoiceOver itself. The test reads the names and roles that VoiceOver gets.
 - A real microphone, headset or loudspeakers, and a real call.
 - macOS older than 26, although Apple has the tap since 14.2.
 - Sleep. macOS keeps the Mac from going to sleep by itself while a source records, but not when you close the lid.
