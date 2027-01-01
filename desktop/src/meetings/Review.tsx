@@ -7,6 +7,7 @@ import { People } from "../SpeakerEditor";
 import { type Edit, editSpeakers, useSpeakers } from "../speakers";
 import { About } from "./About";
 import { Lines, row } from "./Lines";
+import { Summary } from "./Summary";
 import { usePlayer } from "./usePlayer";
 
 export type Handle = {
@@ -53,6 +54,22 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
     setAnchor(undefined);
     row(segment)?.scrollIntoView({ block: "center" });
   }, []);
+
+  /** The link in the summary that the user came from. */
+  const [link, setLink] = useState<HTMLElement>();
+  const follow = useCallback(
+    (segment: number, link: HTMLElement) => {
+      jump(segment);
+      setLink(link);
+      row(segment)?.querySelector("button")?.focus({ preventScroll: true });
+    },
+    [jump],
+  );
+  const goBack = () => {
+    link?.scrollIntoView({ block: "center" });
+    link?.focus({ preventScroll: true });
+    setLink(undefined);
+  };
 
   // MARK: Search
 
@@ -140,9 +157,15 @@ export function Review({ archive, meeting, query, hits = none, ref }: Props) {
           <People people={speakers.people} change={change} />
         </details>
       )}
+      {speakers && <Summary {...{ meeting, segments: speakers.segments, follow }} />}
       <section aria-labelledby="transcript">
         <h2 id="transcript">Transcript</h2>
         <div className="tools">
+          {link?.isConnected && (
+            <div>
+              <button onClick={goBack}>Back to Summary</button>
+            </div>
+          )}
           {canPlay && (
             <div>
               <button onClick={() => (player.isPlaying ? player.stop() : player.play())}>

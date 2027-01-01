@@ -27,6 +27,8 @@ export type SavedMeeting = {
     /** How many seconds the try that runs now has heard. */
     heard: number | null;
   };
+  /** Which share of the transcript is read for the summary that RYM writes now. */
+  summed: number | null;
 };
 
 export const useArchive = () => useLive<Archive>("archive");
