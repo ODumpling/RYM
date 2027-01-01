@@ -22,7 +22,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 pub use edits::{Edits, Person};
-pub use meeting::{Edit, Found, Labels, edit, find, labels};
+pub use meeting::{Edit, Found, Labels, edit, find, labels, names};
 pub use network::Network;
 
 use crate::archive::SegmentId;

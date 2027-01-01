@@ -213,11 +213,10 @@ fn a_meeting_is_recorded_transcribed_found_and_deleted() {
     assert!(!unclear("word0") && unclear("word58"));
 
     // The parts of words are found too, like in the history.
-    let found = archive.search("WORD12").unwrap();
-    let texts: Vec<_> = found.iter().map(|(_, segment)| &*segment.text).collect();
+    let found = record.search("WORD12").unwrap();
+    let texts: Vec<_> = found.iter().map(|segment| &*segment.text).collect();
     assert_eq!(texts, ["word12"]);
-    assert_eq!(found[0].0, meeting.id);
-    assert!(found[0].1.start.abs_diff(Duration::from_secs(6)) < Duration::from_millis(1));
+    assert!(found[0].start.abs_diff(Duration::from_secs(6)) < Duration::from_millis(1));
 
     record.set_note("speakers", &["Somebody"]).unwrap();
     assert_eq!(
@@ -233,7 +232,7 @@ fn a_meeting_is_recorded_transcribed_found_and_deleted() {
 
     drop(record);
     archive.delete(meeting.id).unwrap();
-    assert!(archive.list().unwrap().is_empty() && archive.search("word12").unwrap().is_empty());
+    assert!(archive.list().unwrap().is_empty());
     assert_eq!(folder.files(), [folder.0.join("meetings")]);
 }
 
@@ -500,7 +499,9 @@ fn what_cannot_be_read_is_shown_and_can_be_deleted() {
         .unwrap()
         .execute_batch("DROP TABLE words")
         .unwrap();
-    assert_eq!(archive.search("word0").unwrap()[0].0, words);
+    let found = rym::review::search(&archive, "word0").unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].meeting, words);
     for meeting in archive.list().unwrap() {
         archive.delete(meeting.id).unwrap();
     }
