@@ -19,12 +19,10 @@ use crate::archive::SavedMeetings;
 use crate::dictation::Dictation;
 use crate::meeting::{Meetings, Stage};
 use crate::store::Store;
-use crate::{show_settings, tray};
+use crate::{place, tray};
 
 /// The name of the settings file, and of the event with the new [`View`] for every window.
 const NAME: &str = "updates";
-/// Tells Settings to bring its section into view.
-const REVEAL: &str = "reveal-updates";
 
 const PAGE: &str = "github.com/ODumpling/RYM/releases";
 
@@ -112,8 +110,7 @@ pub fn watch(app: &AppHandle) {
 
 /// For the item in the menu bar. Call it on the main thread.
 pub fn show(app: &AppHandle) {
-    show_settings(app);
-    let _ = app.emit(REVEAL, ());
+    place::open(app, place::UPDATES);
     let found = app.state::<Updates>().lock().found.is_some();
     if !found {
         check_for_updates(app.clone());

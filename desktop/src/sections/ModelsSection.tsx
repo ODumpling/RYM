@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useId, useState } from "react";
+import { useGo } from "../app/place";
 import {
   formatSize,
   type Group,
@@ -179,6 +180,7 @@ function DownloadButton({ model }: { model: Model }) {
 
 /** Shown by a feature that cannot work yet, before the user turns it on: what it needs, and how to get it. */
 export function RequiredModel({ purpose }: { purpose: Purpose }) {
+  const go = useGo();
   const model = useModels()
     ?.find((group) => group.purpose === purpose)
     ?.models.find((model) => model.download);
@@ -186,7 +188,10 @@ export function RequiredModel({ purpose }: { purpose: Purpose }) {
   return (
     <>
       <p>
-        It needs a {title.toLowerCase()}, and none is ready. Choose one under “Models”
+        It needs a {title.toLowerCase()}, and none is ready. Choose one under{" "}
+        <button type="button" className="link" onClick={() => go("settings/models")}>
+          Models
+        </button>
         {model ? `, or download ${model.title}:` : "."}
       </p>
       {model && (

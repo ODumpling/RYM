@@ -121,7 +121,7 @@ func testSharing() throws {
     try rym.start()
     try agent.expect(off, "at first")
     try check("nothing listens at first", access(socket, F_OK) != 0)
-    try app.openSettings()
+    try app.openSettings("Agents")
     let path = URL(filePath: Agent.program.path).standardizedFileURL.path
     try app.expect("claude mcp add --scope user rym -- \(path)")
     try app.expect("claude mcp remove --scope user rym")
@@ -147,7 +147,7 @@ func testSharing() throws {
     try check("no socket is left after Quit", access(socket, F_OK) != 0)
     try rym.start()
     try agent.expect(off, "after a new start")
-    try app.openSettings()
+    try app.openSettings("Agents")
     try toggle()
     try app.expect("Nothing is shared.")
     try agent.expect(nothing, "once it is on again")
@@ -156,7 +156,7 @@ func testSharing() throws {
     try agent.expect(off, "after kill -9")
     try rym.start()
     try agent.expect(off, "after a start that follows kill -9")
-    try app.openSettings()
+    try app.openSettings("Agents")
     try toggle()
     try app.expect("Nothing is shared.")
     try agent.expect(nothing, "although a crash left the socket")
@@ -347,7 +347,7 @@ private func testShares(_ wav: URL) throws {
         shares = try agent.shares()
         try check("the second one has the title of now", shares[1]["title"] as? String == "Renamed talk")
         let second = shares[1]["share_id"] as! String
-        try app.openSettings()
+        try app.openSettings("Agents")
         try app.expect("Agents can read 2 items now.")
         try app.expect("Transcript, 1:00:00 to 1:00:05, from the meeting of")
         try app.click("Stop Sharing")
@@ -414,7 +414,7 @@ private func testShares(_ wav: URL) throws {
         try check("another summary does not reach the share", try received() == [exported])
         print("PASS a client reads exactly the summary that the user approved, with its warnings, and not a newer one")
 
-        try app.openSettings()
+        try app.openSettings("Agents")
         try app.expect("Summary, 0:00 to 1:01:40, from the meeting of")
         try toggle()
         try waitFor("sharing to be off") { !app.settingsSay.contains("Agents can read") }
@@ -441,7 +441,7 @@ private func testShares(_ wav: URL) throws {
             })
             try rym.start()
             try check("nothing after a new start", try agent.readShare(id).hasPrefix(off))
-            try app.openSettings()
+            try app.openSettings("Agents")
             try toggle()
             try app.expect("Nothing is shared.")
             try check("nor once sharing is on again", try agent.readShare(id).hasPrefix("This is not shared."))

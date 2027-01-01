@@ -16,9 +16,9 @@ use crate::dictation::{self, Dictation};
 use crate::formatting::LastTranscript;
 use crate::meeting::{self, Meetings, Stage};
 use crate::modes;
+use crate::place;
 use crate::review;
 use crate::sharing::{self, Sharing};
-use crate::show_settings;
 use crate::status::Status;
 use crate::updates;
 
@@ -88,6 +88,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &item("meetings", "Meetings…", true, None)?,
             &stop_sharing,
             &PredefinedMenuItem::separator(app)?,
+            &item("open", "Open RYM", true, None)?,
             &item("settings", "Settings…", true, Some("Cmd+,"))?,
             &update,
             &PredefinedMenuItem::separator(app)?,
@@ -107,7 +108,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "stop-sharing" => sharing::stop_all(app),
             "copy" => app.state::<LastTranscript>().copy(),
             "meetings" => review::show(app),
-            "settings" => show_settings(app),
+            "open" => place::show(app),
+            "settings" => place::open(app, place::SETTINGS),
             "update" => updates::show(app),
             "quit" => app.exit(0),
             id => {

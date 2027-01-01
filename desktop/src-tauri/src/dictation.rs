@@ -27,7 +27,7 @@ use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
 use crate::vocabulary::Vocabulary;
-use crate::{early, overlay, permissions, preview, show_settings, tray};
+use crate::{early, overlay, permissions, place, preview, tray};
 
 /// Emitted to every window with the new [`Status`].
 const STATUS_EVENT: &str = "status";
@@ -124,7 +124,7 @@ pub fn set_paused(app: AppHandle, paused: bool) {
 }
 
 /// Checks the setup, loads the model and starts the engine. Does nothing if it already started.
-/// With `show_problems`, a problem opens Settings.
+/// With `show_problems`, a problem opens the window at Home.
 pub fn start(app: &AppHandle, show_problems: bool) {
     match &mut *app.state::<Dictation>().phase() {
         phase @ Phase::Stopped(_) => *phase = Phase::Checking,
@@ -135,7 +135,7 @@ pub fn start(app: &AppHandle, show_problems: bool) {
     thread::spawn(move || {
         let show = || {
             let handle = app.clone();
-            let _ = app.run_on_main_thread(move || show_settings(&handle));
+            let _ = app.run_on_main_thread(move || place::open(&handle, place::HOME));
         };
         let allowed = permissions::allowed(&app);
         // At once, because a new model can take many seconds to load.

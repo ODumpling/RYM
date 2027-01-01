@@ -13,11 +13,14 @@
       {
         "label": "settings",
         "create": false,
-        "title": "RYM Settings",
-        "width": 520,
-        "height": 700,
-        "minWidth": 380,
-        "minHeight": 280,
+        "title": "RYM",
+        "width": 900,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 480,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 19, "y": 22 },
         "center": true
       },
       {

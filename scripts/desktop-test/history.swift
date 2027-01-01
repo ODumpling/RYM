@@ -33,7 +33,7 @@ func testHistory(_ wav: URL, _ expected: String) throws {
         try waitFor("the text") { page.text.string == before + expected }
     }
     func expect(_ count: Int, _ when: String) throws {
-        try app.openSettings()
+        try app.openPage("Home")
         try waitFor("\(count) saved dictations \(when), not \(buttons("Delete").count)") {
             buttons("Delete").count == count
         }
@@ -47,6 +47,7 @@ func testHistory(_ wav: URL, _ expected: String) throws {
     try dictate()
     try expect(0, "while the history is off")
     try check("no history file while it is off", !FileManager.default.fileExists(atPath: file("history.sqlite3").path))
+    try app.openSettings("Dictation")
     try app.press("Save dictations") {
         app.inSettings(kAXCheckBoxRole, "Save dictations")
     }

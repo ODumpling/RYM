@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Info } from "../app/Info";
+import { Plus } from "../app/icons";
+import { Page } from "../app/Page";
+import { useGo } from "../app/place";
 import { useLive } from "../live";
 import { hasModel, useModels } from "../models";
 import type { Cloud } from "./CloudSection";
@@ -36,7 +40,8 @@ const blank: Draft = {
   model: "off",
 };
 
-export function ModesSection() {
+/** The modes, and below them `children`. */
+export function DictatePage({ hidden, children }: { hidden: boolean; children: ReactNode }) {
   const modes = useLive<Modes>("modes");
   const hasLocalModel = hasModel(useModels() ?? [], "formatting");
   const hasKey = useLive<Cloud>("cloud")?.hasKey;
@@ -66,60 +71,69 @@ export function ModesSection() {
     />
   );
   return (
-    <section aria-labelledby="modes">
-      <h2 id="modes">Modes</h2>
-      <p>
-        A mode has a language model rewrite your words before RYM pastes them, such as into an email
-        or a list.
-      </p>
-      <div className="group">
-        <div className="row">
-          <Choice id="plain" name="Plain" selected={modes.selected}>
-            Your words, with your vocabulary. Needs no language model.
-          </Choice>
+    <Page
+      title="Dictate"
+      hidden={hidden}
+      action={
+        <button
+          ref={create}
+          className="pill"
+          aria-disabled={!!draft}
+          onClick={() => !draft && setDraft({ ...blank, model: hasLocalModel ? "local" : "off" })}
+        >
+          <Plus />
+          New Mode
+        </button>
+      }
+    >
+      <section aria-labelledby="modes">
+        <div className="title">
+          <h2 id="modes">Modes</h2>
+          <Info label="the default mode">
+            <p>
+              The selected mode is the default. You can also change it in the menu bar. A dictation
+              keeps the mode it started with.
+            </p>
+          </Info>
         </div>
-        {modes.custom.map((mode) =>
-          mode.id === draft?.id ? (
-            form
-          ) : (
-            <div key={mode.id} className="row" role="group" aria-label={mode.name}>
-              <Choice
-                id={mode.id}
-                name={mode.name}
-                selected={modes.selected}
-                mode={mode}
-              >
-                {mode.prompt.trim() || "No instructions"}
-              </Choice>
-              <div className="actions">
-                <button aria-disabled={!!draft} onClick={() => !draft && setDraft(mode)}>
-                  Edit
-                </button>
-                <button onClick={() => invoke("duplicate_mode", { id: mode.id })}>Duplicate</button>
-                <button onClick={() => invoke("delete_mode", { id: mode.id })}>Delete…</button>
-              </div>
-            </div>
-          ),
-        )}
-        {draft?.id === null ? (
-          form
-        ) : (
+        <p>
+          A mode has a language model rewrite your words before RYM pastes them, such as into an email
+          or a list.
+        </p>
+        <div className="group">
+          {draft?.id === null && form}
           <div className="row">
-            <button
-              ref={create}
-              aria-disabled={!!draft}
-              onClick={() => !draft && setDraft({ ...blank, model: hasLocalModel ? "local" : "off" })}
-            >
-              New Mode
-            </button>
+            <Choice id="plain" name="Plain" selected={modes.selected}>
+              Your words, with your vocabulary. Needs no language model.
+            </Choice>
           </div>
-        )}
-      </div>
-      <p className="note">
-        The selected mode is the default. You can also change it in the menu bar. A dictation keeps
-        the mode it started with.
-      </p>
-    </section>
+          {modes.custom.map((mode) =>
+            mode.id === draft?.id ? (
+              form
+            ) : (
+              <div key={mode.id} className="row" role="group" aria-label={mode.name}>
+                <Choice
+                  id={mode.id}
+                  name={mode.name}
+                  selected={modes.selected}
+                  mode={mode}
+                >
+                  {mode.prompt.trim() || "No instructions"}
+                </Choice>
+                <div className="actions">
+                  <button aria-disabled={!!draft} onClick={() => !draft && setDraft(mode)}>
+                    Edit
+                  </button>
+                  <button onClick={() => invoke("duplicate_mode", { id: mode.id })}>Duplicate</button>
+                  <button onClick={() => invoke("delete_mode", { id: mode.id })}>Delete…</button>
+                </div>
+              </div>
+            ),
+          )}
+        </div>
+      </section>
+      {children}
+    </Page>
   );
 }
 
@@ -191,6 +205,7 @@ function Editor(props: {
   const [model, setModel] = useState(draft.model);
   const [problem, setProblem] = useState<string>();
   const add = useRef<HTMLButtonElement>(null);
+  const go = useGo();
 
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -237,7 +252,15 @@ function Editor(props: {
             For each dictation in this mode, RYM sends your words, the instructions, the examples
             and the extra text that you allow below to Anthropic, at api.anthropic.com. It never
             sends your voice.
-            {!hasKey && " Add an API key under “Anthropic” before you use this mode."}
+            {!hasKey && (
+              <>
+                {" Add an API key under "}
+                <button type="button" className="link" onClick={() => go("settings/cloud")}>
+                  Anthropic
+                </button>
+                {" before you use this mode."}
+              </>
+            )}
           </p>
         )}
       </div>

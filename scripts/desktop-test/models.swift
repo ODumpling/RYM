@@ -156,7 +156,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     // MARK: What is there
 
     try rym.start()
-    try app.openSettings()
+    try app.openSettings("Models")
     try expect("mine.bin", "your own file · works with RYM")
     try expect("mine.bin", "In use. Loaded.")
     // Also the real model, if RYM did not download it.
@@ -222,7 +222,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try JSONEncoder().encode(["path": link.path]).write(to: settings("model"))
     try rym.quit()
     try rym.start()
-    try app.openSettings()
+    try app.openSettings("Models")
     try expect("link.bin", "In use. Loaded.")
     try click("Use", of: whisper)
     try expect(whisper, "In use. Loaded.")
@@ -257,13 +257,14 @@ func testModels(_ wav: URL, _ expected: String) throws {
 
     // MARK: What a mode needs
 
-    try app.openSettings()
+    try app.openPage("Dictate")
     try app.click("Edit")
     try waitFor("what the mode needs") {
         app.row("Edit Email").map { texts(tree($0)).joined() }?.contains("3.35 GB, from huggingface.co/google/") ?? false
     }
     try shot("models-required", "Edit Email")
     try app.click("Cancel")
+    try app.openSettings("Models")
     print("PASS a mode for a model on this Mac shows the download that it needs")
 
     // MARK: Downloads
@@ -282,7 +283,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
         try JSONEncoder().encode(["path": target.path]).write(to: settings("model"))
         try files.removeItem(at: standard)
         try rym.start()
-        try app.openSettings()
+        try app.openSettings("Models")
         try expect("elsewhere.bin", "In use. Loaded.")
         publisher.next(.sends(try Data(contentsOf: installed, options: .mappedIfSafe)))
         try click("Download", of: whisper)
@@ -298,7 +299,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
         try JSONEncoder().encode(["path": alias.path]).write(to: settings("model"))
         try rym.quit()
         try rym.start()
-        try app.openSettings()
+        try app.openSettings("Models")
         try expect("alias.bin", "In use. Loaded.")
         try click("Remove…", of: whisper)
         try expect("Speech model", "Use another speech model before you remove this one.")
@@ -350,7 +351,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
 private extension App {
     /// The texts of a question that RYM asks.
     var dialog: [String] {
-        windows(element).filter { !isNamed("RYM Settings", $0) }.flatMap { texts(tree($0)) }
+        windows(element).filter { !isNamed("RYM", $0) }.flatMap { texts(tree($0)) }
             + (window.map { children($0).filter { string($0, kAXRoleAttribute) == kAXSheetRole } } ?? [])
             .flatMap { texts(tree($0)) }
     }

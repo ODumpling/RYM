@@ -69,7 +69,7 @@ func testApps(_ wav: URL, _ expected: String) throws {
     }
     print("PASS an unknown app gets the default mode and the plain transcript")
 
-    try app.openSettings()
+    try app.openPage("Dictate")
     try app.click("Add App…")
     try waitFor("the file dialog") {
         app.window.map { children($0).contains { string($0, kAXRoleAttribute) == kAXSheetRole } } ?? false
@@ -194,15 +194,15 @@ func testApps(_ wav: URL, _ expected: String) throws {
     try menuBar("Email", "after one dictation")
     print("PASS Plain for the next dictation wins once, and a cancelled take keeps it")
 
-    try app.openSettings()
+    try app.openPage("Dictate")
     try app.press("TextEdit in Settings") { app.inSettings(kAXCheckBoxRole, "TextEdit") }
     try document.focus()
     try menuBar("Plain", "while the rule is off")
-    try app.openSettings()
+    try app.openPage("Dictate")
     try app.press("TextEdit in Settings") { app.inSettings(kAXCheckBoxRole, "TextEdit") }
     try document.focus()
     try menuBar("Email", "when the rule is on again")
-    try app.openSettings()
+    try app.openPage("Dictate")
     // The first mode is Email.
     try app.click("Delete…")
     try app.click("Delete Mode")
@@ -215,7 +215,7 @@ func testApps(_ wav: URL, _ expected: String) throws {
     text += expected
     try waitFor("the last text in TextEdit") { try document.text() == text }
     try check("nothing was formatted after the restart", rym.count("transcript->formatted") == 0)
-    try app.openSettings()
+    try app.openPage("Dictate")
     try popupSays("Deleted mode")
     try picture("apps-deleted-mode", rym, .normal)
     try app.click("Remove")

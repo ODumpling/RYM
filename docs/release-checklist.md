@@ -155,14 +155,14 @@ A new account on your own Mac works too, and has your real keyboard and micropho
 | | Do | Expect |
 | --- | --- | --- |
 | 1 | Turn the network off. | |
-| 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the disk image to Downloads and open it there. Drag RYM to Applications in its window, eject the disk image, and open RYM from Applications. | The window shows RYM beside Applications. No warning. Settings opens. It says that you need to choose or download a speech model, and lists the permissions. macOS asks nothing yet. |
-| 3 | Models, Speech model: Choose File…, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
-| 4 | Permissions: choose Allow… next to each one that is not allowed, and do what macOS asks. Note which were already allowed. | After the microphone prompt, Settings is in front again. In the end all say "Allowed", and RYM is ready without a relaunch. It can say "Starting…" for about 10 s first. |
+| 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the disk image to Downloads and open it there. Drag RYM to Applications in its window, eject the disk image, and open RYM from Applications. | The window shows RYM beside Applications. No warning. RYM opens at Home. It says that you need to choose or download a speech model, and lists the permissions. macOS asks nothing yet. |
+| 3 | Settings, Models, Speech model: Choose File…, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
+| 4 | Home, Permissions: choose Allow… next to each one that is not allowed, and do what macOS asks. Note which were already allowed. | After the microphone prompt, RYM is in front again. In the end all say "Allowed", and RYM is ready without a relaunch. It can say "Starting…" for about 10 s first. |
 | 5 | Open a new TextEdit document. Hold Right Option, say a sentence, release. | An overlay while you speak, then your sentence in the document. The orange dot in the menu bar goes away. |
 | 6 | Hold Right Option, speak, press Escape, release. | No text. |
-| 7 | RYM Settings: turn on Save dictations. Hands-free: choose Change and press Right Command. In TextEdit, press Right Command, say a sentence, press it again. | Your sentence in the document. |
+| 7 | RYM Settings: turn on Save dictations under Dictation. Shortcuts, Hands-free: choose Change and press Right Command. In TextEdit, press Right Command, say a sentence, press it again. | Your sentence in the document. |
 | 8 | Select a word in TextEdit and copy it. Press Right Command, speak, click on the desktop, press Right Command. | The overlay says "Not pasted". The document stays the same. |
 | 9 | In TextEdit, press Command-V. Then choose Copy in the overlay and press Command-V again. | First the word you copied, then the sentence. |
-| 10 | Quit RYM from its menu and open it from Applications. Open it once more to see Settings. | Ready, with the same model. History lists the sentences of steps 7 and 8. |
-| 11 | Delete one sentence, then choose Clear History…. Quit and open RYM as before. | History is empty. |
+| 10 | Quit RYM from its menu and open it from Applications. Open it once more to see Home. | Ready, with the same model. Home lists the sentences of steps 7 and 8. |
+| 11 | Delete one sentence, then choose Clear History…. Quit and open RYM as before. | Home lists no dictation. |
 | 12 | In TextEdit, press Right Command, speak, and quit RYM from its menu. | The orange dot goes away. No text. |

@@ -1,13 +1,25 @@
 import { invoke } from "@tauri-apps/api/core";
 import { saved, useArchive } from "../archive";
+import { Empty, Page } from "../app/Page";
+import { useGo } from "../app/place";
+import { Sliders } from "../app/icons";
 import { type Meeting, useMeeting } from "../meeting";
 
-export function MeetingSection() {
+/** Recording one, and the way to the saved ones, which have a window of their own. */
+export function MeetingsPage({ hidden }: { hidden: boolean }) {
+  const go = useGo();
   const meeting = useMeeting();
   const archive = useArchive();
   return (
-    <section aria-labelledby="meetings">
-      <h2 id="meetings">Meetings</h2>
+    <Page
+      title="Meetings"
+      hidden={hidden}
+      action={
+        <button className="round" aria-label="Meeting settings" onClick={() => go("settings/meetings")}>
+          <Sliders />
+        </button>
+      }
+    >
       {meeting && (
         <div className="group">
           <div className="row">
@@ -34,9 +46,30 @@ export function MeetingSection() {
           ))}
         </div>
       )}
-    </section>
+      {archive?.meetings.length === 0 && (
+        <Empty title="No meetings yet">
+          <p>The ones that you record are here to read, search, play and export.</p>
+        </Empty>
+      )}
+      {archive && archive.meetings.length > 0 && (
+        <section aria-labelledby="saved-meetings">
+          <h2 id="saved-meetings">Saved Meetings</h2>
+          <div className="group">
+            <div className="row">
+              <div>
+                <strong>{count(archive.meetings.length)}</strong>
+                <p>Read, search, play and export them, or delete them.</p>
+              </div>
+              <button onClick={() => invoke("show_meetings")}>Show Meetings</button>
+            </div>
+          </div>
+        </section>
+      )}
+    </Page>
   );
 }
+
+const count = (meetings: number) => (meetings === 1 ? "1 meeting" : `${meetings} meetings`);
 
 const titles: Record<Meeting["stage"], string> = {
   idle: "Not recording",

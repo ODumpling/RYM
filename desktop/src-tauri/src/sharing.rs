@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::archive::SavedMeetings;
-use crate::{dictation, show_settings};
+use crate::{dictation, place};
 
 /// The event with the new [`View`] for every window.
 const NAME: &str = "sharing";
@@ -363,7 +363,7 @@ pub fn approve_share(app: AppHandle, draft: u64) -> Result<(), String> {
 #[tauri::command]
 pub fn show_sharing(app: AppHandle) {
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || show_settings(&handle));
+    let _ = app.run_on_main_thread(move || place::open(&handle, place::SHARING));
 }
 
 #[tauri::command(async)]

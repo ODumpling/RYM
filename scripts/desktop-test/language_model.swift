@@ -113,7 +113,7 @@ func testLanguageModel() throws {
 
     try choose("/nowhere/missing.gguf")
     try rym.start()
-    try app.openSettings()
+    try app.openSettings("Models")
     try waitForText("RYM cannot find this file.")
     try shot("missing")
     try check("no helper is left after a failure", try helpers().isEmpty)
@@ -126,7 +126,7 @@ func testLanguageModel() throws {
 
     try choose(model.path)
     // RYM looks again when Settings gets the keyboard.
-    try app.openSettings()
+    try app.openSettings("Models")
     try waitFor("Settings to offer the model, not \(app.row("Language model").map { texts(tree($0)) } ?? [])") {
         button("Load") != nil
     }
@@ -134,7 +134,7 @@ func testLanguageModel() throws {
     try waitForText("Loaded.")
     try shot("loaded")
     try waitForOneHelper()
-    try app.openSettings()
+    try app.openPage("Dictate")
     try app.click("New Mode")
     try app.fill(kAXTextFieldRole, "Name", "Letter")
     guard let choice = app.inSettings(kAXPopUpButtonRole, "Language model") else {
@@ -151,6 +151,7 @@ func testLanguageModel() throws {
     }
     print("PASS a new mode uses the language model on this Mac once there is one")
 
+    try app.openSettings("Models")
     try app.press("Unload") { button("Unload") }
     try waitForText("Not loaded:")
     try waitFor("the helper to end") { try helpers().isEmpty }
@@ -213,7 +214,7 @@ func testLanguageModel() throws {
     }
     let files = ["files": [["purpose": "formatting", "path": other.path]]]
     try JSONSerialization.data(withJSONObject: files).write(to: rym.folder.appending(path: "settings/models.json"))
-    try app.openSettings()
+    try app.openSettings("Models")
     try waitFor("the other model") { button("Use", of: other) != nil }
     try waitForOneHelper()
     let first = try helpers()

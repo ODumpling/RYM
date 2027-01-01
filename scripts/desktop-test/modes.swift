@@ -42,7 +42,7 @@ func testModes(_ wav: URL, _ expected: String) throws {
 
     try rym.start()
     try expect("Plain", ["Plain"], "at first")
-    try app.openSettings()
+    try app.openPage("Dictate")
     try app.click("New Mode")
     try app.fill(kAXTextFieldRole, "Name", "Q&A email")
     try app.fill(kAXTextAreaRole, "Instructions", "Write a short, friendly email.")
@@ -97,7 +97,7 @@ func testModes(_ wav: URL, _ expected: String) throws {
     try dictate()
     print("PASS created, duplicated and switched; the mode is there after a restart and pastes the plain transcript")
 
-    try app.openSettings()
+    try app.openPage("Dictate")
     try app.click("Edit")
     try app.fill(kAXTextFieldRole, "Name", "plain")
     try app.click("Save")

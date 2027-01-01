@@ -65,7 +65,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
         // macOS suspends a page that nobody has seen for some minutes.
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .build()?;
-    let panel = Panel::adopt(&window, "RYM", Place::Bottom, main)?;
+    let panel = Panel::adopt(&window, "RYM Dictation", Place::Bottom, main)?;
     app.manage(Overlay {
         takes: Mutex::default(),
         shown: Mutex::new(Shown {

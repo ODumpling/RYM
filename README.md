@@ -1,6 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
-# RYM
+# <img src="assets/logo.png" width="360" alt="RYM: Run Your Mouth">
 
 Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac. Text leaves it only if you connect [Anthropic](#anthropic) and choose it for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
 
@@ -13,7 +11,7 @@ RYM comes as a menu bar app and as a command-line tool. Both use the same engine
 RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only on [macOS 26 and an M3 Pro](docs/release-checklist.md).
 
 1. Download `RYM-<version>-arm64.dmg` from the [latest release](https://github.com/ODumpling/RYM/releases/latest) and open it. Drag RYM to Applications, and open it there. Up to 0.1.1, the download is a zip with `RYM.app` in it.
-2. In Settings, [get a speech model](#get-a-model) and allow the [permissions](#permissions).
+2. At Home, [get a speech model](#get-a-model) and allow the [permissions](#permissions).
 3. Click into a text field in any app, hold Right Option, speak, and release.
 
 The app is signed and notarized. A disk image that you [build yourself](#package-the-app) is not notarized, and [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) on another Mac that downloaded it or got it by AirDrop.
@@ -90,7 +88,7 @@ curl -L --fail --create-dirs \
 
 ### Get a language model
 
-A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. In Settings, under "Language model", there are two ways:
+A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. In Settings, under Models, "Language model" has two ways:
 
 - Download gets [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), under the Apache 2.0 license. RYM was tested with it.
 - Choose File… uses another chat model in the GGUF format that you already have, from where it is.
@@ -105,29 +103,31 @@ What happens then:
 
 ## Run the app
 
-RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause Dictation, [Start Meeting](#meetings), Meetings, Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause Dictation, [Start Meeting](#meetings), Meetings, Open RYM, Settings and Quit.
 
-- The first time, Settings opens and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Settings lists another problem, solve it and choose Check Again.
+The window has four pages: Home with the status and the [saved dictations](#history), Dictate with the [modes](#modes), Meetings, and [Vocabulary](#vocabulary). Settings opens over the page, from the sidebar or with Command-Comma.
+
+- The first time, the window opens at Home and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Home lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
 - While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
-- "Show words while you speak" in Settings adds what RYM hears so far to the overlay. It is off at first, because it uses more power and memory. Gray words can still change. RYM never pastes or saves them: the text you get comes from the complete recording, as without the preview. If your speech model takes more than half a second for the shortest sound, Settings says that it is too slow, and the overlay shows no words. [How it works and what it costs](docs/live.md).
+- "Show words while you speak" under Dictation in Settings adds what RYM hears so far to the overlay. It is off at first, because it uses more power and memory. Gray words can still change. RYM never pastes or saves them: the text you get comes from the complete recording, as without the preview. If your speech model takes more than half a second for the shortest sound, Settings says that it is too slow, and the overlay shows no words. [How it works and what it costs](docs/live.md).
 - Copy Last Transcript copies your last dictation as RYM heard it, before your [vocabulary](#vocabulary) or a mode changed it. RYM keeps it in memory until the next one, or until you quit.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
 - A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu. Two quick presses of a Command key open Type to Siri, if it is on.
 - A hands-free modifier key counts when you press and release it alone. Command-C or an Option-click does not start a recording.
 - Changing a shortcut discards a recording in progress.
-- Closing Settings does not stop dictation. Open the app again to bring Settings back.
+- Closing the window does not stop dictation. Open the app again, or choose Open RYM in the menu, to bring it back.
 - Pause Dictation discards a dictation in progress. RYM does not dictate until you choose Resume Dictation, even if you quit and reopen it. It does not pause a [meeting](#meetings).
 - Opening a second copy does nothing while RYM runs.
-- Only one of the app and [`rym run`](#run-in-a-terminal) dictates at a time. If `rym run` was first, Settings says so, and everything else in the app works. Quit `rym run`, then choose Check Again.
+- Only one of the app and [`rym run`](#run-in-a-terminal) dictates at a time. If `rym run` was first, Home says so, and everything else in the app works. Quit `rym run`, then choose Check Again.
 
 ### Modes
 
-A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words without a language model. In Settings you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
+A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words without a language model. Under Dictate you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
 Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "Anthropic", RYM [sends it over the internet](#anthropic). With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead. [What happens in each case](docs/formatting.md).
 
-- RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or in Settings. RYM remembers it.
+- RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or under Dictate. RYM remembers it.
 - A mode can have [extra text to work with](docs/formatting.md#extra-text): the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.
 - A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives. Only what may go to [Anthropic](docs/formatting.md#anthropic) follows your last change.
 - If you delete the default mode, RYM goes back to Plain.
@@ -145,7 +145,7 @@ All other modes stay offline. [What is sent, and what happens if it fails](docs/
 
 ### Modes for apps
 
-RYM can use another mode in some apps, such as one for email in Mail and Plain in a code editor. In Settings, choose Add App…, pick the app and choose its mode. The checkbox turns that off for a while.
+RYM can use another mode in some apps, such as one for email in Mail and Plain in a code editor. Under Dictate, choose Add App…, pick the app and choose its mode. The switch turns that off for a while.
 
 - For each dictation, RYM takes the mode that you chose for it alone, or else the one for the app, or else the default.
 - To choose a mode for one dictation, use Next Dictation in the menu. Automatic takes that back. A recording that you cancel, or that fails, does not use it up. One without speech does. RYM forgets it when it quits.
@@ -157,9 +157,9 @@ RYM can use another mode in some apps, such as one for email in Mail and Plain i
 
 ### Vocabulary
 
-RYM can write names, terms and abbreviations your way, without a language model. Add them in Settings, where you can also edit, disable and delete them, and try a sentence.
+RYM can write names, terms and abbreviations your way, without a language model. Add them under Vocabulary, where you can also edit, disable and delete them, and try a sentence.
 
-- With only "Write", RYM corrects the capitals and hyphens of that word: "GitHub" for every "github". A term "IT" also changes every "it", and Settings says so while you type.
+- With only "Write", RYM corrects the capitals and hyphens of that word: "GitHub" for every "github". A term "IT" also changes every "it", and RYM says so while you type.
 - With "When RYM hears" too, RYM replaces that phrase with exactly your text. Use it for an abbreviation, or for a name that RYM hears as another word, such as "superbase" for "Supabase".
 - Only complete words count, in any case. A space and a hyphen are the same, but a phrase does not go on after a comma or a period.
 - If several entries match, the one that starts first wins, then the longest. RYM does not look at the replaced text again.
@@ -173,7 +173,7 @@ The vocabulary does not help RYM to hear a name. [Measurements show why](docs/vo
 
 RYM can record a meeting: your microphone, and what you hear on this Mac, as two separate tracks. It saves both and transcribes them on this Mac, and you can read, search, play and export the transcript.
 
-Choose Start Meeting in the menu or in Settings. RYM never starts one by itself. Ask the others before you record them: RYM does not tell them.
+Choose Start Meeting in the menu or under Meetings. RYM never starts one by itself. Ask the others before you record them: RYM does not tell them.
 
 - The first time, macOS asks for the microphone and for the system audio. If you do not allow the system audio, RYM records only your microphone and says so.
 - A small window shows the meeting until you stop it, with the time and each source: its level, and whether it is recorded, silent, muted or lost. It never takes the keyboard. Drag it where you like. The menu bar icon and the microphone indicator of macOS show the recording too.
@@ -225,7 +225,7 @@ Once the transcript is done, the [language model on this Mac](#get-a-language-mo
 
 An agent on your Mac, such as Claude Code, can read a summary, or lines of a transcript, that you pick. It gets nothing else, and sharing is off at first and after each start of RYM.
 
-1. In Settings, turn on "Let agents read what you share".
+1. In Settings, under Agents, turn on "Let agents read what you share".
 2. Connect Claude Code once: copy the first command under Connect Claude Code and run it in Terminal. The second command disconnects it.
 3. In Meetings, choose Share Summary…, or select lines of a transcript and choose Share…. A preview shows all that an agent would get. Choose Share there.
 4. Ask for it in Claude Code, such as "Read what I shared from RYM and list the open questions".
@@ -239,12 +239,12 @@ An agent on your Mac, such as Claude Code, can read a summary, or lines of a tra
 
 ### History
 
-RYM saves no dictation unless you turn on "Save dictations" in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If your vocabulary or a mode changed the text, it also saves what RYM heard. It does not save cancelled dictations, and never the audio. In Settings you can search, copy and delete them.
+RYM saves no dictation unless you turn on "Save dictations", at Home or under Dictation in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If your vocabulary or a mode changed the text, it also saves what RYM heard. It does not save cancelled dictations, and never the audio. At Home you can search, copy and delete them.
 
 - They are in `~/Library/Application Support/rym/history.sqlite3`, which RYM does not encrypt. Only your macOS account can read it.
 - If you turn it off, RYM saves nothing new. What it saved stays until you delete it.
 - Deleting also overwrites the text in the file and in its search index. Clear History removes the file. A backup, such as Time Machine, can still have an older copy.
-- If RYM cannot save a dictation, it still pastes the text, and Settings shows the reason.
+- If RYM cannot save a dictation, it still pastes the text, and Home shows the reason.
 
 ### Remove your data
 
@@ -301,7 +301,7 @@ npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side, with the programs for language models and for agents in `src/bin`, and `desktop/src` is the Settings window, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the programs for language models and for agents in `src/bin`, and `desktop/src` is the main window with its pages and Settings, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
 RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
 

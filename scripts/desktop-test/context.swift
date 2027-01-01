@@ -201,7 +201,7 @@ func testContext(_ wav: URL, _ expected: String) throws {
     try reply("[{context}]")
     try waitFor("an answer without the earlier selection") { view.string == "[]" }
 
-    try app.openSettings()
+    try app.openSettings("Dictation")
     try app.press("Save dictations") {
         app.inSettings(kAXCheckBoxRole, "Save dictations")
     }

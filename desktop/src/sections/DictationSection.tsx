@@ -1,14 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useShortcuts } from "../shortcuts";
-import { type Status, useStatus } from "../status";
+import { useGo } from "../app/place";
+import { hasModel, useModels } from "../models";
+import type { Status } from "../status";
 
-export function DictationSection() {
-  const status = useStatus();
+export function DictationSection({ status }: { status?: Status }) {
   return (
-    <section aria-labelledby="dictation">
-      <h2 id="dictation">Dictation</h2>
+    <section aria-label="Dictation">
       <div className="group">
-        <div className="row">
+        <div className={`row status ${status?.state ?? ""}`}>
           <div role="status">
             {status && (
               <>
@@ -17,7 +16,12 @@ export function DictationSection() {
               </>
             )}
           </div>
-          {status && <Action status={status} />}
+          {status && (
+            <div className="actions">
+              <SpeechModel status={status} />
+              <Action status={status} />
+            </div>
+          )}
         </div>
       </div>
     </section>
@@ -56,20 +60,16 @@ function Detail({ status }: { status: Status }) {
     case "starting":
       return <p>Checking permissions and loading the speech model.</p>;
     default:
-      return <HowTo />;
+      return null;
   }
 }
 
-function HowTo() {
-  const shortcuts = useShortcuts();
-  if (!shortcuts) return null;
-  const { hold, toggle } = shortcuts;
-  return (
-    <p>
-      Hold {hold}, speak, then release.
-      {toggle && ` Or press ${toggle}, speak, then press it again.`}
-    </p>
-  );
+/** Without one, there is nothing else to do here. */
+function SpeechModel({ status }: { status: Status }) {
+  const models = useModels();
+  const go = useGo();
+  if (status.state !== "setupRequired" || !models || hasModel(models, "speech")) return null;
+  return <button onClick={() => go("settings/models")}>Choose Speech Model…</button>;
 }
 
 function Action({ status }: { status: Status }) {

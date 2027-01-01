@@ -27,8 +27,8 @@ final class App {
         return String(help?.dropFirst("RYM: ".count) ?? "")
     }
 
-    /// Settings. The overlay is a window too.
-    var window: AXUIElement? { windows(element).first { isNamed("RYM Settings", $0) } }
+    /// The one with the pages and Settings. The overlay is a window too.
+    var window: AXUIElement? { windows(element).first { isNamed("RYM", $0) } }
 
     var isInFront: Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == rym.pid
@@ -50,12 +50,35 @@ final class App {
         }
     }
 
-    func openSettings() throws {
+    private func choose(_ item: String) throws {
         try press("the menu bar item") { tray }
-        try press("Settings… in the menu") {
-            tray.flatMap { find($0) { isNamed("Settings…", $0) } }
+        try press("\(item) in the menu") { tray.flatMap { find($0) { isNamed(item, $0) } } }
+        try waitFor("the window") { hasKeyboard("RYM") }
+    }
+
+    /// Settings lies over the page, and then only its own sidebar can be found.
+    private func go(_ name: String) throws {
+        func item() -> AXUIElement? { inSettings(kAXButtonRole, name) }
+        try press("\(name) in the sidebar", item)
+        try waitFor("\(name) to show") { item().flatMap { string($0, "AXARIACurrent") } == "page" }
+    }
+
+    /// Shows one part of Settings.
+    func openSettings(_ pane: String) throws {
+        try choose("Settings…")
+        try waitFor("Settings") { inSettings(kAXButtonRole, "Close Settings") != nil }
+        try go(pane)
+    }
+
+    /// Shows one page of the window.
+    func openPage(_ page: String) throws {
+        try choose("Open RYM")
+        func close() -> AXUIElement? { inSettings(kAXButtonRole, "Close Settings") }
+        try waitFor("the page") {
+            close().map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+            return close() == nil && inSettings(kAXButtonRole, page) != nil
         }
-        try waitFor("Settings") { hasKeyboard("RYM Settings") && row("Hands-free") != nil }
+        try go(page)
     }
 
     /// The part of Settings about one shortcut.
@@ -149,12 +172,12 @@ func testShortcuts() throws {
     try app.hold(rightOption)
     print("PASS the first hold after launch, on the default key")
 
-    try app.openSettings()
+    try app.openSettings("Shortcuts")
     let talk = "Push to talk", free = "Hands-free"
     func focused(_ title: String, _ label: String) -> Bool {
         app.button(title, label).map { attribute($0, kAXFocusedAttribute) as? Bool == true } ?? false
     }
-    for _ in 0..<8 where !focused(talk, "Change") { tap(tab); pump(0.08) }
+    for _ in 0..<16 where !focused(talk, "Change") { tap(tab); pump(0.08) }
     try check("Tab reaches Change", focused(talk, "Change"))
     tap(space)
     try app.expect(talk, "Press a key…")
@@ -196,7 +219,7 @@ func testShortcuts() throws {
     try app.hold(leftOption)
     print("PASS an unusable key, a taken key and another window change nothing")
 
-    try app.openSettings()
+    try app.openSettings("Shortcuts")
     try app.click(talk, "Reset")
     try app.expect(talk, "Right Option")
     for key in modifiers + functions where key.name != "Right Option" {
@@ -247,7 +270,7 @@ func testShortcuts() throws {
     post(f13, down: false)
     print("PASS combinations and repeats do nothing, and Escape cancels both kinds of take")
 
-    try app.openSettings()
+    try app.openSettings("Shortcuts")
     for (start, name) in [({ post(f13, down: true) }, "hold"), ({ tap(rightCommand) }, "hands-free take")] {
         start()
         try app.wait("Recording")
@@ -313,7 +336,7 @@ func testShortcuts() throws {
         try app.toggle(rightCommand)
     }
     try freeze(during: f13) { tap(letter) }
-    try app.openSettings()
+    try app.openSettings("Shortcuts")
     try app.click(talk, "Reset")
     try app.expect(talk, "Right Option")
     try page.focus()
