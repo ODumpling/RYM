@@ -198,7 +198,8 @@ fn a_long_transcript_is_split_between_segments_and_nothing_is_left_out() {
         .run(&mut script, |share| shares.push(share))
         .unwrap();
 
-    let parts = &script.asked[..script.asked.len() - 1];
+    let mut parts = script.asked;
+    parts.retain(|request| request.starts_with("<transcript>"));
     assert!(parts.len() > 5);
     for (index, text) in texts.iter().enumerate() {
         let name = format!("remark{index}x");
@@ -222,6 +223,7 @@ fn a_long_transcript_is_split_between_segments_and_nothing_is_left_out() {
 /// Writes ten notes about each part, and one sentence about all notes that it gets.
 struct Chatty {
     context: usize,
+    parts: usize,
     overviews: usize,
 }
 
@@ -232,7 +234,8 @@ impl Writer for Chatty {
 
     fn write(&mut self, prompt: &Prompt, _: usize) -> Result<String, Failure> {
         if prompt.request.starts_with("<transcript>") {
-            let line = |n: usize| format!("POINT: {}{n} [1]", char::from(b'a' + n as u8));
+            self.parts += 1;
+            let line = |n: usize| format!("POINT: topic {} [1]", self.parts * 10 + n);
             return Ok((0..10).map(line).collect::<Vec<_>>().join("\n"));
         }
         self.overviews += 1;
@@ -243,7 +246,7 @@ impl Writer for Chatty {
             .take_while(|line| *line != "</notes>")
             .count()
             - 1;
-        Ok(format!("All of it [1, {last}]."))
+        Ok(format!("They talked for hours [1, {last}]."))
     }
 }
 
@@ -252,7 +255,8 @@ fn the_overview_of_a_very_long_meeting_is_written_in_steps() {
     let text = "word ".repeat(700);
     let talk = transcript(&vec![("Ben", text.as_str()); 40]);
     let mut writer = Chatty {
-        context: 7000,
+        context: 3000,
+        parts: 0,
         overviews: 0,
     };
     let summary = Job::new(talk, TEMPLATE).run(&mut writer, |_| {}).unwrap();
