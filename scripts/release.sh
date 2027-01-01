@@ -4,7 +4,7 @@
 #   scripts/release.sh build    builds with scripts/package.sh, sends the app to Apple to notarize it, and packs it again
 #   scripts/release.sh publish  tags the commit of that zip as v<version> and uploads the zip to a GitHub release
 #
-# APPLE_SIGNING_IDENTITY  a Developer ID Application identity in your keychain
+# APPLE_SIGNING_IDENTITY  a Developer ID Application identity, otherwise the first one in your keychain
 # RYM_NOTARY_PROFILE      a profile of `xcrun notarytool store-credentials`, otherwise `rym`
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,7 +26,12 @@ commit=$(git rev-parse HEAD)
 
 case ${1:-} in
 build)
-    [ -n "${APPLE_SIGNING_IDENTITY:-}" ] || fail "APPLE_SIGNING_IDENTITY is not set"
+    if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+        APPLE_SIGNING_IDENTITY=$(security find-identity -v -p codesigning |
+            awk -F '"' '$2 ~ /^Developer ID Application/ && !n++ { print $2 }')
+    fi
+    [ -n "$APPLE_SIGNING_IDENTITY" ] || fail "there is no Developer ID Application identity in the keychain"
+    export APPLE_SIGNING_IDENTITY
     rm -f "$ready"
     scripts/package.sh
     xcrun notarytool submit "$zip" --keychain-profile "${RYM_NOTARY_PROFILE:-rym}" --wait

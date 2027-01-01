@@ -61,7 +61,7 @@ Not tested:
 
 1. Set `version` under `[workspace.package]` in `Cargo.toml`. The app, the tool and the zip take it from there. Run `cargo check --workspace` to update `Cargo.lock`, and commit both.
 2. If a dependency changed since the last release, run `scripts/notices.sh` and commit `assets/third-party.txt`.
-3. In a fresh clone of `main`, run `scripts/release.sh build` with `APPLE_SIGNING_IDENTITY` set to a Developer ID Application identity. It runs `scripts/package.sh`, sends the app to Apple to notarize it, and packs it again with the ticket. It needs an Apple Developer account, whose login `xcrun notarytool store-credentials rym` saves in your keychain once.
+3. In a fresh clone of `main`, run `scripts/release.sh build`. It runs `scripts/package.sh`, sends the app to Apple to notarize it, and packs it again with the ticket. It needs a Developer ID Application identity in your keychain, and an Apple Developer account, whose login `xcrun notarytool store-credentials rym` saves in your keychain once.
 4. Run `scripts/test.sh`, the [offline check](#offline), the same command without `RYM_OFFLINE=1` for `cloud`, `paths` and `models`, which send only to a server on this Mac, and the steps on a [clean Mac](#clean-mac).
 5. Run `scripts/release.sh publish` in the same clone. It tags the commit that the zip was built from, and uploads that zip to a GitHub release with its SHA-256.
 6. Fill in the tables above.
