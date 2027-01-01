@@ -5,14 +5,27 @@
 //! the notes. The model only ever sees and writes line numbers. What they stand for is decided here, and
 //! every claim is checked against its segments at the end. See docs/summaries.md.
 
+/// Without the text of the meeting, so that it cannot get into a log.
+macro_rules! debug_without_text {
+    ($($type:ident { $($field:ident: $show:expr),* }),* $(,)?) => {$(
+        impl std::fmt::Debug for $type {
+            fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.debug_struct(stringify!($type))
+                    $(.field(stringify!($field), &$show(self)))*
+                    .finish_non_exhaustive()
+            }
+        }
+    )*};
+}
+
 mod evidence;
+pub mod kept;
 mod notes;
 mod prompt;
 mod repeats;
 mod words;
 
 use std::collections::{BTreeSet, HashSet};
-use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -107,18 +120,6 @@ pub struct Detail {
     pub supported: bool,
 }
 
-/// Without the text of the meeting, so that it cannot get into a log.
-macro_rules! debug_without_text {
-    ($($type:ident { $($field:ident: $show:expr),* }),*) => {$(
-        impl fmt::Debug for $type {
-            fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.debug_struct(stringify!($type))
-                    $(.field(stringify!($field), &$show(self)))*
-                    .finish_non_exhaustive()
-            }
-        }
-    )*};
-}
 debug_without_text! {
     Segment { id: |s: &Segment| s.id },
     Transcript { segments: |t: &Transcript| t.segments.len() },
@@ -192,6 +193,11 @@ impl Job {
             notes: Vec::new(),
             unread: Vec::new(),
         }
+    }
+
+    /// Whether it can go on for this request, or a new one must start.
+    pub fn is_for(&self, transcript: &Transcript, instructions: &str) -> bool {
+        self.transcript == *transcript && self.instructions == instructions.trim()
     }
 
     /// Calls `progress` with the share of the transcript that is read, from 0 to 1.

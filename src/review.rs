@@ -12,6 +12,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 pub use self::text::{Format, Style, Text, text};
+pub(crate) use self::text::{MARKDOWN, clock, leave_out_echoes};
 use crate::archive::{Archive, Content, Gap, MeetingId, Record, Segment, SegmentId, State, Tape};
 use crate::audio::Clip;
 use crate::meeting::Track;
@@ -322,7 +323,7 @@ fn tokens(text: &str) -> Vec<String> {
 }
 
 /// Text from a meeting cannot look like more than one line.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     let words = text.split(|c: char| c.is_whitespace() || c.is_control());
     let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
     words.join(" ")

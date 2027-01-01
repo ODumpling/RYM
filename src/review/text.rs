@@ -47,17 +47,8 @@ pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
     // In this order, what a retry finds meanwhile is there twice and not missing twice.
     let mut notes = notes(record)?;
     let mut labels = speakers::labels(record)?;
-    let mut header = Vec::new();
-    match what {
-        Text::Meeting => {
-            let title = style.escape(&title(record)?);
-            header.push(match style.format {
-                Format::Plain => title,
-                Format::Markdown => format!("# {title}"),
-            });
-            let length = clock(record.meeting()?.length);
-            header.push(format!("{}, {length}", date(record)));
-        }
+    let header = match what {
+        Text::Meeting => style.header(record)?,
         Text::Part(range) => {
             let place = |id: &SegmentId| {
                 let mut segments = labels.segments.iter();
@@ -74,29 +65,14 @@ pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
                 let end = segments.map(|segment| segment.end).max();
                 notes.retain(|note| Some(note.start) < end && start < Some(note.end));
             }
+            Vec::new()
         }
-    }
+    };
 
-    let segments = std::mem::take(&mut labels.segments);
-    let system: Vec<_> = segments
-        .iter()
-        .filter(|(segment, _)| segment.track == Track::System)
-        .map(|(segment, _)| segment.start..segment.end)
-        .collect();
-    let mut echoes = 0;
+    let echoes = leave_out_echoes(&mut labels);
+    let segments = std::mem::take(&mut labels.segments).into_iter();
     let mut lines: Vec<_> = notes.into_iter().map(Line::Note).collect();
-    for (segment, label) in segments {
-        let same_time = system.iter().map(|at| {
-            let (start, end) = (at.start.max(segment.start), at.end.min(segment.end));
-            end.saturating_sub(start)
-        });
-        let most = (segment.end - segment.start) / 2;
-        if label.echo && same_time.sum::<Duration>() >= most {
-            echoes += 1;
-        } else {
-            lines.push(Line::Said(segment, label));
-        }
-    }
+    lines.extend(segments.map(|(segment, label)| Line::Said(segment, label)));
     // A note goes before what is said at the same time.
     lines.sort_by_key(|line| match line {
         Line::Note(note) => note.start,
@@ -139,7 +115,44 @@ pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
     Ok(all.join(gap) + "\n")
 }
 
+/// Takes out the echoes where the other track has text from at least half of their time. Returns how many.
+pub(crate) fn leave_out_echoes(labels: &mut Labels) -> usize {
+    let segments = labels.segments.iter();
+    let system: Vec<_> = segments
+        .filter(|(segment, _)| segment.track == Track::System)
+        .map(|(segment, _)| segment.start..segment.end)
+        .collect();
+    let before = labels.segments.len();
+    labels.segments.retain(|(segment, label)| {
+        let same_time = system.iter().map(|at| {
+            let (start, end) = (at.start.max(segment.start), at.end.min(segment.end));
+            end.saturating_sub(start)
+        });
+        let most = (segment.end - segment.start) / 2;
+        !label.echo || same_time.sum::<Duration>() < most
+    });
+    before - labels.segments.len()
+}
+
+/// For another document about a meeting.
+pub(crate) const MARKDOWN: Style = Style {
+    format: Format::Markdown,
+    times: true,
+    speakers: true,
+};
+
 impl Style {
+    /// The title, the date and the length.
+    pub(crate) fn header(self, record: &Record) -> Result<Vec<String>> {
+        let title = self.escape(&title(record)?);
+        let title = match self.format {
+            Format::Plain => title,
+            Format::Markdown => format!("# {title}"),
+        };
+        let length = clock(record.meeting()?.length);
+        Ok(vec![title, format!("{}, {length}", date(record))])
+    }
+
     fn said(self, segment: &Segment, label: &Label, labels: &Labels) -> String {
         let mut line = String::new();
         let mut before = Vec::new();
@@ -181,7 +194,7 @@ impl Style {
         }
     }
 
-    fn escape(self, text: &str) -> String {
+    pub(crate) fn escape(self, text: &str) -> String {
         let text = one_line(text);
         if self.format == Format::Plain {
             return text;
@@ -199,7 +212,7 @@ impl Style {
     }
 
     /// Also what means something only at the start of a line: "-", ":", "1." and "1)".
-    fn escape_start(self, text: &str) -> String {
+    pub(crate) fn escape_start(self, text: &str) -> String {
         let mut text = self.escape(text);
         if self.format == Format::Markdown {
             let number = text.bytes().take_while(u8::is_ascii_digit).count();
@@ -228,7 +241,7 @@ fn who(segment: &Segment, label: &Label, labels: &Labels) -> String {
 }
 
 /// Such as 0:07, 12:34 or 1:02:03.
-fn clock(time: Duration) -> String {
+pub(crate) fn clock(time: Duration) -> String {
     let seconds = time.as_secs();
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     match hours {
