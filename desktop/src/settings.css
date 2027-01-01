@@ -273,7 +273,8 @@ select {
   white-space: pre-wrap;
 }
 
-.word p {
+.word p,
+.entries .numbers {
   color: var(--secondary);
 }
 

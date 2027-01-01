@@ -272,11 +272,12 @@ If RYM still says "Not allowed" after you allowed it, macOS may remember an earl
 ```sh
 cd desktop
 cargo build -p rym-desktop --bin rym-language-model  # only for language models
+cargo build -p rym-desktop --bin rym-mcp             # only for sharing with an agent
 npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side, with the program for language models in `src/bin`, and `desktop/src` is the Settings window, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the programs for language models and for agents in `src/bin`, and `desktop/src` is the Settings window, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
 RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
 
@@ -334,6 +335,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `review` | A meeting with 1800 lines and an hour of audio beside a day of others: search, names, keyboard, copy, both exports, and playback, which a second RYM records. A meeting that records, failed, was interrupted, cannot be read, has no audio, or is deleted while it is open. The history of the dictations stays as it was |
 | `summary` | A summary with every warning, one that is out of date and one of an incomplete transcript: links to the lines and back, changes, the export, and all of it after a restart |
 | `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
+| `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app` while sharing is turned on and off in Settings, after Quit and after `kill -9` |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
 | `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |

@@ -2,7 +2,7 @@
 
 An agent, such as Claude Code, can read the meeting summaries and transcript excerpts that you approve in RYM, and nothing else. It is off until you turn it on.
 
-**This is the part without the app.** The crate `mcp/` works and is tested, but RYM has no button for it yet. [What the app has to do](#what-the-app-has-to-do).
+**There is no button to share something yet.** Settings turns sharing on and off, and lists and ends shares. [What the preview has to do](#what-the-preview-has-to-do).
 
 ## How it works
 
@@ -99,6 +99,8 @@ Claude Code is the client that RYM documents. It is a command to add and one to 
 claude mcp add --scope user rym -- /Applications/RYM.app/Contents/MacOS/rym-mcp
 ```
 
+Settings has this command with the place where your RYM.app is, and a button that copies it. If you move RYM, remove it and add it again.
+
 In Claude Code, `/mcp` then shows `rym`. Turn sharing on in RYM, share something, and ask for it, for example "Read the meeting that I shared from RYM".
 
 To remove it:
@@ -109,23 +111,26 @@ claude mcp remove --scope user rym
 
 Claude Code sends what it reads to its model provider. It also keeps the conversation, with the text, in `~/.claude/projects` for a while. Neither ends when you stop sharing. `rym-mcp` asks it not to save a long answer to one more file, which it would do from 50,000 characters on.
 
-## What the app has to do
+## In the app
 
-Add `rym-mcp` as a dependency (`rym_mcp` in code) and hold an `Option<Broker>`, `None` at each start of RYM. Do not save the switch or the shares.
+`desktop/src-tauri/src/sharing.rs` holds the `Broker`, and none at each start of RYM. Neither the switch nor the shares are saved. A switch that stays on would let an agent read again after a restart, when the user may no longer think of it.
 
-| When | Call |
+| When | What RYM does |
 | --- | --- |
-| The user turns sharing on | `Broker::start(&rym::data_dir()?)`. Show the error if it fails |
-| The user approves the preview | `share(material)` with exactly the `Material` that the preview showed. It returns the id |
-| The list of active shares | `active()` |
-| The user stops one, or all | `revoke(&id)`, `revoke_all()` |
-| A meeting is deleted, or its retention ends | `meeting_deleted(&meeting)`, **before** its data is deleted. The broker then refuses an approval that comes late |
-| The user turns sharing off, or quits | Drop the `Broker` |
+| The user turns sharing on in Settings | Starts a `Broker`. Settings shows the error if it fails |
+| Something is shared | Settings lists the title, the meeting and the times of each share. The menu bar says "Sharing" next to the icon, and its menu has Stop Sharing |
+| The user stops one share, or all | `revoke` or `revoke_all`, then the list changes |
+| A meeting is deleted | `meeting_deleted`, then its data. Sharing waits meanwhile, so an approval cannot come between the two |
+| The user turns sharing off, or quits | Drops the `Broker`. Quit does that before all else |
 
-- `revoke`, `revoke_all`, `meeting_deleted` and the drop can take half a second. Do not call them on the main thread. Show a share as stopped when the call has returned.
-- The broker knows a meeting only by its id. Do not use the id of a deleted meeting again for a new one, as SQLite can do without `AUTOINCREMENT`.
+- These calls can take half a second, so they do not run on the main thread. Only Quit waits there.
+- The broker knows a meeting only by its id. That is the time of its start in milliseconds, which RYM does not use twice.
 - `rym-mcp` finds the data folder like `rym::data_dir`, also with `RYM_DATA_DIR`. If one changes, change both.
-- The text of a passage is all that a client gets of it. If it should know who speaks, put the label in the text, and show it in the preview.
+- The program is at `Contents/MacOS/rym-mcp` in RYM.app, signed like the one for language models. `scripts/package.sh` fails without it. The one that the tests of `mcp/` start has the same code and is called `rym-mcp-dev`, because Cargo puts all programs in one folder.
+
+### What the preview has to do
+
+Call `share(material)` with exactly the `Material` that the preview showed, once the user approves it. The text of a passage is all that a client gets of it. If it should know who speaks, put the label in the text, and show it in the preview.
 
 Before approving, the user must see:
 
@@ -134,13 +139,9 @@ Before approving, the user must see:
 - That a connected client may send the text to its own provider, over the internet, and may keep it after sharing stops.
 - That it is shared until they stop it, turn sharing off, delete the meeting or quit RYM.
 
-While something is shared, RYM should show that without the user opening a window, with a way to stop it.
-
-**In the bundle**, the program belongs at `Contents/MacOS/rym-mcp`, next to `rym-language-model`. Tauri puts each program of its package there, so a file `src/bin/rym-mcp.rs` in `desktop/src-tauri` with `fn main() { rym_mcp::run() }` should be enough. `scripts/package.sh` checks all programs in that folder, but it should also fail if this one is missing.
-
 ## What was tested
 
-`cargo test -p rym-mcp`, on Linux, takes 6 s. The tests start the real program and use a real socket and made-up text:
+`cargo test -p rym-mcp`, on Linux and in a virtual machine with macOS 26.6, takes 6 s. The tests start the real program and use a real socket and made-up text:
 
 - An allowed read, also of the longest text, and text that tries to end the quotation
 - An unshared meeting, asked for by its id, by a path and with extra arguments
@@ -152,10 +153,11 @@ While something is shared, RYM should show that without the user opening a windo
 - Both revisions of MCP
 - No shared text in the output of the app's process, of the program or in an error
 
+`scripts/desktop-test.sh sharing` starts the `rym-mcp` of the signed RYM.app in the same virtual machine, as a client does. Sharing is off at first, on and off from Settings, and off again after Quit and after `kill -9`. A connected client gets the right answer each time. The tests of `sharing.rs` cover the order of a deletion, stopping one or all shares, and a start while RYM quits.
+
 By hand, on 2026-12-31: the client of the official TypeScript SDK 2.6.0 listed and read a share with both revisions. Claude Code 2.1.358 added and removed the program with the commands above.
 
 Not tested:
 
-- macOS. The crate and its tests only type-check for it.
 - Reading a share in Claude Code itself.
 - A connection from another user. The check of the user id was tested with a wrong id instead.

@@ -120,14 +120,16 @@ function Shares({ shares, focusOutside }: { shares: Share[]; focusOutside: () =>
       </ul>
       {shares.length > 1 && (
         <div className="row">
-          <button
-            onClick={() => {
-              focusOutside();
-              void invoke("stop_all_shares");
-            }}
-          >
-            Stop Sharing All
-          </button>
+          <div className="actions">
+            <button
+              onClick={() => {
+                focusOutside();
+                void invoke("stop_all_shares");
+              }}
+            >
+              Stop Sharing All
+            </button>
+          </div>
         </div>
       )}
     </>
