@@ -47,7 +47,7 @@ pub struct Transcriber {
 /// What the text of a window is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
-    /// It is replaced in a moment, so it must be fast.
+    /// It is replaced in a moment, so it must be fast. It can have a sentence twice.
     Provisional,
     Stable,
     /// Also the words that the model itself doubts, for a caller who finds out whether anybody speaks.
@@ -125,10 +125,17 @@ impl Transcriber {
         let samples = padded(samples);
         let seconds = samples.len() as i32 / Clip::RATE as i32 + 1;
         let mut params = params();
-        // The encoder has 50 positions for a second. With too few, Whisper repeats itself. In steps of
-        // 256, whisper.cpp needs no padding, which would hold what an earlier pass left there.
-        let positions = (seconds * 50 + 128).max(512);
-        params.set_audio_ctx((positions as u32).next_multiple_of(256) as i32);
+        // The encoder has 50 positions for a second. In steps of 256, whisper.cpp needs no padding,
+        // which would hold what an earlier pass left there.
+        let must_be_sure = reading != Reading::Provisional && self.repeats_itself();
+        let spare = if must_be_sure { 640 } else { 128 };
+        let positions = (seconds * 50 + spare).max(512) as u32;
+        let positions = positions.next_multiple_of(256) as i32;
+        // All of them are not such a step. The state for complete clips never has another number.
+        let all = must_be_sure && positions > self.context.n_audio_ctx();
+        if !all {
+            params.set_audio_ctx(positions);
+        }
         // Nobody speaks that fast, so this ends a repetition.
         params.set_max_tokens(12 + seconds * 7);
         if reading == Reading::Provisional {
@@ -148,10 +155,14 @@ impl Transcriber {
             params.set_abort_callback(Some(stopped));
             params.set_abort_callback_user_data((&raw const stop).cast_mut().cast());
         }
-        if self.live.is_none() {
-            self.live = Some(self.context.create_state()?);
-        }
-        let state = self.live.as_mut().context("made above")?;
+        let state = if all {
+            &mut self.state
+        } else {
+            if self.live.is_none() {
+                self.live = Some(self.context.create_state()?);
+            }
+            self.live.as_mut().context("made above")?
+        };
         let read = state.full(params, &samples);
         ensure!(!stop(), "stopped");
         read?;
@@ -171,6 +182,13 @@ impl Transcriber {
             }
         }
         Ok(segments)
+    }
+
+    /// A model with a decoder that was cut down, such as the default one, writes a sentence twice if the
+    /// encoder has too little to look at. Others do not, and can lose words with all of it. See
+    /// `docs/live.md`.
+    fn repeats_itself(&self) -> bool {
+        self.context.model_n_text_layer() < self.context.model_n_audio_layer()
     }
 
     fn infer(&mut self, samples: &[f32]) -> Result<String> {
