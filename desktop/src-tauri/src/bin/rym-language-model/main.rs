@@ -68,6 +68,7 @@ fn main() -> Result<()> {
             ) => model
                 .generate(&messages, max_tokens, cancelled)
                 .map(Reply::Text),
+            (Request::Measure(messages), Some(model)) => model.room(&messages).map(Reply::Room),
             _ => Err(Problem::Failed),
         };
         let mut line = serde_json::to_string(&reply.unwrap_or_else(Reply::Problem))?;

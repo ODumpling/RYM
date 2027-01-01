@@ -4,8 +4,9 @@ import { clock } from "../sound";
 export const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** The state of a meeting in a few words. */
-export function brief({ state, missing, speakers, settled, seconds }: SavedMeeting) {
+export function brief({ state, missing, speakers, settled, seconds, summed }: SavedMeeting) {
   if (speakers.heard !== null) return "Finding the speakers";
+  if (summed !== null) return "Writing a summary";
   switch (state) {
     case "recording":
       return "Recording";

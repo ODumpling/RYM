@@ -74,6 +74,31 @@ extension App {
         tap(Key(name: "Return", code: 36))
     }
 
+    /// Saves a file in the folder of RYM, and returns its text.
+    func exportInMeetings(_ button: String, _ name: String) throws -> String {
+        let command = key("Left Command").flags!
+        let enter = Key(name: "Return", code: 36)
+        try clickInMeetings(button)
+        try waitFor("the dialog to save") {
+            meetings.map { children($0).contains { string($0, kAXRoleAttribute) == kAXSheetRole } } == true
+        }
+        pump(0.5)
+        // Opens the field for a path.
+        tap(Key(name: "G", code: 5), with: command | shift.flags!)
+        pump(0.7)
+        let file = rym.folder.appending(path: name)
+        paste(file.path)
+        pump(0.3)
+        tap(enter)
+        pump(0.7)
+        tap(enter)
+        try waitFor("the file \(name)") { FileManager.default.fileExists(atPath: file.path) }
+        try expectInMeetings("Exported")
+        // The user's own copy, which must not count as one that RYM left behind.
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try String(contentsOf: file, encoding: .utf8)
+    }
+
     /// The name of what has the keyboard.
     var focused: String {
         guard let focus = attribute(element, kAXFocusedUIElementAttribute).map({ $0 as! AXUIElement }) else {

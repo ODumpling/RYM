@@ -118,7 +118,8 @@ mark {
   color: var(--secondary);
 }
 
-.gone p:focus {
+.gone p:focus,
+#summary:focus {
   outline: none;
 }
 
@@ -177,6 +178,110 @@ summary {
 /* The list below says it to VoiceOver, and everybody else sees it. */
 main h2 {
   margin: 0;
+}
+
+.summary h3 {
+  margin-top: 12px;
+}
+
+.summary p {
+  color: var(--secondary);
+  user-select: text;
+}
+
+.summary .notice,
+.summary .doubt,
+.summary .next p {
+  color: inherit;
+}
+
+.summary .notice::before,
+.summary .doubt::before {
+  content: "⚠︎ " / "Check this: ";
+}
+
+.summary .next {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.writing {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.writing p {
+  grid-column: 1 / -1;
+}
+
+.writing progress {
+  width: 100%;
+}
+
+.claims,
+.sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.claims > li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.claims > li > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.claims p {
+  margin: 2px 0 0;
+}
+
+.summary .claim {
+  margin: 0;
+  color: inherit;
+}
+
+.claims p:empty {
+  display: none;
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.sources button {
+  padding: 2px 8px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.claims form {
+  display: grid;
+  gap: 8px;
+}
+
+.claims .details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.summary .add {
+  margin-top: 8px;
 }
 
 .people {

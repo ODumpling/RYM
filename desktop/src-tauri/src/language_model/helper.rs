@@ -122,6 +122,19 @@ impl Helper {
         }
     }
 
+    /// The most tokens that an answer to `messages` can have, 0 if they do not fit.
+    pub fn room(
+        &mut self,
+        messages: Vec<Message>,
+        timeout: Duration,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<u32, Failure> {
+        match self.ask(&Request::Measure(messages), timeout, cancelled)? {
+            Reply::Room(tokens) => Ok(tokens),
+            _ => Err(self.stop()),
+        }
+    }
+
     pub fn if_running(mut self) -> Option<Self> {
         matches!(self.process.try_wait(), Ok(None)).then_some(self)
     }

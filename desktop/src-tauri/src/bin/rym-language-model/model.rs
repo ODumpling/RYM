@@ -74,13 +74,13 @@ impl Model {
         }
     }
 
-    /// Writes the answer to `messages`, the same one each time.
-    pub fn generate(
-        &mut self,
-        messages: &[Message],
-        max_tokens: u32,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<String, Problem> {
+    /// The most tokens that an answer to `messages` can have, 0 if they do not fit.
+    pub fn room(&self, messages: &[Message]) -> Result<u32, Problem> {
+        let prompt = self.tokenize(messages)?.len();
+        Ok(self.context.n_ctx().saturating_sub(prompt as u32))
+    }
+
+    fn tokenize(&self, messages: &[Message]) -> Result<Vec<LlamaToken>, Problem> {
         let vocab = self.model.vocab();
         let mut prompt = Vec::new();
         for part in self
@@ -116,6 +116,18 @@ impl Model {
         if vocab.should_add_bos() && prompt.first() != Some(&vocab.bos()) {
             prompt.insert(0, vocab.bos());
         }
+        Ok(prompt)
+    }
+
+    /// Writes the answer to `messages`, the same one each time.
+    pub fn generate(
+        &mut self,
+        messages: &[Message],
+        max_tokens: u32,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<String, Problem> {
+        let vocab = self.model.vocab();
+        let prompt = self.tokenize(messages)?;
         let room = (self.context.n_ctx() as usize).saturating_sub(prompt.len());
         if room == 0 {
             return Err(Problem::TooLong);

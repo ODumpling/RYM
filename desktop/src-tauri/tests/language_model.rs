@@ -210,7 +210,10 @@ fn rewrites_text_and_goes_on_after_a_failure() {
     let result = helper.generate(story(), 4000, Duration::from_millis(500), || false);
     assert_eq!(result, Err(Failure::TimedOut));
 
+    let short = helper.room(story(), MINUTE, || false).unwrap();
+    assert!((8000..8192).contains(&short), "{short}");
     let long = ask(&"word ".repeat(9000));
+    assert_eq!(helper.room(long.clone(), MINUTE, || false), Ok(0));
     let result = helper.generate(long, 10, MINUTE, || false);
     assert_eq!(result, Err(Failure::Problem(Problem::TooLong)));
 

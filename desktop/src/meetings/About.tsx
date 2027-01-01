@@ -14,13 +14,15 @@ type Props = {
 
 /** What a meeting is, how it is going, and what can be done with all of it. */
 export function About({ meeting, keepAudio, tell }: Props) {
-  const { id, title, state, seconds, settled, missing, audio, problem, speakers } = meeting;
+  const { id, title, state, seconds, settled, missing, audio, problem, speakers, summed } = meeting;
   const models = useModels();
   const hasSpeakerModel = hasModel(models ?? [], "speakers");
   const resume = () => invoke("resume_meeting", { id });
   const hasAudio = audio > 0;
   const isDone = state === "done";
   const isFinding = speakers.heard !== null;
+  // Only one job at a time works on a meeting, so these wait for the summary.
+  const canWork = hasAudio && summed === null;
   return (
     <header>
       <h1>
@@ -65,15 +67,15 @@ export function About({ meeting, keepAudio, tell }: Props) {
       )}
       {state !== "recording" && (
         <div className="actions below">
-          {state === "interrupted" && hasAudio && <button onClick={resume}>Finish Transcript</button>}
-          {state === "failed" && hasAudio && <button onClick={resume}>Try Again</button>}
-          {isDone && missing > 0 && hasAudio && <button onClick={resume}>Retry Missing Parts</button>}
-          {isDone && !isFinding && hasAudio && hasSpeakerModel && (
+          {state === "interrupted" && canWork && <button onClick={resume}>Finish Transcript</button>}
+          {state === "failed" && canWork && <button onClick={resume}>Try Again</button>}
+          {isDone && missing > 0 && canWork && <button onClick={resume}>Retry Missing Parts</button>}
+          {isDone && !isFinding && canWork && hasSpeakerModel && (
             <button onClick={() => invoke("find_speakers", { id })}>
               {speakers.found ? "Find Speakers Again" : "Find Speakers"}
             </button>
           )}
-          {isDone && hasAudio && (
+          {isDone && canWork && (
             <button onClick={() => invoke("delete_meeting_audio", { id })}>Delete Audio…</button>
           )}
           <button onClick={() => invoke("delete_meeting", { id })}>

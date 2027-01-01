@@ -25,6 +25,7 @@ mod speaker_model;
 mod speakers;
 mod status;
 mod store;
+mod summaries;
 mod tray;
 mod vocabulary;
 
@@ -50,6 +51,7 @@ use crate::preview::Preview;
 use crate::shortcuts::ShortcutSettings;
 use crate::speaker_model::SpeakerModel;
 use crate::store::Store;
+use crate::summaries::Summaries;
 use crate::vocabulary::Vocabulary;
 
 fn main() -> Result<()> {
@@ -69,6 +71,7 @@ fn main() -> Result<()> {
         .manage(Apps::load(&store))
         .manage(Vocabulary::load(&store))
         .manage(Preview::load(&store))
+        .manage(Summaries::load(&store))
         .manage(store)
         .manage(Dictation::default())
         .manage(Library::new(rym::data_dir()?.join("models")))
@@ -106,6 +109,14 @@ fn main() -> Result<()> {
             review::export_meeting,
             speakers::speakers,
             speakers::edit_speakers,
+            summaries::summary,
+            summaries::write_summary,
+            summaries::cancel_summary,
+            summaries::edit_summary,
+            summaries::choose_summary,
+            summaries::export_summary,
+            summaries::summary_instructions,
+            summaries::save_summary_instructions,
             meeting::meeting,
             meeting::start_meeting,
             meeting::pause_meeting,
