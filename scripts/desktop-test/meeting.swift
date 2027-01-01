@@ -97,7 +97,7 @@ private final class Indicators {
 }
 
 /// What RYM recorded, as `RYM_MEETING_DIR` has it.
-private struct Recorded {
+struct Recorded {
     struct Line: Decodable {
         let kind: String
         let track: String
@@ -146,7 +146,7 @@ private struct Recorded {
     }
 
     /// The amplitude of a tone in this time, where the tones of this test have 0.18.
-    private func level(_ hertz: Double, _ track: String, _ from: UInt64, _ to: UInt64) -> Double {
+    func level(_ hertz: Double, _ track: String, _ from: UInt64, _ to: UInt64) -> Double {
         let samples = sound(track, from, to).samples
         var (a, b) = (0.0, 0.0)
         for (i, sample) in samples.enumerated() {

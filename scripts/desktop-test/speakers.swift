@@ -74,13 +74,24 @@ func testSpeakers(_ wav: URL) throws {
         func done(_ meeting: URL) throws {
             try waitFor("the meeting to be done", timeout: 90) { try saved.state(meeting) == "done" }
         }
-        /// Each segment of the sound of this Mac in Settings: who is chosen, and all it says.
+        /// Each segment of the sound of this Mac in the transcript: who is chosen, and all it says.
         func said() -> [(picker: AXUIElement, speaker: String, says: String)] {
-            let list = app.window.flatMap { find($0) { isNamed("Transcript", $0) } }
-            return (list.map(children) ?? []).compactMap { item in
+            (app.transcript.map(children) ?? []).compactMap { item in
                 find(item) { string($0, kAXRoleAttribute) == kAXPopUpButtonRole }.map {
                     ($0, string($0, kAXValueAttribute) ?? "", texts(tree(item)).joined(separator: " "))
                 }
+            }
+        }
+        /// The people are folded at first.
+        func unfold() throws {
+            try waitFor("the names to unfold") {
+                let shown = app.meetings.flatMap { find($0) { isNamed("Speakers", $0) } }
+                if shown.map({ !children($0).isEmpty }) == true { return true }
+                app.meetings.flatMap {
+                    find($0) { title($0).hasPrefix("Speakers: ") && string($0, kAXRoleAttribute) != kAXStaticTextRole }
+                }.map(press)
+                pump(0.3)
+                return false
             }
         }
         func speakers(of word: String) -> Set<String> {
@@ -95,7 +106,7 @@ func testSpeakers(_ wav: URL) throws {
             tap(Key(name: "Return", code: 36))
         }
         let (s, o, p) = (Key(name: "S", code: 1), Key(name: "O", code: 31), Key(name: "P", code: 35))
-        func popup(_ name: String) -> () -> AXUIElement? { { app.inSettings(kAXPopUpButtonRole, name) } }
+        func popup(_ name: String) -> () -> AXUIElement? { { app.inMeetings(kAXPopUpButtonRole, name) } }
 
         // MARK: Without a model
 
@@ -107,8 +118,10 @@ func testSpeakers(_ wav: URL) throws {
         try app.expect("107 MB")
         try check("nothing is noted about speakers", try note(first, "speakers") == nil)
         try check("RYM downloads nothing by itself", publisher.requests.isEmpty)
-        try check("nothing offers to find them", app.inSettings(kAXButtonRole, "Find Speakers") == nil)
         try picture("speakers-off", rym, .normal)
+        try app.openMeetings()
+        try app.expectInMeetings("RYM needs a speaker model. Download one in Settings.")
+        try check("nothing offers to find them", app.inMeetings(kAXButtonRole, "Find Speakers") == nil)
         print("PASS without a speaker model, the transcript is done, and Settings says what is missing")
 
         // MARK: Found later
@@ -122,8 +135,7 @@ func testSpeakers(_ wav: URL) throws {
         try check("the download is complete", files.contentsEqual(atPath: downloaded.path, andPath: published.path))
         try picture("speakers-model", rym, .normal)
         try check("the meeting still has no speakers", try note(first, "speakers") == nil)
-        try app.click("Find Speakers")
-        try app.click("Show Speakers")
+        try app.clickInMeetings("Find Speakers")
         try waitFor("two speakers, not \(said().map(\.speaker))", timeout: 30) {
             speakers(of: "documentation") != speakers(of: "thursday") && !speakers(of: "thursday").isEmpty
         }
@@ -136,37 +148,35 @@ func testSpeakers(_ wav: URL) throws {
         // MARK: Corrected
 
         let found = try analysis(first)
-        try app.fill(kAXTextFieldRole, "Name of Speaker 1", "Anna")
-        tap(Key(name: "Return", code: 36))
+        try unfold()
+        try app.fillInMeetings("Name of Speaker 1", "Anna")
         try waitFor("Anna in the transcript") { speakers(of: "thursday") == ["Anna"] }
         func segment(_ word: String) -> () -> AXUIElement? {
             { said().first { $0.says.lowercased().contains(word) && $0.speaker != "Echo" }?.picker }
         }
         try choose([s, o], in: segment("pictures"))
         try waitFor("a third person") { speakers(of: "pictures") == ["Speaker 3"] }
-        app.window.flatMap { find($0) { isNamed("Transcript", $0) } }
-            .map { _ = AXUIElementPerformAction($0, "AXScrollToVisible" as CFString) }
         try picture("speakers-corrected", rym, .normal)
         try choose([s, p], in: popup("Speaker 2 is the same person as"))
         try waitFor("one person for both") { speakers(of: "documentation") == ["Speaker 3"] }
-        try app.expect("Also Speaker 2")
+        try app.expectInMeetings("Also Speaker 2")
         let edits = try note(first, "speaker-edits").map { $0 as NSDictionary }
         try check("the analysis is as it was", try analysis(first) == found)
 
-        try app.click("Find Speakers Again")
-        try waitFor("the new analysis", timeout: 30) { app.inSettings(kAXButtonRole, "Find Speakers Again") != nil }
+        try app.clickInMeetings("Find Speakers Again")
+        try waitFor("the new analysis", timeout: 30) { app.inMeetings(kAXButtonRole, "Find Speakers Again") != nil }
         pump(1)
         try check("the names stay", speakers(of: "wednesday") == ["Anna"])
         try check("the merge stays", speakers(of: "documentation") == ["Speaker 3"])
         try check("the file has the same corrections", try note(first, "speaker-edits").map { $0 as NSDictionary } == edits)
         try rym.quit()
         try rym.start()
-        try app.openSettings()
-        try app.click("Show Speakers")
+        try app.openMeetings()
         try waitFor("the corrections after a restart") {
             speakers(of: "thursday") == ["Anna"] && speakers(of: "documentation") == ["Speaker 3"]
         }
-        try app.click("Separate Speaker 2")
+        try unfold()
+        try app.clickInMeetings("Separate Speaker 2")
         try waitFor("two people again") { speakers(of: "documentation").contains("Speaker 2") }
         print("PASS a name, a merge and a corrected segment survive a new analysis and a restart")
 
@@ -175,12 +185,12 @@ func testSpeakers(_ wav: URL) throws {
         try page.focus()
         try hold(in: page) {
             pump(0.5)
-            try app.press("Find Speakers Again") { app.inSettings(kAXButtonRole, "Find Speakers Again") }
-            try app.expect("Finding the speakers: 0:00")
+            try app.press("Find Speakers Again") { app.inMeetings(kAXButtonRole, "Find Speakers Again") }
+            try app.expectInMeetings("Finding the speakers: 0:00")
             pump(3)
-            try check("it waits for the dictation", app.settingsSay.contains("Finding the speakers: 0:00"))
+            try check("it waits for the dictation", app.meetingsSay.contains("Finding the speakers: 0:00"))
         }
-        try waitFor("it to go on", timeout: 30) { app.inSettings(kAXButtonRole, "Find Speakers Again") != nil }
+        try waitFor("it to go on", timeout: 30) { app.inMeetings(kAXButtonRole, "Find Speakers Again") != nil }
         print("PASS a dictation comes first")
 
         // MARK: Failed
@@ -192,14 +202,16 @@ func testSpeakers(_ wav: URL) throws {
         try Data("GGUF".utf8).write(to: downloaded)
         let second = try record()
         try done(second)
-        try app.expect("RYM could not find the speakers. RYM cannot use")
-        try app.expect("The audio is still there, so that you can try again.")
+        try app.openMeetings()
+        try app.press("the newest meeting") { app.meetingList.first }
+        try app.expectInMeetings("RYM could not find the speakers. RYM cannot use")
+        try app.expectInMeetings("The audio is still there, so that you can try again.")
         try check("the transcript is there", try !saved.segments(second).isEmpty)
         try check("the audio is there", !saved.audio(second).isEmpty)
         try picture("speakers-failed", rym, .normal)
         try files.removeItem(at: downloaded)
         try files.moveItem(at: good, to: downloaded)
-        try app.press("Find Speakers") { app.inSettings(kAXButtonRole, "Find Speakers") }
+        try app.clickInMeetings("Find Speakers")
         try waitFor("the audio to go", timeout: 30) { saved.audio(second).isEmpty }
         try check("the speakers are found", try analysis(second) != nil)
         try check("the reason is gone", try note(second, "speakers")?["problem"] is NSNull)
@@ -215,7 +227,7 @@ func testSpeakers(_ wav: URL) throws {
         }
         try waitFor("RYM to be gone") { kill(rym.pid, 0) != 0 }
         try rym.start()
-        try app.click("Finish Transcript")
+        try app.clickInMeetings("Finish Transcript")
         try done(third)
         try check("the speakers are found", try analysis(third) != nil)
         try waitFor("the audio to go") { saved.audio(third).isEmpty }
