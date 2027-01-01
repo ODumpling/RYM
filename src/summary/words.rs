@@ -7,7 +7,7 @@ pub struct Word<'a> {
     /// Without the ending of a genitive.
     pub lower: String,
     /// The first of a sentence has a capital letter in any case.
-    first: bool,
+    pub first: bool,
 }
 
 impl Word<'_> {

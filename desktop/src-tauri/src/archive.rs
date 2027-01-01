@@ -533,6 +533,9 @@ fn transcribe(app: &AppHandle, id: MeetingId, again: bool, work: &Work) -> Resul
 
 fn find_in(app: &AppHandle, record: &Record, work: &Work) -> Result<Outcome> {
     let mut published = None::<Instant>;
+    // From here on the window offers no other work, also while the model loads.
+    *work.heard.lock().unwrap() = Some(Duration::ZERO);
+    publish(app);
     let outcome = speakers::find(app, record, &|| work.has_ended(), &mut |heard| {
         *work.heard.lock().unwrap() = Some(heard);
         if published.is_none_or(|published| published.elapsed() >= UPDATE) {

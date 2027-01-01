@@ -144,7 +144,10 @@ fn what_the_model_makes_up_is_not_a_link_or_is_flagged() {
 fn nobody_and_another_day_stay_what_they_are() {
     let talk = transcript(&[
         ("Anna", "I'll update the budget."),
-        ("Ben", "The review moves from March 12 to April 5."),
+        (
+            "Ben",
+            "The review moves from March 12 to April 5. Not March. Five of us can come.",
+        ),
     ]);
     let mut script = Script::new([
         "TASK: The budget will be updated | OWNER: none | DUE: none [1]\n\

@@ -111,6 +111,10 @@ fn date_words(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut index = 0;
     while index < words.len() {
+        // "In March? Five people" is not March 5.
+        if words[index].first && !found.is_empty() {
+            found.push(".".into());
+        }
         let (word, length) =
             number(&words[index..]).unwrap_or_else(|| (words[index].lower.clone(), 1));
         if !SMALL.contains(&&*word) {
