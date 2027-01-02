@@ -2,6 +2,28 @@
 
 What was tested for a release, and what was not. Fill it in again for each version.
 
+## 0.1.3
+
+Released on 2027-01-02. The first release with a window with pages, and with `rym type`.
+
+| | |
+| --- | --- |
+| Build | Commit `f620b94`, disk image SHA-256 `80afb60d2d4f21077181c8139f99588e870550d45e503c95fbe940e0ab2fcde1` |
+| Signature | Developer ID, notarized |
+
+The live parts ran in virtual machines with macOS 26.6, with the notarized app from this build and `base.en`.
+
+| Check | Result |
+| --- | --- |
+| `scripts/release.sh build` in a fresh clone, with the checks of `scripts/package.sh` | Passed |
+| The published files, downloaded again | Same SHA-256. `spctl --assess` accepts the disk image, marked as a download, and the app in it. |
+| `https://rym.ox7.dev/latest.json` | Shows 0.1.3, and its update can be downloaded |
+| Unit and integration tests, in a virtual machine | Passed |
+| `textedit-app`, `textedit-cli`, `overlay`, `starting`, `preview`, `shortcuts`, `modes`, `formatting`, `apps`, `context`, `cloud`, `history`, `vocabulary`, `paths`, `models`, `meeting`, `saved-meetings`, `speakers`, `review`, `summary`, `sharing`, `together` | Passed. `meeting` skipped its check with 20 stalls of an app. |
+| `quit` | Passed for the app. Not done for `rym run`, which has no microphone permission in that machine. |
+
+Not done with this disk image: `language-model`, `written-summary`, `journey`, `full-disk`, `first-launch` and `timings`, the [offline check](#offline), the steps on a [clean Mac](#clean-mac), and an update from 0.1.2. The virtual machine took no screenshots, so nobody has looked at the new window in this build, also not in dark mode. `rym type` was not tried in a remote desktop.
+
 ## 0.1.2
 
 Released on 2027-01-01. The first release that comes as a disk image. The code of the app is the same as in 0.1.1, except for the version.
