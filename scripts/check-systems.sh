@@ -2,7 +2,7 @@
 # Type-checks and lints RYM for macOS and Linux, on either of them. It runs nothing and
 # compiles no C or C++, so it needs no SDK of another system. CI does the real builds and tests.
 #
-#   scripts/check-systems.sh   The command-line tool on all systems, and the app on those it runs on
+#   scripts/check-systems.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,8 +25,11 @@ mkdir -p "$2/../lib"
 : > "$2/../lib/libllama.a"
 echo '{}' > "$2/../lib/transcribe-link.json"
 CMAKE
-# A Mac has no ALSA to ask for.
-printf '#!/bin/bash\n[ "$1" != --modversion ] || echo 1.2.0\n' > "$tools/pkg-config"
+# A Mac has none of the libraries of Linux. Their crates ask only whether the version is new enough.
+cat > "$tools/pkg-config" <<'PKG'
+#!/bin/bash
+[ "$1" != --modversion ] || echo 99.0.0
+PKG
 chmod +x "$tools"/*
 
 # The app comes with its windows, which Node builds. Nothing looks into them here.
@@ -34,14 +37,13 @@ mkdir -p desktop/dist
 # Headers of llama.cpp are read as if they were for this system.
 host=$(rustc -vV | sed -n 's/^host: //p')
 check() {
-  local name=${1//-/_} crates=(--package=rym --package=rym-mcp)
-  [[ $1 != *-apple-* ]] || crates+=(--package=rym-desktop)
+  local name=${1//-/_}
   # With DOCS_RS, the build script of whisper.cpp leaves out its C++.
   env DOCS_RS=1 WHISPER_DONT_GENERATE_BINDINGS=1 "CMAKE=$tools/cmake" "PKG_CONFIG=$tools/pkg-config" \
     "CC_$name=$tools/cc" "CXX_$name=$tools/cc" "AR_$name=$tools/ar" \
     "BINDGEN_EXTRA_CLANG_ARGS_$name=--target=$host" \
     cargo clippy --quiet --target "$1" --target-dir "target/check-systems/$1" \
-    "${crates[@]}" --all-targets -- -D warnings > "$tools/$1" 2>&1
+    --workspace --all-targets -- -D warnings > "$tools/$1" 2>&1
 }
 
 systems=(aarch64-apple-darwin x86_64-unknown-linux-gnu)

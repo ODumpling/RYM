@@ -35,7 +35,7 @@ use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 
 use crate::audio::InputDevice;
-use crate::meeting::{HostTime, Inputs, Opened, Sink, Track};
+use crate::meeting::{AudioUser, HostTime, Inputs, Opened, Sink, Track};
 
 /// The first sound of a microphone can be from when it last ran.
 const STALE_FRAMES: usize = 512;
@@ -177,13 +177,13 @@ fn set_mute(device: AudioObjectID, muted: bool) -> Result<()> {
 
 /// A microphone and a tap of all apps. macOS must allow both, or they record silence. It asks the
 /// user when the tap is first opened, and blocks that call until the answer.
-pub struct CoreAudio {
+pub struct Devices {
     /// Returns the ID of an [`InputDevice`]. The meeting changes over when this does. The default input
     /// stands in while that one is not connected.
     pub microphone: Box<dyn Fn() -> Option<String> + Send>,
 }
 
-impl Inputs for CoreAudio {
+impl Inputs for Devices {
     fn current(&mut self, track: Track) -> Option<u64> {
         match track {
             Track::Microphone => {
@@ -250,15 +250,6 @@ fn runs(process: AudioObjectID, selector: AudioObjectPropertySelector) -> bool {
     runs.is_ok_and(|runs| runs == 1)
 }
 
-/// A process that uses sound now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AudioUser {
-    /// Its bundle identifier. A helper of an app has its own.
-    pub bundle: String,
-    pub input: bool,
-    pub output: bool,
-}
-
 /// Needs no permission and hears nothing. Leaves out a process without a bundle.
 pub fn audio_users() -> Vec<AudioUser> {
     let user = |process| {
@@ -268,7 +259,7 @@ pub fn audio_users() -> Vec<AudioUser> {
             return None;
         }
         Some(AudioUser {
-            bundle: text(process, kAudioProcessPropertyBundleID).ok()?,
+            app: text(process, kAudioProcessPropertyBundleID).ok()?,
             input,
             output,
         })
@@ -276,7 +267,7 @@ pub fn audio_users() -> Vec<AudioUser> {
     processes().into_iter().filter_map(user).collect()
 }
 
-impl CoreAudio {
+impl Devices {
     fn microphone(&self) -> Option<AudioObjectID> {
         let chosen = (self.microphone)().and_then(|id| find(&id));
         chosen.or_else(default_input)

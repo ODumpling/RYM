@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use pulldown_cmark::{Event as Mark, Options, Parser, Tag, TagEnd};
 use rym::archive::{Archive, Ended, Record, Recorder, SegmentId};
+use rym::computer;
 use rym::meeting::{Buffer, Event, HostTime, Track, Why};
 use rym::review::{self, Format, Style, Text};
 use rym::speakers::{self, Analysis, Edit, Found, Place, Speaker, SpeakerId, Turn};
@@ -231,6 +232,12 @@ fn what_is_missing_is_noted_with_its_reason() {
             .map(|note| (note.start.as_millis() as u64, note.to_string()))
             .collect()
     };
+    let computer = computer!();
+    let system = if cfg!(target_os = "macos") {
+        "This Mac"
+    } else {
+        "This computer"
+    };
     let mut expected = vec![
         (0, "The transcript is not finished from here on.".to_owned()),
         (100, "Muted the microphone for 5 s.".into()),
@@ -242,8 +249,10 @@ fn what_is_missing_is_noted_with_its_reason() {
         ),
         (
             200_100,
-            "Lost less than a second of the sound of this Mac, probably because this Mac was too busy."
-                .into(),
+            format!(
+                "Lost less than a second of the sound of {computer}, probably because {computer} was too \
+                 busy."
+            ),
         ),
     ];
     assert_eq!(said(), expected);
@@ -255,8 +264,8 @@ fn what_is_missing_is_noted_with_its_reason() {
          VALUES ('system', 200000000000, 202000000000, 0, 9, 'no memory')",
     );
     expected.remove(0);
-    let missing = "Could not transcribe 2 s of the sound of this Mac: no memory.";
-    expected.insert(2, (200_000, missing.into()));
+    let missing = format!("Could not transcribe 2 s of the sound of {computer}: no memory.");
+    expected.insert(2, (200_000, missing.clone()));
     assert_eq!(said(), expected);
 
     // They are in the text too, at their place.
@@ -266,15 +275,18 @@ fn what_is_missing_is_noted_with_its_reason() {
     );
     let text = review::text(&record, &Text::Meeting, PLAIN).unwrap();
     let body = body(&text);
-    assert_eq!(body[0], "[0:00] This Mac: One.");
+    assert_eq!(body[0], format!("[0:00] {system}: One."));
     assert_eq!(body[2], "[0:05] (Paused for 3 min 14 s.)");
     assert_eq!(body[3], format!("[3:20] ({missing})"));
-    assert_eq!(body[4], "[3:20] This Mac: Two.");
+    assert_eq!(body[4], format!("[3:20] {system}: Two."));
     let part = Text::Part(SegmentId(2)..=SegmentId(2));
     let part = review::text(&record, &part, PLAIN).unwrap();
     // All that is missing while somebody speaks, and nothing from before.
     assert_eq!(part.lines().next(), Some(&*format!("[3:20] ({missing})")));
-    assert_eq!(part.lines().nth(1), Some("[3:20] This Mac: Two."));
+    assert_eq!(
+        part.lines().nth(1),
+        Some(&*format!("[3:20] {system}: Two."))
+    );
     assert!(part.contains("Lost the microphone") && !part.contains("Paused"));
     // All lines have all of it.
     let all = Text::Part(SegmentId(1)..=SegmentId(2));
@@ -374,8 +386,11 @@ fn text_has_the_corrected_names_and_marks_what_is_not_sure() {
         "{}",
         lines[1]
     );
-    let left_out = "(Left out 1 part where the microphone only heard the loudspeakers. The same words \
-                    are here from the sound of this Mac.)";
+    let left_out = format!(
+        "(Left out 1 part where the microphone only heard the loudspeakers. The same words are here \
+         from the sound of {}.)",
+        computer!()
+    );
     assert_eq!(
         body(&whole),
         [
@@ -384,7 +399,7 @@ fn text_has_the_corrected_names_and_marks_what_is_not_sure() {
             "[0:33] Speaker 2: Bye.",
             "[0:34] Echo: Bye.",
             "[0:50] Unknown: Nobody knows who.",
-            left_out,
+            &left_out,
         ]
     );
     let bare = Style {

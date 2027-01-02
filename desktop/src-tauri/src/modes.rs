@@ -2,12 +2,12 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use objc2_foundation::NSUUID;
 use rym::context::{Access, Context, Place, Sources};
 use rym::mode::{Clean, CustomMode, Example, Mode, ModelChoice, Service};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use uuid::Uuid;
 
 use crate::apps;
 use crate::store::Store;
@@ -239,7 +239,7 @@ fn local(access: Access) -> Access {
 }
 
 fn new_id() -> String {
-    NSUUID::UUID().UUIDString().to_string()
+    Uuid::new_v4().to_string()
 }
 
 impl Modes {

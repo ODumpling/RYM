@@ -62,6 +62,11 @@ h2:focus {
   background: var(--sidebar);
 }
 
+/* The window buttons are not in the page. */
+[data-system="other"] .sidebar {
+  padding-top: 13px;
+}
+
 nav ul {
   margin: 0;
   padding: 0;

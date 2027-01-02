@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::archive::SavedMeetings;
 use crate::dictation::Dictation;
+use crate::platform;
 use crate::speaker_model;
 
 /// The name of the event with the [`MeetingId`] of a transcript or its speakers that changed.
@@ -115,8 +116,8 @@ pub fn find(
     ended: &dyn Fn() -> bool,
     heard: &mut dyn FnMut(Duration),
 ) -> Result<Outcome> {
-    // The network hears 27 s at once, and a dictation can begin meanwhile. SAFETY: it takes no pointers.
-    unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
+    // The network hears 27 s at once, and a dictation can begin meanwhile.
+    platform::step_back();
     let dictation = app.state::<Dictation>();
     let mut go_on = |time| {
         heard(time);

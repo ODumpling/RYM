@@ -9,6 +9,7 @@ import { useLive } from "../live";
 import { hasModel, useModels } from "../models";
 import type { Cloud } from "./CloudSection";
 import { RequiredModel } from "./ModelsSection";
+import { computer, isMac, tray } from "../system";
 
 /** These mirror src/mode.rs. */
 type Example = { spoken: string; written: string };
@@ -107,8 +108,7 @@ export function DictatePage({ hidden, children }: { hidden: boolean; children: R
           <h2 id="modes">Modes</h2>
           <Info label="the default mode">
             <p>
-              The selected mode is the default. You can also change it in the menu bar. A dictation
-              keeps the mode it started with.
+              {`The selected mode is the default. You can also change it in the ${tray}. A dictation keeps the mode it started with.`}
             </p>
           </Info>
         </div>
@@ -264,6 +264,15 @@ const mayUse = (model: ModelChoice, access: Access) =>
 /** Takes back the permission to send a text. */
 const local = (access: Access) => (access === "remote" ? "local" : access);
 
+/** What happens with the extra text. Linux does not tell what is selected. */
+function describeContext(model: ModelChoice) {
+  const [them, passwords] = isMac ? ["them", " It never reads password fields."] : ["it", ""];
+  if (model === "off") return `RYM reads ${isMac ? "neither" : "nothing"} while this mode has no language model.`;
+  const service = serviceOf(model);
+  const use = service ? `sends ${them} to ${service.name} with your words` : `processes ${them} on ${computer}`;
+  return `RYM reads ${them} only when you dictate in this mode, ${use} and does not save ${them}.${passwords}`;
+}
+
 function Editor(props: {
   draft: Draft;
   hasLocalModel: boolean;
@@ -318,7 +327,7 @@ function Editor(props: {
           onChange={(e) => choose(e.target.value as ModelChoice)}
         >
           <option value="off">None</option>
-          <option value="local">On this Mac</option>
+          <option value="local">{`On ${computer}`}</option>
           {Object.entries(services).map(([id, { name }]) => (
             <option key={id} value={id}>
               {name}
@@ -330,7 +339,9 @@ function Editor(props: {
         {model === "off" && <p>This mode pastes the plain transcript.</p>}
         {model === "local" && (
           <>
-            <p>Your words stay on this Mac.</p>
+            <p>
+              {`Your words stay on ${computer}.`}
+            </p>
             {!hasLocalModel && <RequiredModel purpose="formatting" />}
           </>
         )}
@@ -408,14 +419,16 @@ function Editor(props: {
             ? `Extra text this mode may send to ${service.name}`
             : "Extra text this mode may read"}
         </legend>
-        <Source
-          name="Selected text"
-          model={model}
-          access={context.selected_text}
-          change={(selected_text) => setContext({ ...context, selected_text })}
-        >
-          What is selected when you start to speak, so that you can say “make this shorter”.
-        </Source>
+        {isMac && (
+          <Source
+            name="Selected text"
+            model={model}
+            access={context.selected_text}
+            change={(selected_text) => setContext({ ...context, selected_text })}
+          >
+            What is selected when you start to speak, so that you can say “make this shorter”.
+          </Source>
+        )}
         <Source
           name="Clipboard"
           model={model}
@@ -425,19 +438,10 @@ function Editor(props: {
           The text that you copied last.
         </Source>
         <div id="about-context">
-          <p>
-            {model === "off" && "RYM reads neither while this mode has no language model."}
-            {model === "local" &&
-              "RYM reads them only when you dictate in this mode, processes them on this Mac and " +
-                "does not save them. It never reads password fields."}
-            {service &&
-              `RYM reads them only when you dictate in this mode, sends them to ${service.name} with ` +
-                "your words and does not save them. It never reads password fields."}
-          </p>
+          <p>{describeContext(model)}</p>
           {model !== "off" && (
             <p>
-              Text that you select or copy can change the result. Check the result if you did not
-              write that text yourself.
+              {`Text that you ${isMac ? "select or " : ""}copy can change the result. Check the result if you did not write that text yourself.`}
             </p>
           )}
         </div>

@@ -92,27 +92,32 @@ mod tests {
     }
 
     fn answers<const N: usize>(events: [KeyEvent; N]) -> [Option<Answer>; N] {
-        let shortcuts = Shortcuts::new(key("Right Option"), Some(key("Fn"))).unwrap();
+        let shortcuts = Shortcuts::new(key("Right Shift"), Some(key("Left Control"))).unwrap();
         let mut presses = Presses::default();
         events.map(|event| presses.on(shortcuts, event))
     }
 
     #[test]
     fn a_hold_is_answered_at_once_and_its_release_changes_nothing() {
-        let hold = [down("Right Option"), up("Right Option")];
+        let hold = [down("Right Shift"), up("Right Shift")];
         assert_eq!(answers(hold), [Some(Show), None]);
     }
 
     #[test]
     fn each_use_of_the_hands_free_key_is_a_new_attempt() {
-        let taps = [down("Fn"), up("Fn"), down("Fn"), up("Fn")];
+        let taps = [
+            down("Left Control"),
+            up("Left Control"),
+            down("Left Control"),
+            up("Left Control"),
+        ];
         assert_eq!(answers(taps), [None, Some(Show), None, Some(Show)]);
     }
 
     #[test]
     fn a_combination_or_escape_withdraws_the_answer_once() {
         for other in [KeyEvent::Other, KeyEvent::Escape, down("Left Shift")] {
-            let typed = [down("Right Option"), other, other, up("Right Option")];
+            let typed = [down("Right Shift"), other, other, up("Right Shift")];
             assert_eq!(
                 answers(typed),
                 [Some(Show), Some(Withdraw), None, None],
@@ -124,8 +129,8 @@ mod tests {
     #[test]
     fn typing_after_the_release_leaves_the_answer() {
         let typed = [
-            down("Right Option"),
-            up("Right Option"),
+            down("Right Shift"),
+            up("Right Shift"),
             KeyEvent::Other,
             KeyEvent::Escape,
         ];

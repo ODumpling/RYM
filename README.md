@@ -1,6 +1,6 @@
 # <img src="assets/logo.png" width="360" alt="RYM: Run Your Mouth">
 
-Offline dictation for macOS, and [in a terminal on Linux](#linux). Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Speech recognition is always on your computer, and audio never leaves it. Text leaves it only if you add a key for [Anthropic, OpenAI or Google](#cloud-models) and choose that service for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
+Offline dictation for macOS and [Linux](#linux). Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Speech recognition is always on your computer, and audio never leaves it. Text leaves it only if you add a key for [Anthropic, OpenAI or Google](#cloud-models) and choose that service for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
 
 Created in [T3 Code](https://t3.codes).
 
@@ -352,20 +352,39 @@ The text goes to the field that had focus when the hold began. If the focus has 
 
 ## Linux
 
-The [command-line tool](#run-in-a-terminal) works on Linux with Wayland. The app does not run there yet.
+The app and the [command-line tool](#run-in-a-terminal) work on Linux with Wayland. The rest of this page is about a Mac. It holds on Linux too, unless it says otherwise here.
 
-It needs a desktop with the protocols of wlroots, such as Hyprland or Sway. It was tested on Sway, with GTK 3 and 4, Chromium, foot and an X11 app. On GNOME, KDE and X11, `rym transcribe` works, and `rym run` says what is missing.
+They need a desktop with the protocols of wlroots, such as Hyprland or Sway. They were tested on Sway, with GTK 3 and 4, Chromium, foot and an X11 app. On GNOME, KDE and X11, the app says that it cannot paste, `rym transcribe` works, and `rym run` says what is missing.
 
-1. Install Rust, `cmake`, `clang`, `pkg-config` and the headers of ALSA (`alsa-lib` on Arch, `libasound2-dev` on Ubuntu). Then run `cargo build --release`.
-2. Put a model in `~/.local/share/rym/models`. Without `--model`, `rym` uses `ggml-large-v3-turbo-q5_0.bin`, which is slow without a GPU, and RYM does not use one on Linux yet. On an Intel i5-6500T with 4 cores, a 4.8 s clip took about 50 s with it and 2.4 s with `ggml-base.en.bin`.
-3. Allow yourself to read the keyboard with `sudo usermod -aG input $USER`, then log out and in. Wayland tells an app nothing about keys outside its windows, so RYM reads them from the kernel. Every program that you run can then do that too, and see what you type.
-4. Hold Right Control to dictate: `target/release/rym run --model ~/.local/share/rym/models/ggml-base.en.bin`.
+1. Install Rust, Node 22.12 or later, and the libraries. There is no download to install yet.
+
+   ```sh
+   # Arch
+   sudo pacman -S --needed curl cmake clang pkgconf alsa-lib dbus webkit2gtk-4.1 gtk-layer-shell libayatana-appindicator
+   # Ubuntu
+   sudo apt install curl cmake clang pkg-config libasound2-dev libclang-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev libayatana-appindicator3-1
+   ```
+
+2. Run `scripts/install-linux.sh`. It builds the app and installs it in `~/.local`, for you alone. Run it again to update, or with `--remove` to remove the app.
+3. Open RYM from your app launcher, and get a speech model. RYM does not use a GPU on Linux yet, so take a small one. On an Intel i5-6500T with 4 cores, a 4.8 s clip took about 50 s with `ggml-large-v3-turbo-q5_0.bin` and 2.4 s with `ggml-base.en.bin`.
+4. Choose Allow at Keyboard, then restart the computer. This adds you to the group `input`, as `sudo usermod -aG input $USER` does. Wayland tells an app nothing about keys outside its windows, so RYM reads them from the kernel. Every program that you run can then do that too, and see what you type.
+5. Hold Right Control to dictate.
+
+For the command-line tool alone, `cargo build --release` needs neither Node nor WebKitGTK and gtk-layer-shell.
 
 What is different from a Mac:
 
 - RYM knows the window that has the focus, but not the field. It pastes nothing if the window changed, but it cannot tell a password field.
 - A paste counts as confirmed once an app has taken the text from the clipboard.
 - An X11 app that runs on Wayland gets the text beside the selected text, not in its place.
+- The menu of RYM is in the tray of your bar. Without a tray, open RYM again to get its window.
+- The app does not update itself.
+- The buttons of the overlay have no keys.
+- The window of a meeting moves once you let go of it.
+- The API keys for [cloud models](#cloud-models) are in the keyring of your desktop, such as GNOME Keyring or KWallet. Without one, RYM cannot save a key.
+- RYM can [record calls by itself](#record-calls-automatically) in Slack and in teams-for-linux, because Microsoft has no Teams for Linux.
+- A mode can read what you copied last, but not what is selected.
+- The data is in `~/.local/share/rym`.
 - `rym type` is missing.
 
 ## Permissions
@@ -491,7 +510,7 @@ It also needs the speaker model and the language model. It presses keys and play
 
 ### On Linux
 
-`scripts/linux-test.sh` pastes into real apps, and `scripts/linux-dictation-test.sh` makes whole dictations with a virtual keyboard and microphone. Both use a desktop of their own without a screen, and leave yours alone. `scripts/check-systems.sh` checks that the code still compiles for macOS and Linux, on either of them.
+`scripts/linux-test.sh` pastes into real apps, and `scripts/linux-dictation-test.sh` makes whole dictations with a virtual keyboard and microphone. `MODEL=path scripts/linux-app-test.sh` does the same with the app: its first start, its menu, a dictation with the overlay, and a meeting. `scripts/linux-sound-test.sh` pauses and mutes players, and finds the app that has a call. All of them use a desktop and sound of their own, without a screen, and leave yours alone. `scripts/check-systems.sh` checks that the code still compiles for macOS and Linux, on either of them.
 
 ## Known limits
 

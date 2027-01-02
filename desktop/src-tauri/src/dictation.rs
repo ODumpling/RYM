@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
 use rym::audio::{self, Clip, Microphone, Source};
 use rym::claim::Claim;
 use rym::context;
@@ -29,7 +28,7 @@ use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
 use crate::vocabulary::Vocabulary;
-use crate::{early, microphone, overlay, permissions, place, preview, tray};
+use crate::{early, microphone, overlay, permissions, place, platform, preview, tray};
 
 /// Emitted to every window with the new [`Status`].
 const STATUS_EVENT: &str = "status";
@@ -92,8 +91,7 @@ impl Dictation {
         }
     }
 
-    /// Releases the microphone and the hotkey before the app exits. Call it on the main
-    /// thread. It keeps the run loop going, because a delivery needs it.
+    /// Releases the microphone and the hotkey before the app exits. Call it on the main thread.
     pub fn release(&self) {
         loop {
             match &mut *self.phase() {
@@ -104,8 +102,7 @@ impl Dictation {
                     return;
                 }
             }
-            let slice = Duration::from_millis(20);
-            CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, slice, true);
+            platform::wait(Duration::from_millis(20));
         }
     }
 }

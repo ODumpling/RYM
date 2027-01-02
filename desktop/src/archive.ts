@@ -1,4 +1,5 @@
 import { useLive } from "./live";
+import { computer } from "./system";
 
 /** Mirrors `View` in src-tauri/src/archive.rs. */
 export type Archive = {
@@ -36,5 +37,5 @@ export const useArchive = () => useLive<Archive>("archive");
 /** What becomes of a meeting that records now. */
 export const saved = ({ keepAudio }: Archive) =>
   keepAudio
-    ? "RYM saves the audio and the transcript on this Mac."
-    : "RYM saves the transcript on this Mac, and deletes the audio once all of it is transcribed.";
+    ? `RYM saves the audio and the transcript on ${computer}.`
+    : `RYM saves the transcript on ${computer}, and deletes the audio once all of it is transcribed.`;

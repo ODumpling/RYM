@@ -396,9 +396,12 @@ impl Item {
 }
 
 /// What the user must know about every summary.
-pub const CAUTION: &str = "A language model on this Mac wrote this, and it makes mistakes. RYM only looks \
-                           for its names, dates and numbers in the linked lines. So check also what has no \
-                           warning.";
+pub const CAUTION: &str = concat!(
+    "A language model on ",
+    computer!(),
+    " wrote this, and it makes mistakes. RYM only looks for its names, dates and numbers in the linked \
+     lines. So check also what has no warning."
+);
 
 pub const OUTDATED: &str =
     "The transcript or its speakers have changed since this summary was written.";

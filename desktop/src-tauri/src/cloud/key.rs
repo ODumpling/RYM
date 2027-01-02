@@ -1,13 +1,10 @@
-//! The user's API key in the keychain, and nowhere else.
+//! The user's API key, in the keychain of the system and nowhere else.
 
-use anyhow::{Result, bail};
-use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
-use security_framework::passwords;
+use anyhow::Result;
+
+use crate::platform::keychain;
 
 const ACCOUNT: &str = "API key";
-
-/// `errSecItemNotFound`
-const NOT_FOUND: i32 = -25300;
 
 /// Has no `Debug`, so that it cannot get into a log.
 pub struct Key(String);
@@ -26,52 +23,29 @@ impl Key {
     }
 }
 
-/// The item in the keychain. Its service is the name that the user sees in Keychain Access.
+/// Where the system keeps the key. This is the name that the user sees there.
 pub struct Item<'a>(pub &'a str);
 
 impl Item<'_> {
-    /// Does not read the key, so macOS has nothing to ask the user.
+    /// Does not read the key, so the system has nothing to ask the user.
     pub fn exists(&self) -> bool {
-        let found = ItemSearchOptions::new()
-            .class(ItemClass::generic_password())
-            .service(self.0)
-            .account(ACCOUNT)
-            .load_attributes(true)
-            .limit(Limit::Max(1))
-            .search();
-        found.is_ok_and(|found| !found.is_empty())
+        keychain::exists(self.0, ACCOUNT)
     }
 
-    /// `None` if there is no key. macOS can ask the user first, so do not call it on the main thread.
+    /// `None` if there is no key. The system can ask the user first, so do not call it on the main
+    /// thread.
     pub fn read(&self) -> Result<Option<Key>> {
-        match passwords::get_generic_password(self.0, ACCOUNT) {
-            Ok(key) => Ok(String::from_utf8(key).ok().and_then(|key| Key::parse(&key))),
-            Err(error) if error.code() == NOT_FOUND => Ok(None),
-            Err(error) => bail!(
-                "RYM cannot read your API key from the keychain (error {}).",
-                error.code()
-            ),
-        }
+        let key = keychain::read(self.0, ACCOUNT)?;
+        Ok(key.and_then(|key| Key::parse(&String::from_utf8(key).ok()?)))
     }
 
     /// Replaces the present key.
     pub fn save(&self, key: &Key) -> Result<()> {
-        passwords::set_generic_password(self.0, ACCOUNT, key.0.as_bytes()).or_else(|error| {
-            bail!(
-                "RYM cannot save the API key in the keychain (error {}).",
-                error.code()
-            )
-        })
+        keychain::save(self.0, ACCOUNT, key.0.as_bytes())
     }
 
     pub fn delete(&self) -> Result<()> {
-        match passwords::delete_generic_password(self.0, ACCOUNT) {
-            Err(error) if error.code() != NOT_FOUND => bail!(
-                "RYM cannot remove the API key from the keychain (error {}).",
-                error.code()
-            ),
-            _ => Ok(()),
-        }
+        keychain::delete(self.0, ACCOUNT)
     }
 }
 

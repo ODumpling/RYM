@@ -1,7 +1,7 @@
 //! Records the calls in Teams and Slack by itself, if the user wants that.
 //!
-//! An app that uses the microphone and plays sound at the same time has a call. macOS says which apps
-//! do, without a permission and without any sound.
+//! An app that uses the microphone and plays sound at the same time has a call. The system says which
+//! apps do, without a permission and without any sound.
 
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::meeting::{self, Meetings};
 use crate::permissions::{self, Access, Permission};
+use crate::platform::CALL_APPS;
 use crate::store::Store;
 use crate::{archive, place};
 
@@ -25,12 +26,6 @@ const PACE: Duration = Duration::from_secs(1);
 const BEGIN: Duration = Duration::from_secs(3);
 /// A call is over after this long with neither. It can lose both for a moment, such as with a new headset.
 const END: Duration = Duration::from_secs(10);
-
-/// The bundle identifiers of each app. Its helpers have longer ones, which begin the same.
-const APPS: [&[&str]; 2] = [
-    &["com.microsoft.teams2", "com.microsoft.teams"],
-    &["com.tinyspeck.slackmacgap"],
-];
 
 pub struct Calls {
     store: Store,
@@ -73,12 +68,12 @@ struct Use {
     output: bool,
 }
 
-/// Each of [`APPS`], with all of its helpers together.
-fn uses(users: &[AudioUser]) -> [Use; APPS.len()] {
-    APPS.map(|bundles| {
+/// Each of [`CALL_APPS`], with all of its helpers together, which have longer names that begin the same.
+fn uses(users: &[AudioUser]) -> [Use; CALL_APPS.len()] {
+    CALL_APPS.map(|names| {
         let is_part = |user: &&AudioUser| {
-            bundles.iter().any(|bundle| {
-                let rest = user.bundle.strip_prefix(bundle);
+            names.iter().any(|name| {
+                let rest = user.app.strip_prefix(name);
                 rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
             })
         };
@@ -90,7 +85,7 @@ fn uses(users: &[AudioUser]) -> [Use; APPS.len()] {
     })
 }
 
-/// An app is its index in [`APPS`].
+/// An app is its index in [`CALL_APPS`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Line {
     #[default]
@@ -233,21 +228,18 @@ mod tests {
 
     #[test]
     fn the_helpers_of_an_app_count_as_the_app() {
-        let user = |bundle: &str, input, output| AudioUser {
-            bundle: bundle.into(),
-            input,
-            output,
-        };
-        let teams = [
-            user("com.microsoft.teams2.modulehost", true, false),
-            user("com.microsoft.teams2", false, true),
+        let [teams, slack] = CALL_APPS.map(|names| names[0]);
+        let user = |app: String, input, output| AudioUser { app, input, output };
+        let both = [
+            user(format!("{teams}.modulehost"), true, false),
+            user(teams.into(), false, true),
         ];
-        assert_eq!(uses(&teams), [BOTH, NOTHING]);
-        let slack = [user("com.tinyspeck.slackmacgap.helper", true, true)];
-        assert_eq!(uses(&slack), [NOTHING, BOTH]);
+        assert_eq!(uses(&both), [BOTH, NOTHING]);
+        let helper = [user(format!("{slack}.helper"), true, true)];
+        assert_eq!(uses(&helper), [NOTHING, BOTH]);
         let others = [
-            user("com.google.Chrome.helper", true, true),
-            user("com.microsoft.teamsters", true, true),
+            user("com.google.Chrome.helper".into(), true, true),
+            user(format!("{teams}ters"), true, true),
         ];
         assert_eq!(uses(&others), [NOTHING, NOTHING]);
     }

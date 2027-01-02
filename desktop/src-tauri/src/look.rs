@@ -20,7 +20,7 @@ pub struct LookSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct Look {
     theme: Theme,
-    /// Only for Horizon. `None` is ink, which depends on whether the Mac is light or dark.
+    /// Only for Horizon. `None` is ink, which depends on whether the system is light or dark.
     colors: Option<Colors>,
     /// Whether Horizon shows the ear.
     ear: bool,

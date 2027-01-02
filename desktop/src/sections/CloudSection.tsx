@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 import { type Service, services } from "../cloud";
 import { useLive } from "../live";
+import { isMac } from "../system";
 
 /** Mirrors `View` in src-tauri/src/cloud.rs. It never has the key. */
 export type Cloud = {
@@ -93,7 +94,7 @@ function describe({ service, hasKey, checking, note }: Cloud) {
   const { name } = services[service];
   if (checking) return `Asking ${name} about the API key…`;
   const key = hasKey
-    ? `Your API key for ${name} is in the keychain of this Mac.`
+    ? `Your API key for ${name} is in the ${isMac ? "keychain of this Mac" : "keyring of this computer"}.`
     : `RYM has no API key for ${name}.`;
   return note ? `${note} ${key}` : key;
 }

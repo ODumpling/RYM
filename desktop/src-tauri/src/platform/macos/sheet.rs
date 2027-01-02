@@ -9,7 +9,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::WebviewWindow;
 
-use super::Api;
+use crate::cloud::Api;
 
 /// Call it on the main thread. `entered` gets what the user typed, unless they cancel.
 pub fn ask(window: &WebviewWindow, api: &Api, entered: impl Fn(String) + 'static) -> Result<()> {

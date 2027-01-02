@@ -11,6 +11,7 @@ import {
   type Purpose,
   useModels,
 } from "../models";
+import { computer } from "../system";
 
 export const purposes: Record<
   Purpose,
@@ -60,7 +61,9 @@ export function ModelsSection() {
         <h2 id="models" tabIndex={-1}>
           Models
         </h2>
-        <p>They run on this Mac. RYM uses the internet only to download one.</p>
+        <p>
+          {`They run on ${computer}. RYM uses the internet only to download one.`}
+        </p>
         <div className="group">
           <button
             className="way"

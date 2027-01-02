@@ -5,10 +5,9 @@
 
 mod anthropic;
 mod google;
-mod http;
+pub mod http;
 mod key;
 mod openai;
-mod sheet;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +17,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use rym::computer;
 use rym::context::{self, Place};
 use rym::format::Provider;
 use rym::mode::{CustomMode, Service};
@@ -28,6 +28,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::formatting::Prompt;
 use crate::modes::Modes;
+use crate::platform::sheet;
 use http::{Failure, Reply};
 use key::{Item, Key};
 
@@ -50,8 +51,8 @@ const KEYS: [(Service, &str); 5] = [
 const CHECK: Duration = Duration::from_secs(15);
 
 /// What differs between the services. Each has one in its own file.
-struct Api {
-    name: &'static str,
+pub struct Api {
+    pub name: &'static str,
     /// The name of the model for the user.
     model: &'static str,
     url: &'static str,
@@ -61,9 +62,9 @@ struct Api {
     /// The name of the item in the keychain.
     item: &'static str,
     /// Where the user manages the account, and the address to make a key.
-    console: &'static str,
-    keys: &'static str,
-    placeholder: &'static str,
+    pub console: &'static str,
+    pub keys: &'static str,
+    pub placeholder: &'static str,
     /// What can help if the service refuses a request, or a key.
     advice: &'static str,
     key_advice: &'static str,
@@ -285,7 +286,7 @@ impl From<Failure> for Problem {
 }
 
 impl Problem {
-    fn with(status: isize) -> Self {
+    fn with(status: u16) -> Self {
         match status {
             400 => Self::Refused,
             401 => Self::WrongKey,
@@ -479,7 +480,10 @@ pub fn remove_cloud_key(window: WebviewWindow, service: Service) {
             "Modes that use {name} stop working until you add another key. To make this key \
              useless everywhere, also delete it in {console}."
         ))
-        .title(format!("Remove the API key for {name} from this Mac?"))
+        .title(format!(
+            "Remove the API key for {name} from {}?",
+            computer!()
+        ))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Remove Key".into(),

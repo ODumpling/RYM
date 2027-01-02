@@ -247,6 +247,11 @@ select {
   font: inherit;
 }
 
+/* GTK draws it with more space around the text. */
+[data-system="other"] select {
+  height: 30px;
+}
+
 /* Lines up with the field, below its label. */
 .beside-field {
   margin-top: 22px;

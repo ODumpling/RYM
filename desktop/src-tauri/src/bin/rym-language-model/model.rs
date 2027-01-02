@@ -203,9 +203,10 @@ fn inspect(path: &Path) -> Result<LlamaBackend, Problem> {
     unsafe { llama_cpp_sys_2::llama_log_set(Some(note), std::ptr::null_mut()) };
     let backend = LlamaBackend::init().map_err(|_| Problem::Failed)?;
     let needed = path.metadata().map_or(0, |file| file.len()) + OVERHEAD;
+    // Without a GPU, the model has the memory of the computer.
     let limit = list_llama_ggml_backend_devices()
         .into_iter()
-        .find(|device| device.device_type != LlamaBackendDeviceType::Cpu)
+        .min_by_key(|device| device.device_type == LlamaBackendDeviceType::Cpu)
         .map_or(u64::MAX, |device| device.memory_total as u64);
     if needed > limit {
         return Err(Problem::TooLarge { needed, limit });

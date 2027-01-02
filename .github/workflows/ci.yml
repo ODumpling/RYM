@@ -53,3 +53,23 @@ jobs:
       - run: cargo test --release -p rym-mcp --tests
       - run: scripts/linux-test.sh
       - run: scripts/linux-sound-test.sh
+
+  # With a job of its own, because it builds two more engines for models.
+  linux-app:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup default stable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: >
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends
+          libasound2-dev libclang-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev
+          libayatana-appindicator3-1
+      - run: scripts/install-linux.sh
+      - run: cargo test --release -p rym-desktop
+      - run: |
+          mkdir -p /tmp/small/mounted
+          sudo mount -t tmpfs -o size=8m,mode=777 tmpfs /tmp/small/mounted
+          SMALL_DISK=/tmp/small cargo test --release -p rym-desktop --bin rym-desktop -- --ignored full_disk

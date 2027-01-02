@@ -10,17 +10,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use dispatch2::MainThreadBound;
-use objc2::MainThreadMarker;
 use rym::archive::{Ended, Room};
-use rym::meeting::{self, CoreAudio, Event, Events, Track};
+use rym::meeting::{self, Devices, Event, Events, Track};
 use serde::Serialize;
-use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::archive::{self, Recording};
-use crate::panel::{self, Panel, Place};
 use crate::permissions::{self, Access, Permission};
+use crate::platform::Place;
+use crate::platform::panel::{self, Panel};
 use crate::{dictation, microphone, place};
 
 use self::dump::Dump;
@@ -101,20 +99,12 @@ pub struct Sound {
     system: f32,
 }
 
-pub struct Window(MainThreadBound<Panel>);
+pub struct Window(Panel);
 
 /// Call it on the main thread.
 pub fn create(app: &AppHandle) -> Result<()> {
-    let main = MainThreadMarker::new().context("not on the main thread")?;
-    let page = WebviewUrl::App("meeting.html".into());
-    let window = WebviewWindowBuilder::new(app, MEETING, page)
-        .visible(false)
-        .focused(false)
-        .accept_first_mouse(true)
-        .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .build()?;
-    let panel = Panel::adopt(&window, "RYM Meeting", Place::Corner, main)?;
-    app.manage(Window(MainThreadBound::new(panel, main)));
+    let panel = Panel::new(app, MEETING, "meeting.html", "RYM Meeting", Place::Corner)?;
+    app.manage(Window(panel));
     Ok(())
 }
 
@@ -327,7 +317,7 @@ fn open(app: &AppHandle, by_call: bool) -> Result<Option<(Events, Recording)>> {
     }
     let recording = archive::record(app)?;
     let handle = app.clone();
-    let inputs = CoreAudio {
+    let inputs = Devices {
         microphone: Box::new(move || microphone::chosen(&handle)),
     };
     let (meeting, events) = meeting::Meeting::start(Box::new(inputs), tracks);
@@ -349,7 +339,7 @@ fn open(app: &AppHandle, by_call: bool) -> Result<Option<(Events, Recording)>> {
     drop(inner);
     recording.follow(app);
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || handle.state::<Window>().panel().aim());
+    let _ = app.run_on_main_thread(move || handle.state::<Window>().0.aim());
     publish(app);
     Ok(Some((events, recording)))
 }
@@ -426,19 +416,12 @@ fn publish(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || {
         let view = handle.state::<Meetings>().view();
         if matches!(view.stage, Stage::Idle | Stage::Starting) {
-            handle.state::<Window>().panel().hide();
+            handle.state::<Window>().0.hide();
         }
         let _ = handle.emit(MEETING, view);
     });
     // The menu bar shows both.
     dictation::publish(app);
-}
-
-impl Window {
-    fn panel(&self) -> &Panel {
-        let main = MainThreadMarker::new().expect("the window changes on the main thread");
-        self.0.get(main)
-    }
 }
 
 #[tauri::command]
@@ -483,12 +466,12 @@ pub fn meeting_sound(meetings: State<Meetings>) -> Option<Sound> {
 #[tauri::command]
 pub fn meeting_drawn(meetings: State<Meetings>, window: State<Window>, width: f64, height: f64) {
     if matches!(meetings.view().stage, Stage::Recording | Stage::Paused) {
-        window.panel().show(width, height, true);
+        window.0.show(width, height, true);
     }
 }
 
 /// The user drags the window.
 #[tauri::command]
 pub fn meeting_shifted(window: State<Window>, right: f64, down: f64) {
-    window.panel().shift(right, down);
+    window.0.shift(right, down);
 }

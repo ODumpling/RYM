@@ -3,26 +3,25 @@
 //! The engine's events change [`Takes`]. The page draws the view and reports its size, and only
 //! then does the panel show it, so that the panel never shows what the page drew before.
 
-mod keys;
+pub mod keys;
 mod takes;
 
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use dispatch2::MainThreadBound;
-use objc2::MainThreadMarker;
+use anyhow::Result;
 use rym::engine::{Event, TakeId};
 use rym::paste;
 use serde::Serialize;
-use tauri::utils::config::{BackgroundThrottlingPolicy, Color};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::modes::Modes;
-use crate::panel::{self, Panel, Place};
+use crate::platform::Place;
+use crate::platform::overlay_keys::Keys;
+use crate::platform::panel::{self, Panel};
 
-use self::keys::{Key, Keys};
+use self::keys::Key;
 use self::takes::{Takes, View};
 
 /// The window, and the event it gets with each new [`Shown`].
@@ -39,7 +38,7 @@ pub struct Overlay {
     takes: Mutex<Takes>,
     shown: Mutex<Shown>,
     keys: Mutex<Keys>,
-    panel: MainThreadBound<Panel>,
+    panel: Panel,
 }
 
 /// The view on the page.
@@ -66,17 +65,7 @@ pub struct Sound {
 
 /// Call it on the main thread.
 pub fn create(app: &AppHandle) -> Result<()> {
-    let main = MainThreadMarker::new().context("not on the main thread")?;
-    let page = WebviewUrl::App("overlay.html".into());
-    let window = WebviewWindowBuilder::new(app, OVERLAY, page)
-        .visible(false)
-        .focused(false)
-        .accept_first_mouse(true)
-        .background_color(Color(0, 0, 0, 0))
-        // macOS suspends a page that nobody has seen for some minutes.
-        .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .build()?;
-    let panel = Panel::adopt(&window, "RYM Dictation", Place::Bottom, main)?;
+    let panel = Panel::new(app, OVERLAY, "overlay.html", "RYM Dictation", Place::Bottom)?;
     let handle = app.clone();
     let keys = Keys::new(move |key| {
         let take = handle.state::<Overlay>().shown().take;
@@ -97,7 +86,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
             keys: Vec::new(),
         }),
         keys: Mutex::new(keys),
-        panel: MainThreadBound::new(panel, main),
+        panel,
     });
     Ok(())
 }
@@ -143,7 +132,7 @@ pub fn overlay_drawn(overlay: State<Overlay>, id: u64, width: f64, height: f64) 
     let shown = overlay.shown();
     if shown.id == id && shown.view != View::Hidden {
         let clickable = matches!(shown.view, View::Notice { .. });
-        overlay.panel().show(width, height, clickable);
+        overlay.panel.show(width, height, clickable);
     }
 }
 
@@ -193,15 +182,15 @@ fn update(app: &AppHandle) {
             return;
         }
         if shown.take != take {
-            overlay.panel().aim();
+            overlay.panel.aim();
         }
-        let keys = overlay.keys.lock().unwrap().follow(&view);
+        let keys = overlay.keys.lock().unwrap().follow(keys::keys_of(&view));
         *shown = Shown {
             id: shown.id + 1,
             take,
             view,
             mode,
-            room: overlay.panel().room(),
+            room: overlay.panel.room(),
             keys,
         };
         shown.clone()
@@ -209,7 +198,7 @@ fn update(app: &AppHandle) {
     let _ = app.emit_to(OVERLAY, OVERLAY, &shown);
     match &shown.view {
         View::Hidden => {
-            overlay.panel().let_clicks_through();
+            overlay.panel.let_clicks_through();
             hide(app, shown.id);
         }
         View::Notice {
@@ -241,7 +230,7 @@ fn hide(app: &AppHandle, id: u64) {
         let _ = app.run_on_main_thread(move || {
             let overlay = handle.state::<Overlay>();
             if overlay.shown().id == id {
-                overlay.panel().hide();
+                overlay.panel.hide();
             }
         });
     });
@@ -251,7 +240,7 @@ fn hide(app: &AppHandle, id: u64) {
 /// happens to rest there does not count.
 fn expire(app: &AppHandle, id: u64, time: Duration) {
     let app = app.clone();
-    let mouse = panel::mouse();
+    let mouse = app.state::<Overlay>().panel.mouse();
     thread::spawn(move || {
         thread::sleep(time);
         let handle = app.clone();
@@ -260,7 +249,8 @@ fn expire(app: &AppHandle, id: u64, time: Duration) {
             if overlay.shown().id != id {
                 return;
             }
-            if panel::mouse() != mouse && overlay.panel().has_mouse() {
+            let now = overlay.panel.mouse();
+            if now.is_on_panel && now.at != mouse.at {
                 return expire(&handle, id, STAY);
             }
             overlay.takes().expire();
@@ -276,10 +266,5 @@ impl Overlay {
 
     fn shown(&self) -> MutexGuard<'_, Shown> {
         self.shown.lock().unwrap()
-    }
-
-    fn panel(&self) -> &Panel {
-        let main = MainThreadMarker::new().expect("the overlay changes on the main thread");
-        self.panel.get(main)
     }
 }

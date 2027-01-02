@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 pub mod audio;
+pub mod devices;
 pub mod hotkey;
 pub mod keys;
 pub mod matrix;

@@ -24,7 +24,18 @@ use self::timeline::{Piece, Timeline};
 use crate::audio::Clip;
 use crate::engine::caught;
 #[cfg(target_os = "macos")]
-pub use crate::platform::core_audio::{AudioUser, CoreAudio, ask_for_system_audio, audio_users};
+pub use crate::platform::devices::ask_for_system_audio;
+pub use crate::platform::devices::{Devices, audio_users};
+
+/// An app that uses sound now, or a part of one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioUser {
+    /// Its bundle identifier on a Mac, where a helper of an app has its own. Elsewhere the name of the
+    /// program.
+    pub app: String,
+    pub input: bool,
+    pub output: bool,
+}
 
 /// Nanoseconds on the clock that the system stamps the sound of every device with. It starts with the
 /// computer, and stands still while that sleeps. On a Mac, it is `mach_absolute_time`.

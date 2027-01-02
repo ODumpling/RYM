@@ -320,7 +320,11 @@ impl Takes {
             ),
             Notice::NoSpeech => (
                 "No speech heard",
-                "If you spoke, check the microphone in System Settings > Sound.",
+                if cfg!(target_os = "macos") {
+                    "If you spoke, check the microphone in System Settings > Sound."
+                } else {
+                    "If you spoke, check the microphone in the sound settings."
+                },
             ),
             Notice::OnlyFiller => (
                 "Nothing to paste",

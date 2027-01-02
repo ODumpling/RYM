@@ -14,6 +14,7 @@ use anyhow::{Result, bail};
 use rym::archive::{
     Archive, Ended, Heard, MeetingId, Record, Recorder, Room, State as Saved, Step, Transcript,
 };
+use rym::computer;
 use rym::live::Segment;
 use rym::meeting::{Event, HostTime};
 use rym::review;
@@ -334,15 +335,16 @@ pub fn explain(app: &AppHandle, place: &'static str, agree: &str) -> bool {
         let _ = shown.send(());
     });
     let _ = is_shown.recv();
+    let computer = computer!();
     let mut question = app
         .dialog()
         .message(format!(
-            "RYM records your microphone and what you hear on this Mac, and writes a transcript. Both \
-             stay on this Mac. An hour of audio takes about {} MB.\n\n{audio} You can change that in \
+            "RYM records your microphone and what you hear on {computer}, and writes a transcript. Both \
+             stay on {computer}. An hour of audio takes about {} MB.\n\n{audio} You can change that in \
              Settings, and delete each meeting in Meetings.\n\nAsk the others before you record them.",
             Room::BYTES_PER_SECOND * 3600 / 1_000_000,
         ))
-        .title("RYM saves meetings on this Mac")
+        .title(concat!("RYM saves meetings on ", computer!()))
         .buttons(MessageDialogButtons::OkCancelCustom(
             agree.into(),
             "Cancel".into(),

@@ -403,11 +403,11 @@ fn a_request_has_only_what_the_mode_may_send() {
             .map(|(name, _)| name.to_lowercase())
             .collect();
         names.sort();
+        // macOS adds these by itself.
+        names.retain(|name| !["accept-encoding", "connection"].contains(&name.as_str()));
         let mut expected_names = vec![
             "accept",
-            "accept-encoding",
             "accept-language",
-            "connection",
             "content-length",
             "content-type",
             "host",

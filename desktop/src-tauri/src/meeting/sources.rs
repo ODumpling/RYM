@@ -1,5 +1,6 @@
 //! What the user sees about each track of a meeting.
 
+use rym::computer;
 use rym::meeting::{Event, Track, Why};
 use serde::Serialize;
 
@@ -104,7 +105,10 @@ impl Sources {
                     format!("Not recorded: {problem}. RYM keeps trying."),
                 ),
             },
-            _ if track == Track::System => (State::Recording, "What you hear on this Mac".into()),
+            _ if track == Track::System => (
+                State::Recording,
+                concat!("What you hear on ", computer!()).into(),
+            ),
             _ => (State::Recording, source.input.clone()),
         };
         source.check_permission = state == State::Silent && source.in_doubt;

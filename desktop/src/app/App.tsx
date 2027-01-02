@@ -12,6 +12,7 @@ import { Book, Dictate, Sliders, Home, People } from "./icons";
 import { NavItem } from "./NavItem";
 import { Go, type PageName, type Pane, type Place } from "./place";
 import { SettingsDialog } from "./SettingsDialog";
+import { isMac } from "../system";
 
 const items: { page: PageName; name: string; icon: ReactNode; color: "orange" | "blue" }[] = [
   { page: "home", name: "Home", icon: <Home />, color: "orange" },
@@ -43,7 +44,7 @@ export function App() {
   // As in other apps, since the menu bar item has this shortcut only while its menu is open.
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.key !== ",") return;
+      if (!(isMac ? event.metaKey : event.ctrlKey) || event.key !== ",") return;
       event.preventDefault();
       go("settings");
     };

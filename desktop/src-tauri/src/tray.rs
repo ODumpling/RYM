@@ -3,9 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use rym::mode::Mode;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -20,6 +17,7 @@ use crate::meeting::{self, Meetings, Stage};
 use crate::microphone::{self, Choices};
 use crate::modes;
 use crate::place;
+use crate::platform;
 use crate::review;
 use crate::sharing::{self, Sharing};
 use crate::status::Status;
@@ -113,11 +111,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &default,
             &separator()?,
             &status,
-            &item("settings", "Settings…", true, Some("Cmd+,"))?,
+            &item("settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
             &update,
-            &item("quit", "Quit RYM", true, Some("Cmd+Q"))?,
+            &item("quit", "Quit RYM", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
+    if !platform::CAN_UPDATE {
+        menu.remove(&update)?;
+    }
     let icon = TrayIconBuilder::new()
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -140,19 +141,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             id => choose(app, id),
         })
         .build(app)?;
-    let opener = icon.clone();
-    icon.with_inner_tray_icon(move |inner| {
-        let main = MainThreadMarker::new()?;
-        let button = inner.ns_status_item()?.button(main)?;
-        let opener = MenuOpener::new(main, opener);
-        unsafe {
-            button.setTarget(Some(&opener));
-            button.setAction(Some(sel!(open:)));
-        }
-        // The button does not retain its target, and both last as long as the app.
-        std::mem::forget(opener);
-        Some(())
-    })?;
+    platform::finish_tray(&icon)?;
     app.manage(Tray {
         icon,
         menu,
@@ -217,29 +206,6 @@ impl Tray {
     }
 }
 
-define_class!(
-    /// Opens the menu for VoiceOver and other accessibility presses. Tauri opens it only for a
-    /// mouse, whose clicks do not reach the button.
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = TrayIcon]
-    struct MenuOpener;
-
-    impl MenuOpener {
-        #[unsafe(method(open:))]
-        fn open(&self, _: Option<&AnyObject>) {
-            let _ = self.ivars().show_menu();
-        }
-    }
-);
-
-impl MenuOpener {
-    fn new(main: MainThreadMarker, icon: TrayIcon) -> Retained<Self> {
-        let this = Self::alloc(main).set_ivars(icon);
-        unsafe { msg_send![super(this), init] }
-    }
-}
-
 pub fn show(app: &AppHandle, status: &Status) {
     let (icon, text) = face(status);
     let meeting = app.state::<Meetings>().view();
@@ -271,9 +237,7 @@ pub fn show(app: &AppHandle, status: &Status) {
     let version = &app.package_info().version;
     let tray = app.state::<Tray>();
     let can_copy = app.state::<LastTranscript>().exists();
-    let shown = tray
-        .icon
-        .set_icon_templated(Some(icon))
+    let shown = platform::set_tray_icon(&tray.icon, icon)
         .and_then(|()| {
             tray.icon
                 .set_tooltip(Some(format!("RYM: {text}{about}{shared}")))

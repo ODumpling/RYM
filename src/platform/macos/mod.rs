@@ -14,6 +14,7 @@ pub mod run_loop;
 pub mod target;
 pub mod typing;
 
+pub use self::core_audio as devices;
 pub use self::core_audio::nanos;
 
 pub fn data_dir() -> Option<PathBuf> {

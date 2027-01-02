@@ -74,7 +74,7 @@ impl Gguf {
             size <= LARGEST,
             "the file is too big for this kind of model"
         );
-        let bytes = fs::read(path).context("macOS does not let RYM read the file")?;
+        let bytes = fs::read(path).context("RYM is not allowed to read the file")?;
         let tensors = Header::new(&bytes[..])
             .contents()
             .and_then(|contents| {

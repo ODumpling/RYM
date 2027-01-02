@@ -5,6 +5,7 @@ import { type Colors, type Look, type ThemeId, useLook } from "../look";
 import { themes } from "../overlay/themes";
 import type { Visible } from "../overlay/view";
 import type { Voice } from "../overlay/voice";
+import { computer } from "../system";
 
 /** Mirrors `View` in src-tauri/src/preview.rs. */
 type Preview = { enabled: boolean; tooSlow: boolean | null };
@@ -155,7 +156,7 @@ function PreviewRow() {
         </p>
         <div role="status">
           {preview.enabled && preview.tooSlow && (
-            <p>The speech model is too slow for this on your Mac. Dictation works as before.</p>
+            <p>{`The speech model is too slow for this on ${computer}. Dictation works as before.`}</p>
           )}
         </div>
       </div>

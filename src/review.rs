@@ -85,7 +85,7 @@ impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let source = |track: &Track| match track {
             Track::Microphone => "the microphone",
-            Track::System => "the sound of this Mac",
+            Track::System => concat!("the sound of ", computer!()),
         };
         let time = spoken(self.end.saturating_sub(self.start));
         match &self.reason {
@@ -102,7 +102,8 @@ impl fmt::Display for Note {
                 let source = source(track);
                 write!(
                     f,
-                    "Lost {time} of {source}, probably because this Mac was too busy."
+                    "Lost {time} of {source}, probably because {} was too busy.",
+                    computer!()
                 )
             }
             Reason::Missing(track, why) => {

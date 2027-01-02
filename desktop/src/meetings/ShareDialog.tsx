@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState } from "react";
 import { approveShare, kinds, type Part, type Preview, previewShare, useSharing } from "../sharing";
+import { computer } from "../system";
 
 /** Asks whether to share a part of the meeting `id`. The dialog has to be on the page. */
 export function useShare(id: number, tell: (news: string) => void) {
@@ -75,7 +76,9 @@ function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boo
       </div>
       <ul>
         <li>A connected agent may send this to its own provider over the internet. What it has read, it may keep.</li>
-        <li>Any program that you run on this Mac can read it while it is shared.</li>
+        <li>
+          {`Any program that you run on ${computer} can read it while it is shared.`}
+        </li>
         <li>It is shared until you stop it, turn sharing off, delete the meeting or quit RYM.</li>
         <li>It stays as it is here, also if you change the meeting later.</li>
       </ul>

@@ -1,48 +1,27 @@
-//! What macOS lets RYM do, and how the user changes it.
+//! What the system lets RYM do, and how the user changes it.
 //!
-//! A process keeps the first answer that macOS gives it about most permissions. So each time a new
+//! On a Mac, a process keeps the first answer that macOS gives it about most permissions. So each time a new
 //! process asks: RYM starts itself with [`ARGUMENT`]. The app itself asks only once everything is
 //! allowed, so it does not need a relaunch after the user allows the last permission.
 
-use std::cell::Cell;
 use std::io::Write;
+use std::os::unix::process::parent_id;
 use std::process::{Command, Stdio};
-use std::ptr::NonNull;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
-use block2::RcBlock;
-use core_foundation::base::TCFType;
-use core_foundation::dictionary::CFDictionaryRef;
-use core_foundation::string::{CFString, CFStringRef};
-use objc2_app_kit::{NSWorkspace, NSWorkspaceDidActivateApplicationNotification};
-use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
-use objc2_foundation::NSNotification;
-use rym::{audio, hotkey, meeting, paste};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, WebviewWindow};
 
 use crate::dictation;
+use crate::platform::permissions as system;
 
 pub const ARGUMENT: &str = "--permissions";
 
 /// Emitted to every window with the new [`Grant`]s.
 const PERMISSIONS_EVENT: &str = "permissions";
-
-const SYSTEM_SETTINGS: &str = "com.apple.systempreferences";
-
-/// The parent of a process whose own parent has ended.
-const LAUNCHD: u32 = 1;
-
-const POST_EVENTS: u32 = 0;
-const LISTEN_TO_EVENTS: u32 = 1;
-
-#[link(name = "IOKit", kind = "framework")]
-unsafe extern "C" {
-    fn IOHIDCheckAccess(request: u32) -> u32;
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,94 +68,27 @@ impl Permission {
             Self::SystemAudio => false,
         }
     }
-
-    /// Never prompts and leaves no trace. `AXIsProcessTrusted` would add RYM to the list in System
-    /// Settings as denied.
-    fn access(self) -> Access {
-        let events = |request| match unsafe { IOHIDCheckAccess(request) } {
-            0 => Access::Allowed,
-            1 => Access::Denied,
-            _ => Access::NotAsked,
-        };
-        match self {
-            Self::Microphone => {
-                let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
-                    return Access::Denied;
-                };
-                match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
-                    AVAuthorizationStatus::Authorized => Access::Allowed,
-                    AVAuthorizationStatus::NotDetermined => Access::NotAsked,
-                    _ => Access::Denied,
-                }
-            }
-            Self::Accessibility => events(POST_EVENTS),
-            Self::InputMonitoring => events(LISTEN_TO_EVENTS),
-            Self::SystemAudio => system_audio_access(),
-        }
-    }
-
-    /// Has macOS ask the user. Waits for the answer only for the microphone and the system audio.
-    fn request(self) {
-        // An error says "no", which `access` reports as well.
-        let _ = match self {
-            Self::Microphone => audio::ensure_microphone_access(),
-            Self::Accessibility => paste::ensure_access(),
-            Self::InputMonitoring => hotkey::ensure_access(),
-            Self::SystemAudio => meeting::ask_for_system_audio(),
-        };
-    }
-
-    fn pane(self) -> &'static str {
-        match self {
-            Self::Microphone => "Privacy_Microphone",
-            Self::Accessibility => "Privacy_Accessibility",
-            Self::InputMonitoring => "Privacy_ListenEvent",
-            Self::SystemAudio => "Privacy_ScreenCapture",
-        }
-    }
 }
 
-/// macOS has no public way to ask. A tap without the permission works but hears silence, so without
-/// this function, RYM can only try, and explain a silence.
-fn system_audio_access() -> Access {
-    let library = c"/System/Library/PrivateFrameworks/TCC.framework/TCC";
-    let check = unsafe {
-        let library = libc::dlopen(library.as_ptr(), libc::RTLD_LAZY);
-        if library.is_null() {
-            return Access::Unknown;
-        }
-        libc::dlsym(library, c"TCCAccessPreflight".as_ptr())
-    };
-    if check.is_null() {
-        return Access::Unknown;
-    }
-    type Check = unsafe extern "C" fn(CFStringRef, CFDictionaryRef) -> i32;
-    let check: Check = unsafe { std::mem::transmute(check) };
-    let service = CFString::from_static_string("kTCCServiceAudioCapture");
-    match unsafe { check(service.as_concrete_TypeRef(), std::ptr::null()) } {
-        0 => Access::Allowed,
-        1 => Access::Denied,
-        _ => Access::NotAsked,
-    }
-}
-
-/// The part of the new process. Requests a permission if one is given, then prints every grant.
-pub fn answer(request: Option<String>) -> Result<()> {
+/// The part of the new process, with its arguments: the ID of the process of RYM, and maybe a permission.
+/// Requests that one, then prints every grant.
+pub fn answer(mut args: impl Iterator<Item = String>) -> Result<()> {
+    let rym = args.next().context("no process")?.parse::<u32>()?;
     // A prompt can stay open for long, and the system audio with it. Neither may outlive RYM.
-    thread::spawn(|| {
-        while std::os::unix::process::parent_id() != LAUNCHD {
+    thread::spawn(move || {
+        while parent_id() == rym {
             thread::sleep(Duration::from_millis(100));
         }
         std::process::exit(1);
     });
-    if let Some(permission) = request {
-        serde_json::from_str::<Permission>(&permission)?.request();
+    if let Some(permission) = args.next() {
+        system::request(serde_json::from_str(&permission)?);
     }
     let grants: Vec<_> = Permission::ALL
         .into_iter()
         .map(|permission| Grant {
             permission,
-            access: permission.access(),
+            access: system::access(permission),
         })
         .collect();
     std::io::stdout().write_all(&serde_json::to_vec(&grants)?)?;
@@ -185,7 +97,8 @@ pub fn answer(request: Option<String>) -> Result<()> {
 
 fn ask(request: Option<Permission>) -> Result<Vec<Grant>> {
     let mut command = Command::new(std::env::current_exe()?);
-    command.arg(ARGUMENT).stderr(Stdio::inherit());
+    command.arg(ARGUMENT).arg(std::process::id().to_string());
+    command.stderr(Stdio::inherit());
     if let Some(permission) = request {
         command.arg(serde_json::to_string(&permission)?);
     }
@@ -226,29 +139,10 @@ pub fn recheck(app: &AppHandle) {
     });
 }
 
-/// Rechecks each time the user leaves System Settings, for whichever app.
+/// Rechecks each time the user leaves the settings of the system.
 pub fn watch(app: &AppHandle) {
     let app = app.clone();
-    let was_there = Cell::new(false);
-    let on_activation = RcBlock::new(move |_: NonNull<NSNotification>| {
-        let front = NSWorkspace::sharedWorkspace().frontmostApplication();
-        let front = front.and_then(|front| front.bundleIdentifier());
-        let is_there = front.is_some_and(|id| id.to_string() == SYSTEM_SETTINGS);
-        if was_there.replace(is_there) && !is_there {
-            recheck(&app);
-        }
-    });
-    let center = NSWorkspace::sharedWorkspace().notificationCenter();
-    let observer = unsafe {
-        center.addObserverForName_object_queue_usingBlock(
-            Some(NSWorkspaceDidActivateApplicationNotification),
-            None,
-            None,
-            &on_activation,
-        )
-    };
-    // It watches for as long as the app runs.
-    std::mem::forget(observer);
+    system::watch(move || recheck(&app));
 }
 
 #[tauri::command(async)]
@@ -344,10 +238,7 @@ fn bring_back(
 
 #[tauri::command(async)]
 pub fn open_permission(permission: Permission) -> Result<(), String> {
-    let pane = permission.pane();
-    let url = format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
-    let opened = Command::new("/usr/bin/open").arg(url).status();
-    opened.map(drop).map_err(|error| error.to_string())
+    system::open(permission).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

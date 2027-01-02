@@ -1,3 +1,19 @@
+/// What texts call the computer that RYM runs on. A macro, so that `concat!` takes it.
+#[cfg(target_os = "macos")]
+#[macro_export]
+macro_rules! computer {
+    () => {
+        "this Mac"
+    };
+}
+#[cfg(not(target_os = "macos"))]
+#[macro_export]
+macro_rules! computer {
+    () => {
+        "this computer"
+    };
+}
+
 pub mod archive;
 pub mod audio;
 pub mod claim;

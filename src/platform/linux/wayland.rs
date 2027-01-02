@@ -97,6 +97,8 @@ struct State {
 struct Focus {
     next: bool,
     now: bool,
+    /// The ID of the app, which its windows give to the desktop.
+    app: String,
 }
 
 #[derive(Default)]
@@ -107,6 +109,11 @@ struct Selection {
 }
 
 impl State {
+    fn app(&self) -> Option<&str> {
+        let focused = self.windows.values().find(|window| window.now)?;
+        Some(&focused.app)
+    }
+
     fn selection(&mut self, clipboard: Clipboard) -> &mut Selection {
         match clipboard {
             Clipboard::Copied => &mut self.copied,
@@ -207,6 +214,21 @@ impl Desktop {
         let mut windows = state.windows.iter();
         let focused = windows.find(|(_, focus)| focus.now);
         Ok(focused.map(|(id, _)| Window(id.clone())))
+    }
+
+    /// The app that has the focus.
+    pub fn app(&self) -> Result<Option<String>> {
+        self.sync()?;
+        Ok(self.shared.state().app().map(str::to_owned))
+    }
+
+    /// Waits until another app than `known` has the focus. An error if the desktop is gone.
+    pub fn next_app(&self, known: Option<&str>) -> Result<Option<String>> {
+        let same = |state: &mut State| !state.lost && state.app() == known;
+        let state = self.shared.changed.wait_while(self.shared.state(), same);
+        let state = state.unwrap_or_else(PoisonError::into_inner);
+        ensure!(!state.lost, "the Wayland desktop is gone");
+        Ok(state.app().map(str::to_owned))
     }
 
     /// Changes whenever anything is put on this clipboard.
@@ -458,9 +480,14 @@ impl Dispatch<Toplevel, ()> for Events {
             toplevel::Event::Done => {
                 let focus = state.windows.entry(window.id()).or_default();
                 focus.now = focus.next;
+                events.0.changed.notify_all();
+            }
+            toplevel::Event::AppId { app_id } => {
+                state.windows.entry(window.id()).or_default().app = app_id;
             }
             toplevel::Event::Closed => {
                 state.windows.remove(&window.id());
+                events.0.changed.notify_all();
                 window.destroy();
             }
             _ => {}

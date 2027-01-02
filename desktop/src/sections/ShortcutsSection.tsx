@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 import { Info } from "../app/Info";
 import { type Shortcuts, type Slot, useShortcuts } from "../shortcuts";
+import { isMac } from "../system";
 
 export function ShortcutsSection() {
   const shortcuts = useShortcuts();
@@ -11,10 +12,9 @@ export function ShortcutsSection() {
         <h2 id="shortcuts">Shortcuts</h2>
         <Info label="the keys">
           <p>
-            Choose a modifier key, such as Left Option, or one of F13 to F20. The app in front gets
-            the key too. A modifier key does nothing there on its own, but F13 to F20 might.
+            {`Choose a modifier key, such as ${isMac ? "Left Option" : "Left Alt"}, or one of F13 to F20. The app in front gets the key too. A modifier key does nothing there on its own, but F13 to F20 might.`}
           </p>
-          <p>Two quick presses of a Command key open Type to Siri, if it is on.</p>
+          {isMac && <p>Two quick presses of a Command key open Type to Siri, if it is on.</p>}
         </Info>
       </div>
       {shortcuts && (
@@ -23,7 +23,7 @@ export function ShortcutsSection() {
             slot="hold"
             title="Push to talk"
             use="Hold the key while you speak. Any other key cancels."
-            reset={shortcuts.hold === "Right Option" ? null : "Reset"}
+            reset={shortcuts.hold === (isMac ? "Right Option" : "Right Control") ? null : "Reset"}
             shortcuts={shortcuts}
           />
           <Shortcut
