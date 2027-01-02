@@ -25,6 +25,13 @@ fn custom(name: &str) -> Mode {
     })
 }
 
+fn named(mode: &Mode) -> &CustomMode {
+    match mode {
+        Mode::Custom(mode) => mode,
+        other => panic!("{other:?}"),
+    }
+}
+
 /// An engine that hears `text 1` in the first take, `text 2` in the second and so on.
 struct Desk {
     engine: Engine,
@@ -34,7 +41,7 @@ struct Desk {
 }
 
 impl Desk {
-    fn new(provider: impl Fn(&CustomMode) -> Option<Provider> + Send + 'static) -> Self {
+    fn new(provider: impl Fn(&Mode) -> Option<Provider> + Send + 'static) -> Self {
         let mode = Arc::new(Mutex::new(custom("email")));
         let active = mode.clone();
         let formatter = Formatter {
@@ -97,6 +104,7 @@ fn describe(event: Event) -> String {
         Event::Formatting { take, .. } => format!("{} formatting", take.0),
         Event::Formatted { take, text, .. } => format!("{} formatted {text}", take.0),
         Event::Cancelled { take } => format!("{} cancelled", take.0),
+        Event::NoSpeech { take } => format!("{} no speech", take.0),
         Event::Delivered { take, .. } => format!("{} delivered", take.0),
         Event::Failed { take, stage, error } => format!("{} {stage:?}: {error:#}", take.0),
         other => panic!("{other:?}"),
@@ -114,11 +122,11 @@ struct Asked {
 fn slow(
     timeout: Duration,
 ) -> (
-    impl Fn(&CustomMode) -> Option<Provider> + Send + 'static,
+    impl Fn(&Mode) -> Option<Provider> + Send + 'static,
     Receiver<Asked>,
 ) {
     let (asked, requests) = channel();
-    let provider = move |_: &CustomMode| {
+    let provider = move |_: &Mode| {
         let asked = asked.clone();
         let format = move |request: &Request| {
             let (answer, answers) = channel();
@@ -134,9 +142,8 @@ fn slow(
             Ok(text.to_owned())
         };
         Some(Provider {
-            place: Place::Local,
             timeout,
-            format: Box::new(format),
+            ..Provider::new(Place::Local, format)
         })
     };
     (provider, requests)
@@ -157,16 +164,15 @@ const TAKE_2: [&str; 4] = [
 
 #[test]
 fn a_provider_gets_the_transcript_and_the_mode_of_the_take_and_its_text_is_pasted_once() {
-    let desk = Desk::new(|_| {
-        Some(Provider::new(Place::Local, |request| {
+    let desk = Desk::new(|mode| {
+        let mode = named(mode).clone();
+        Some(Provider::new(Place::Local, move |request| {
             assert!(!request.is_cancelled());
             assert!(request.time_left() > TIMEOUT / 2);
-            let Request {
-                transcript, mode, ..
-            } = request;
+            let transcript = &request.transcript;
             Ok(format!(
-                "\n{} by {}, {}\n\n",
-                transcript, mode.name, mode.prompt
+                "\n{transcript} by {}, {}\n\n",
+                mode.name, mode.prompt
             ))
         }))
     });
@@ -276,7 +282,7 @@ fn without_a_provider_the_transcript_is_pasted() {
 #[test]
 fn a_failed_provider_pastes_nothing_and_the_next_take_works() {
     let desk = Desk::new(|mode| {
-        let name = mode.name.clone();
+        let name = named(mode).name.clone();
         assert_ne!(name, "no choice");
         Some(Provider::new(Place::Local, move |request| {
             match name.as_str() {
@@ -312,6 +318,29 @@ fn a_failed_provider_pastes_nothing_and_the_next_take_works() {
     }
     desk.expect(&["5 delivered"]);
     assert_eq!(desk.end(), ["works"]);
+}
+
+/// A custom mode whose provider returns nothing fails, see `a_failed_provider_pastes_nothing`.
+#[test]
+fn a_provider_that_may_leave_out_everything_ends_the_take_without_a_failure() {
+    let desk = Desk::new(|mode| {
+        assert_eq!(named(mode).name, "email");
+        let tidy = |request: &Request| {
+            let only_filler = request.transcript == "text 1";
+            Ok(if only_filler { " \n" } else { "Text." }.into())
+        };
+        Some(Provider {
+            may_be_empty: true,
+            ..Provider::new(Place::Local, tidy)
+        })
+    });
+    desk.dictate();
+    desk.expect(&TAKE_1);
+    desk.expect(&["1 no speech"]);
+    desk.dictate();
+    desk.expect(&TAKE_2);
+    desk.expect(&["2 formatted Text.", "2 delivered"]);
+    assert_eq!(desk.end(), ["Text."]);
 }
 
 #[test]

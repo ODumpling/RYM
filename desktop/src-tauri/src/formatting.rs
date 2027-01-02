@@ -21,24 +21,35 @@ use crate::{cloud, language_model};
 
 /// What applies this mode: only what the user chose for it, so nothing ever stands in for a model on
 /// this Mac that fails.
-pub fn provider(app: &AppHandle, mode: &CustomMode) -> Option<Provider> {
-    let local = || match format_file() {
+pub fn provider(app: &AppHandle, mode: &Mode) -> Option<Provider> {
+    match mode {
+        Mode::Plain => None,
+        Mode::Custom(mode) => choose(
+            mode,
+            |mode| on_this_mac(|| language_model::provider(app, mode)),
+            |mode| cloud::provider(app, mode),
+        ),
+    }
+}
+
+/// The model on this Mac, or what stands in for it in the tests.
+fn on_this_mac(model: impl FnOnce() -> Provider) -> Provider {
+    match format_file() {
         Some(file) => Provider::new(Place::Local, move |request| wait_for(file, request)),
-        None => language_model::provider(app),
-    };
-    choose(mode, local, || cloud::provider(app))
+        None => model(),
+    }
 }
 
 /// The tests have providers of their own.
 pub fn choose(
     mode: &CustomMode,
-    local: impl FnOnce() -> Provider,
-    cloud: impl FnOnce() -> Provider,
+    local: impl FnOnce(CustomMode) -> Provider,
+    cloud: impl FnOnce(CustomMode) -> Provider,
 ) -> Option<Provider> {
     match mode.model {
         ModelChoice::Off => None,
-        ModelChoice::Local => Some(local()),
-        ModelChoice::Cloud => Some(cloud()),
+        ModelChoice::Local => Some(local(mode.clone())),
+        ModelChoice::Cloud => Some(cloud(mode.clone())),
     }
 }
 

@@ -16,6 +16,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, ensure};
 use rym::context::Place;
 use rym::format::{Provider, Request};
+use rym::mode::CustomMode;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -154,16 +155,16 @@ pub fn unload(app: &AppHandle) {
 }
 
 /// Applies a mode with the chosen model, which it loads first if necessary.
-pub fn provider(app: &AppHandle) -> Provider {
+pub fn provider(app: &AppHandle, mode: CustomMode) -> Provider {
     let app = app.clone();
     Provider {
         timeout: TIMEOUT,
-        ..Provider::new(Place::Local, move |request| format(&app, request))
+        ..Provider::new(Place::Local, move |request| format(&app, &mode, request))
     }
 }
 
-fn format(app: &AppHandle, request: &Request) -> Result<String> {
-    let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
+fn format(app: &AppHandle, mode: &CustomMode, request: &Request) -> Result<String> {
+    let prompt = Prompt::new(mode, &request.transcript, &request.context);
     let texts = request.transcript.len() + request.context.quoted().len();
     let cancelled = || request.is_cancelled();
     with_helper(app, Need::Take(&cancelled), |attempt| {

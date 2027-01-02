@@ -23,7 +23,7 @@ pub struct Formatter {
     /// Corrects each transcript, in every mode and before a provider gets it. The event `Transcribed`
     /// keeps what was heard.
     pub correct: Box<dyn Fn(&str) -> String + Send>,
-    /// Asked for each finished transcript of a custom mode.
+    /// Asked for each finished transcript, unless the mode is plain.
     pub provider: Box<ChooseProvider>,
     /// Asked when a take starts, for each source that its mode may use and for no other.
     pub context: Arc<context::Read>,
@@ -35,7 +35,7 @@ pub struct Formatter {
 pub type Consent = dyn Fn(&CustomMode) -> Sources<Access> + Send;
 
 /// What applies the mode. With `None`, the transcript is delivered as it is.
-pub type ChooseProvider = dyn Fn(&CustomMode) -> Option<Provider> + Send;
+pub type ChooseProvider = dyn Fn(&Mode) -> Option<Provider> + Send;
 
 /// Every take is plain.
 impl Default for Formatter {
@@ -56,6 +56,9 @@ pub struct Provider {
     pub place: Place,
     /// Counts from the finished transcript. Then the engine gives up, even if `format` goes on.
     pub timeout: Duration,
+    /// Whether no text can be right, as for a transcript of only filler words. Then the take ends
+    /// without a delivery. Otherwise it is a failure.
+    pub may_be_empty: bool,
     /// Returns the whole text. It has its own thread, so it may wait. Its error is shown to the user
     /// and logged, so it must be a sentence without any of the text, the prompt or a key. Only the
     /// outermost message counts, because a cause can quote them.
@@ -72,6 +75,7 @@ impl Provider {
         Self {
             place,
             timeout: TIMEOUT,
+            may_be_empty: false,
             format: Box::new(format),
         }
     }
@@ -80,8 +84,6 @@ impl Provider {
 /// One transcript to format.
 pub struct Request {
     pub transcript: String,
-    /// The mode that was active when the take started.
-    pub mode: CustomMode,
     /// Only what the user lets this provider have. [`Context::quoted`] puts it into a prompt.
     pub context: Context,
     deadline: Instant,
@@ -136,13 +138,7 @@ impl Running {
 
 impl Attempt {
     /// Waits for the text, a cancel or the timeout, but never for a provider that hangs.
-    pub fn run(
-        &self,
-        provider: Provider,
-        transcript: &str,
-        mode: &CustomMode,
-        context: Context,
-    ) -> Answer {
+    pub fn run(&self, provider: Provider, transcript: &str, context: Context) -> Answer {
         // The user can cancel while the context is still read. Then the provider gets nothing.
         if let Ok(answer) = self.answers.try_recv() {
             return answer;
@@ -151,7 +147,6 @@ impl Attempt {
         let deadline = Instant::now() + provider.timeout;
         let request = Request {
             transcript: transcript.into(),
-            mode: mode.clone(),
             context,
             deadline,
             given_up: given_up.clone(),
@@ -163,7 +158,10 @@ impl Attempt {
             let _ = sender.send(Answer::Text(text.and_then(|text| {
                 // Also because a line break at the end can run a command in a terminal.
                 let text = text.trim();
-                ensure!(!text.is_empty(), "The language model returned no text.");
+                ensure!(
+                    provider.may_be_empty || !text.is_empty(),
+                    "The language model returned no text."
+                );
                 Ok(text.into())
             })));
         });

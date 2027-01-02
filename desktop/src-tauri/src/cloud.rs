@@ -15,8 +15,9 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use rym::context::Place;
-use rym::format::{Provider, Request};
+use rym::context::{self, Place};
+use rym::format::Provider;
+use rym::mode::CustomMode;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -88,19 +89,20 @@ impl Service {
 }
 
 /// Has Claude apply the mode of a take.
-pub fn provider(app: &AppHandle) -> Provider {
+pub fn provider(app: &AppHandle, mode: CustomMode) -> Provider {
     let app = app.clone();
     provider_with(
+        mode,
         || {
             let service = Service::current()?;
             let key = service.key()?;
             Ok((service.url, key))
         },
-        move |request| {
+        move |mode, context| {
             // Nobody can change the mode while RYM looks for the key.
             let modes = app.state::<Modes>();
             let modes = modes.current();
-            modes.may_send(&request.mode, &request.context)
+            modes.may_send(mode, context)
                 && Service::current().is_ok_and(|service| Item(service.item).exists())
         },
     )
@@ -108,12 +110,13 @@ pub fn provider(app: &AppHandle) -> Provider {
 
 /// `may_send` is asked last, because the user can change the mode or remove the key at any time.
 fn provider_with(
+    mode: CustomMode,
     access: impl FnOnce() -> Result<(String, Key)> + Send + 'static,
-    may_send: impl FnOnce(&Request) -> bool + Send + 'static,
+    may_send: impl FnOnce(&CustomMode, &context::Context) -> bool + Send + 'static,
 ) -> Provider {
     Provider::new(Place::Remote, move |request| {
         let (url, key) = access()?;
-        let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
+        let prompt = Prompt::new(&mode, &request.transcript, &request.context);
         let body = message(&prompt);
         // The user can have copied one to add it to RYM.
         ensure!(
@@ -127,7 +130,7 @@ fn provider_with(
             Some(body.into_bytes()),
             request.time_left(),
             || {
-                allowed = may_send(request);
+                allowed = may_send(&mode, &request.context);
                 allowed
             },
             || request.is_cancelled(),
