@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-pub use self::core_audio::{CoreAudio, ask_for_system_audio};
+pub use self::core_audio::{AudioUser, CoreAudio, ask_for_system_audio, audio_users};
 pub use self::queue::Events;
 use self::queue::Queue;
 use self::stuck::{Verdict, Watch};

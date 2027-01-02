@@ -225,7 +225,7 @@ The vocabulary does not help RYM to hear a name. The command-line tool does not 
 
 RYM can record a meeting: your microphone, and what you hear on this Mac, as two separate tracks. It saves both and transcribes them on this Mac, and you can read, search, play and export the transcript.
 
-Choose Start Meeting in the menu or under Meetings. RYM never starts one by itself. Ask the others before you record them: RYM does not tell them.
+Choose Start Meeting in the menu or under Meetings. RYM starts one by itself only if you let it [record your calls](#record-calls-automatically). Ask the others before you record them: RYM does not tell them.
 
 - The first time, macOS asks for the microphone and for the system audio. If you do not allow the system audio, RYM records only your microphone and says so.
 - A small window shows the meeting until you stop it, with the time and each source: its level, and whether it is recorded, silent, muted or lost. It never takes the keyboard. Drag it where you like. The menu bar icon and the microphone indicator of macOS show the recording too.
@@ -257,6 +257,15 @@ Choose Meetings in the menu to read them. They are apart from the [history](#his
 - Click a time and then another one with Shift, or drag over the text, to select lines. Copy takes these or the whole transcript. You can also export it as plain text or as Markdown. Both can have the times and the speakers.
 - The text never hides a gap. It says in its place where RYM recorded or transcribed nothing, which text is [unclear], and which speaker is a (guess).
 - All of it works with the keyboard. Command-F goes to the search. In the transcript, the arrow keys, Home and End go through the lines, with Shift they select, Return plays, Command-A selects all, and Command-C copies.
+
+#### Record calls automatically
+
+Turn on "Record Teams and Slack calls automatically" under Meetings in Settings. It is off at first. RYM then records each meeting and call in Microsoft Teams, and each huddle in Slack, and stops when it ends.
+
+- RYM asks macOS which apps use the microphone and play sound. If Teams or Slack does both for 3 s, that is a call. RYM does not hear anything before that, so the first seconds are missing. A voice message or a ringtone is no call.
+- The meeting ends once the app has done neither for 10 s. So it goes on while you are muted, and through a short loss of the connection.
+- If you stop the meeting yourself, RYM does not start another one in the same call. A meeting that you started yourself goes on after the call.
+- RYM does not recognize calls in a web browser, because it cannot tell them from other pages with sound.
 
 #### Summaries
 
