@@ -1,6 +1,6 @@
 # The model library
 
-RYM offers a short list of models, in Settings under Models, Model library. The list is `CATALOG` in [`files.rs`](../desktop/src-tauri/src/library/files.rs), with the publisher's size and SHA-256 at one commit. The first model of each type is the one that RYM recommends.
+RYM offers a short list of models, in Settings under Models, Model library. The list is `CATALOG` in [`files.rs`](../desktop/src-tauri/src/library/files.rs), with the publisher's size and SHA-256 at one commit. The first model of each type is the one that RYM recommends. RYM transcribes only English, also with a model that knows more languages.
 
 | Model | Type | File | Speed | Accuracy | License |
 | --- | --- | --- | --- | --- | --- |

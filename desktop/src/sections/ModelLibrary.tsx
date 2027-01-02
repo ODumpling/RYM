@@ -121,6 +121,8 @@ function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; bu
   const isUsed = usage === "chosen" || usage === "loaded";
   const problem = refusal ?? model.problem;
   const canDownload = received !== null || model.download !== null;
+  // A download replaces a file that is there, which nobody may miss.
+  const offers = received !== null || (model.installed && model.download !== null);
   const canRemove = removal !== null && usage !== "loading";
   const remove = () => {
     if (busy) return;
@@ -190,7 +192,7 @@ function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; bu
         )}
       </div>
       <div role="status">{problem && <p>{problem}</p>}</div>
-      {received !== null && (
+      {offers && (
         <div className="running">
           <Offer model={model} />
         </div>
@@ -202,7 +204,7 @@ function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; bu
             {model.installed && <p>{facts(model)}</p>}
             {(model.installed || !model.download) && <p>{model.place}</p>}
             {use && <p>{use}</p>}
-            {received === null && <Offer model={model} />}
+            {!offers && <Offer model={model} />}
           </div>
           <div className="actions">
             <MemoryButton {...{ purpose, model, busy }} />

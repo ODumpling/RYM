@@ -754,12 +754,19 @@ fn speech_menu(groups: &[Group]) -> SpeechMenu {
         .filter(|group| group.purpose == Purpose::Speech);
     let models = speech.flat_map(|group| &group.models);
     let usable = models.filter(|model| model.usable);
-    let first = |usages: &[Usage]| usable.clone().find(|model| usages.contains(&model.usage));
-    let used = first(&[Usage::Loading]).or_else(|| first(&[Usage::Loaded, Usage::Chosen]));
+    // Until another one has loaded, RYM uses the previous one.
+    let in_use = usable
+        .clone()
+        .find(|model| matches!(model.usage, Usage::Loaded | Usage::Chosen));
+    let used = in_use.or_else(|| usable.clone().find(|model| model.usage == Usage::Loading));
+    let title = |model: &ModelView| match model.usage {
+        Usage::Loading => format!("{} (Loading…)", model.title),
+        _ => model.title.clone(),
+    };
     SpeechMenu {
         used: used.map(|model| model.path.clone()),
         models: usable
-            .map(|model| (model.path.clone(), model.title.clone()))
+            .map(|model| (model.path.clone(), title(model)))
             .collect(),
     }
 }
@@ -777,5 +784,56 @@ fn display(path: &Path) -> String {
     match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
         Some(rest) => format!("~/{}", rest.display()),
         None => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn speech(title: &str, usage: Usage) -> ModelView {
+        ModelView {
+            path: title.into(),
+            title: title.into(),
+            maker: None,
+            english_only: false,
+            rating: None,
+            place: String::new(),
+            size: None,
+            source: Source::File,
+            installed: true,
+            usable: true,
+            usage,
+            cancellable: false,
+            download: None,
+            received: None,
+            removal: None,
+            checked: true,
+            problem: None,
+        }
+    }
+
+    #[test]
+    fn the_menu_marks_the_model_in_use_until_another_one_has_loaded() {
+        let marked = |models: Vec<ModelView>| {
+            let menu = speech_menu(&[Group {
+                purpose: Purpose::Speech,
+                models,
+                busy: false,
+                failure: None,
+            }]);
+            let used = menu
+                .models
+                .into_iter()
+                .find(|(path, _)| Some(path) == menu.used.as_ref());
+            used.unwrap().1
+        };
+        let old = || speech("old", Usage::Chosen);
+        assert_eq!(marked(vec![speech("new", Usage::Loading), old()]), "old");
+        assert_eq!(marked(vec![speech("new", Usage::Loaded), old()]), "new");
+        assert_eq!(
+            marked(vec![speech("first", Usage::Loading)]),
+            "first (Loading…)"
+        );
     }
 }
