@@ -9,7 +9,7 @@ use whisper_rs::{
 };
 
 use crate::audio::Clip;
-use crate::live::{Live, Segment};
+use crate::live::Segment;
 use crate::model_file;
 
 const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
@@ -120,7 +120,7 @@ impl Transcriber {
 
     /// Returns an empty string when the clip holds no speech.
     pub fn transcribe(&mut self, clip: &Clip) -> Result<String> {
-        if !has_speech(clip) {
+        if !has_speech(clip.samples()) {
             return Ok(String::new());
         }
         let samples = clip.samples();
@@ -233,16 +233,12 @@ impl Transcriber {
         self.context.model_n_text_layer() < self.context.model_n_audio_layer()
     }
 
-    /// Each part ends at a pause, if there is one. The text has no spaces between them, as in Chinese.
+    /// The text has no spaces between the parts, as in Chinese.
     fn infer_in_parts(&mut self, samples: &[f32]) -> Result<String> {
         let mut text = String::new();
-        let mut read = |part: &[f32]| {
+        for part in parts(samples).into_iter().filter(|part| has_speech(part)) {
             text.push_str(&self.infer(part)?);
-            Ok(Vec::new())
-        };
-        let mut live = Live::default();
-        live.feed(Duration::ZERO, samples, &mut read)?;
-        live.finish(&mut read)?;
+        }
         Ok(text)
     }
 
@@ -272,15 +268,38 @@ fn padded(samples: &[f32]) -> Vec<f32> {
     samples
 }
 
+/// Cuts a clip into parts of about the same length, at most [`LONGEST_CHINESE`], each time where it is
+/// quietest. None is short, because the model invents words for a noise that has no speech next to it.
+fn parts(samples: &[f32]) -> Vec<&[f32]> {
+    const STEP: usize = Clip::RATE as usize / 100;
+    const PAUSE: usize = 20 * STEP;
+    /// How far a cut can be from the even one.
+    const REACH: usize = Clip::RATE as usize * 3 / 2;
+
+    let count = samples.len().div_ceil(LONGEST_CHINESE - 2 * REACH);
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for number in 1..count {
+        let even = samples.len() * number / count;
+        let power = |at: &usize| samples[*at..at + PAUSE].iter().map(|s| s * s).sum::<f32>();
+        let pauses = (even - REACH..even + REACH - PAUSE).step_by(STEP);
+        let quietest = pauses.min_by(|a, b| power(a).total_cmp(&power(b)));
+        let end = quietest.map_or(even, |at| at + PAUSE / 2);
+        parts.push(&samples[start..end]);
+        start = end;
+    }
+    parts.push(&samples[start..]);
+    parts
+}
+
 /// Whisper invents "Thank you." for silence, and its no-speech score does not catch it on every
 /// model. Speech rises well above its own background for longer than a click or a thump does.
-fn has_speech(clip: &Clip) -> bool {
+fn has_speech(samples: &[f32]) -> bool {
     const FRAME: usize = Clip::RATE as usize * 30 / 1000;
     const RISE: f32 = 10.0; // power ratio, 10 dB
     const MIN_LOUD_FRAMES: usize = 6;
 
-    let mut power: Vec<f32> = clip
-        .samples()
+    let mut power: Vec<f32> = samples
         .chunks(FRAME)
         .map(|frame| frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32)
         .filter(|&power| power > 0.0)
@@ -290,4 +309,28 @@ fn has_speech(clip: &Clip) -> bool {
         return false;
     };
     power.iter().filter(|&&p| p > background * RISE).count() >= MIN_LOUD_FRAMES
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cuts_long_clips_in_pauses_and_loses_nothing() {
+        let second = Clip::RATE as usize;
+        for seconds in [16, 24, 25, 60, 601] {
+            let mut samples = vec![0.5; seconds * second + 7];
+            // A pause of 0.3 s in each second.
+            for pause in samples.chunks_mut(second) {
+                let end = pause.len().min(second * 3 / 10);
+                pause[..end].fill(0.0);
+            }
+            let parts = parts(&samples);
+            assert_eq!(parts.concat(), samples);
+            for part in &parts {
+                assert!((4 * second..=LONGEST_CHINESE).contains(&part.len()));
+            }
+            assert!(parts[1..].iter().all(|part| part[0] == 0.0));
+        }
+    }
 }

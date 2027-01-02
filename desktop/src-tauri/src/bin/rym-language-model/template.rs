@@ -19,12 +19,15 @@ pub fn known(name: &str) -> Option<&'static str> {
     name.contains("em_german").then_some(EM_GERMAN)
 }
 
-/// What a model writes before its answer if its template cannot turn the reasoning off. The prompt
-/// has it already, so the model goes on with the answer.
-fn no_reasoning(source: &str) -> &'static str {
-    if source.contains("<|channel|>final<|message|>") {
+/// What ends the reasoning before it starts, for a model whose template cannot turn it off. It comes
+/// after the prompt, so the model goes on with the answer. Only for templates of models that always
+/// reason: others can name `</think>` too, and get worse with it.
+fn no_reasoning(source: &str, prompt: &str) -> &'static str {
+    if prompt.trim_end().ends_with("<think>") {
+        "\n\n</think>\n\n"
+    } else if source.contains("<|channel|>final<|message|>") {
         "<|channel|>final<|message|>"
-    } else if source.contains("</think>") && !source.contains("enable_thinking") {
+    } else if source.contains("<｜Assistant｜>") && source.contains("</think>") {
         "<think>\n\n</think>\n\n"
     } else {
         ""
@@ -37,7 +40,6 @@ pub struct Template {
     eos: String,
     /// Whether it takes a system message. Else that goes in front of the first one of the user.
     has_system: bool,
-    no_reasoning: &'static str,
 }
 
 /// Part of a prompt.
@@ -72,7 +74,6 @@ impl Template {
             bos,
             eos,
             has_system: true,
-            no_reasoning: no_reasoning(source),
         };
         // Fails now rather than at the first dictation.
         let probe = [Role::System, Role::User, Role::Assistant, Role::User].map(|role| Message {
@@ -108,14 +109,15 @@ impl Template {
                 content => format!("{before}{MARK}{index}{MARK}"),
             }
         });
-        let mut text = self.environment.get_template("chat")?.render(context! {
+        let chat = self.environment.get_template("chat")?;
+        let mut text = chat.render(context! {
             messages => marked.collect::<Vec<Value>>(),
             bos_token => self.bos.as_str(),
             eos_token => self.eos.as_str(),
             add_generation_prompt => true,
             enable_thinking => false,
         })?;
-        text.push_str(self.no_reasoning);
+        text.push_str(no_reasoning(chat.source(), &text));
         let mut parts = Vec::new();
         let mut used = vec![false; messages.len()];
         for (index, part) in text.split(MARK).enumerate() {
@@ -219,12 +221,14 @@ mod tests {
 
     #[test]
     fn skips_the_reasoning_if_the_template_cannot() {
-        let think = "{# </think> #}";
-        let no_think = "<think>\n\n</think>\n\n";
-        assert!(prompt(&format!("{CHATML}{think}")).ends_with(no_think));
-        let switch = "{# </think> enable_thinking #}";
-        assert!(!prompt(&format!("{CHATML}{switch}")).contains("think"));
+        let ends = |rest: &str, end: &str| prompt(&format!("{CHATML}{rest}")).ends_with(end);
+        let start = "<|im_start|>assistant\n";
+        assert!(ends("<think>\n", "assistant\n<think>\n\n</think>\n\n"));
+        let deepseek = "{# <｜Assistant｜> </think> #}";
+        assert!(ends(deepseek, "assistant\n<think>\n\n</think>\n\n"));
+        // It only takes the reasoning out of earlier answers.
+        assert!(ends("{# </think> #}", start));
         let channels = "{# <|channel|>final<|message|> #}";
-        assert!(prompt(&format!("{CHATML}{channels}")).ends_with("<|channel|>final<|message|>"));
+        assert!(ends(channels, "assistant\n<|channel|>final<|message|>"));
     }
 }
