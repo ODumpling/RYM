@@ -63,7 +63,9 @@ for program in "$app"/Contents/MacOS/*; do
         fail "$name contains folders of this Mac"
     fi
     # Without the match in the message, because it would be a secret.
-    if grep -qE "$secrets" "$work/strings"; then
+    # The compiler packs the prefixes in cloud.rs into one string, which looks like a key of Anthropic.
+    sed 's/sk-ant-sk-proj-sk-svcacct-AIzaSy/ /g' "$work/strings" >"$work/without-prefixes"
+    if grep -qE "$secrets" "$work/without-prefixes"; then
         fail "$name contains what looks like a key or a token"
     fi
 done
