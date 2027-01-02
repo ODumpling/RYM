@@ -14,6 +14,7 @@ use rym::audio::{self, Clip, Microphone, Source};
 use rym::claim::Claim;
 use rym::engine::{Engine, Event};
 use rym::paste::Delivery;
+use rym::quiet::quiet;
 use rym::shortcut::Shortcuts;
 use rym::transcribe::{self, Transcriber};
 use rym::typing::{self, Layout, Route};
@@ -123,7 +124,7 @@ fn run(model: Option<PathBuf>, audio_file: Option<PathBuf>) -> Result<()> {
         Some(path) => Box::new(Clip::from_wav(&path)?),
         None => {
             audio::ensure_microphone_access()?;
-            Box::new(Microphone::default())
+            Box::new(quiet(Microphone::default()))
         }
     };
     paste::ensure_access()?;
