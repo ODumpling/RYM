@@ -303,7 +303,7 @@ The [command-line tool](#run-in-a-terminal) works on Linux with Wayland. The app
 It needs a desktop with the protocols of wlroots, such as Hyprland or Sway. It was tested on Sway, with GTK 3 and 4, Chromium, foot and an X11 app. On GNOME, KDE and X11, `rym transcribe` works, and `rym run` says what is missing.
 
 1. Install Rust, `cmake`, `clang`, `pkg-config` and the headers of ALSA (`alsa-lib` on Arch, `libasound2-dev` on Ubuntu). Then run `cargo build --release`.
-2. Put a model in `~/.local/share/rym/models`. Without `--model`, `rym` uses `ggml-large-v3-turbo-q5_0.bin`, which is slow without a GPU, and RYM does not use one on Linux yet. On an Intel i5-6500T with 4 cores, a 4.8 s clip took about 47 s with it and 2.4 s with `ggml-base.en.bin`.
+2. Put a model in `~/.local/share/rym/models`. Without `--model`, `rym` uses `ggml-large-v3-turbo-q5_0.bin`, which is slow without a GPU, and RYM does not use one on Linux yet. On an Intel i5-6500T with 4 cores, a 4.8 s clip took about 50 s with it and 2.4 s with `ggml-base.en.bin`.
 3. Allow yourself to read the keyboard with `sudo usermod -aG input $USER`, then log out and in. Wayland tells an app nothing about keys outside its windows, so RYM reads them from the kernel. Every program that you run can then do that too, and see what you type.
 4. Hold Right Control to dictate: `target/release/rym run --model ~/.local/share/rym/models/ggml-base.en.bin`.
 

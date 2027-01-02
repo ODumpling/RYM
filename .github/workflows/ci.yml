@@ -21,7 +21,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: scripts/check-systems.sh
 
-  # The tests that need no speech model and no permission.
+  # The tests that need no speech model and no permission. Those in tests/meeting.rs watch the clock to
+  # the millisecond, and a shared Mac stalls for longer. They run on Linux here, with the same code.
   macos:
     runs-on: macos-15
     steps:
@@ -30,7 +31,7 @@ jobs:
       - run: cargo test --release -p rym -p rym-mcp --lib --bins
       - run: >
           cargo test --release -p rym --test archive --test audio --test clipboard --test context
-          --test engine --test format --test live --test meeting --test microphone --test review
+          --test engine --test format --test live --test microphone --test review
           --test session --test shortcut --test speech --test summary --test summary_kept
       - run: cargo test --release -p rym-mcp --tests
 
