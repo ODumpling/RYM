@@ -148,7 +148,7 @@ func testPaths(_ wav: URL, _ expected: String) throws {
         try app.enterKey("Add Key…", key)
         try waitFor("the check of the key") { service.requests.count == 1 }
         try waitFor("the key to be saved") {
-            app.window.map { texts(tree($0)).contains { $0.contains("The API key works.") } } ?? false
+            app.window.map { texts(tree($0)).contains { $0.contains("Anthropic accepts the API key.") } } ?? false
         }
         service.write("WRITTEN-THERE")
         try app.setDefault("Cloud")

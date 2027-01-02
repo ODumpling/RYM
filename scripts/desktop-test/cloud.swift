@@ -233,10 +233,10 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     try waitFor("the refusal") { shows("RYM did not save the key. RYM has no API key for Anthropic.") }
     service.answer(200, "{}")
     try app.enterKey("Add Key…", "test-FIRST-MARKER")
-    try waitFor("the key to work") { shows("The API key works. Your API key for Anthropic is in the keychain") }
+    try waitFor("the key to work") { shows("Anthropic accepts the API key. Your API key for Anthropic is in the keychain") }
     try app.enterKey("Replace Key…", key)
     try waitFor("the check of the new key") { service.requests.count == 3 }
-    try waitFor("the new key to work") { shows("The API key works. Your API key for Anthropic is in the keychain") }
+    try waitFor("the new key to work") { shows("Anthropic accepts the API key. Your API key for Anthropic is in the keychain") }
     // A key that Anthropic refuses does not replace the one that works.
     service.answer(403, "{}")
     try app.enterKey("Replace Key…", "test-WRONG-MARKER")
@@ -248,7 +248,7 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     try picture("cloud", rym, .normal)
     try app.click("Test Key (Anthropic)")
     try waitFor("the test") { service.requests.count == 5 }
-    try waitFor("its result") { shows("The API key works.") }
+    try waitFor("its result") { shows("Anthropic accepts the API key.") }
     for request in service.requests {
         try check("a check sends no text", request.body.isEmpty)
         try check("it asks for the model", request.head.hasPrefix("GET /v1/models/claude-haiku-5-5 "))
@@ -320,7 +320,7 @@ func testCloud(_ wav: URL, _ expected: String) throws {
     try check("nothing was pasted", page.text.string == selected)
     try overlay.click("Dismiss")
     let failures = [
-        (401, "does not accept your API key"), (429, "too many requests"), (529, "has a problem"),
+        (401, "does not accept your API key"), (429, "You have reached a limit"), (529, "has a problem"),
     ]
     for (index, (status, reason)) in failures.enumerated() {
         service.answer(status, "{\"error\":{\"message\":\"\(expected) \(key)\"}}")
@@ -353,7 +353,7 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         service.answer(200, "{}")
         let before = service.requests.count
         try app.enterKey("Add Key…", key, for: name)
-        let works = "The API key works. Your API key for \(name) is in the keychain"
+        let works = "\(name) accepts the API key. Your API key for \(name) is in the keychain"
         try waitFor("the key for \(name) to work") { shows(works) }
         try app.click("Test Key (\(name))")
         try waitFor("the test") { service.requests.count == before + 2 }

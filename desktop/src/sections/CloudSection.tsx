@@ -91,7 +91,7 @@ function Account(account: Cloud) {
 
 function describe({ service, hasKey, checking, note }: Cloud) {
   const { name } = services[service];
-  if (checking) return `Asking ${name} whether the API key works…`;
+  if (checking) return `Asking ${name} about the API key…`;
   const key = hasKey
     ? `Your API key for ${name} is in the keychain of this Mac.`
     : `RYM has no API key for ${name}.`;

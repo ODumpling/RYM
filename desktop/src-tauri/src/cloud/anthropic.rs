@@ -20,6 +20,7 @@ pub const API: Api = Api {
     placeholder: "sk-ant-…",
     advice: " In the Claude Console, check that your API key is for one workspace, and check your \
              spend limit.",
+    key_advice: "",
     headers: |key| {
         vec![
             ("Authorization", format!("Bearer {key}")),

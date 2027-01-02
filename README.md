@@ -192,7 +192,9 @@ These are optional, and off until you set one up. Anthropic, OpenAI or Google ca
 2. In Settings, choose Add Key… for the service under Cloud Models. RYM keeps it in the keychain of your Mac. There you can also test, replace and remove it.
 3. Edit a mode and choose the service as its language model. RYM lists what it will send, and where. The selected text and the clipboard each need a permission of their own. It counts only for that service, so if you choose another one, RYM asks again.
 
-**Use Google only with a key from a project with billing.** Without billing, Google uses your text to improve its products, and people may read it. In the UK, the EEA and Switzerland, Google allows only keys with billing for this. Google can also [log requests](https://aistudio.google.com/docs/logs-policy) for up to 55 days. You can turn that off on the Logs page in AI Studio. The test of a key does not tell whether it has billing.
+**Use Google only with a key from a project with billing.** Without billing, Google uses your text to improve its products, and people may read it. In the UK, the EEA and Switzerland, Google allows only keys with billing for this. With billing too, Google [keeps your text for 55 days](https://aistudio.google.com/docs/usage-policies) to look for abuse, and its staff may read what it flags. Your project can also have [logs of its own](https://aistudio.google.com/docs/logs-policy). You can turn off only those, on the Logs page in AI Studio.
+
+The test of a key only looks up the model. It does not tell whether the key has billing, or whether it may write. A restricted key of OpenAI needs permission to read models and to write responses.
 
 All other modes stay offline. One dictation in such a mode is one request to the service that you chose for it:
 

@@ -18,6 +18,7 @@ pub const API: Api = Api {
     keys: "platform.openai.com",
     placeholder: "sk-proj-…",
     advice: "",
+    key_advice: " If it is a restricted key, let it read models and write responses.",
     headers: |key| vec![("Authorization", format!("Bearer {key}"))],
     message,
     written,

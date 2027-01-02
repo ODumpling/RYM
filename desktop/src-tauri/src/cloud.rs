@@ -64,8 +64,9 @@ struct Api {
     console: &'static str,
     keys: &'static str,
     placeholder: &'static str,
-    /// What can help if the service refuses a request.
+    /// What can help if the service refuses a request, or a key.
     advice: &'static str,
+    key_advice: &'static str,
     headers: fn(&str) -> Vec<(&'static str, String)>,
     /// The whole body of a request.
     message: fn(&Prompt) -> Value,
@@ -305,6 +306,7 @@ impl Problem {
             model,
             console,
             advice,
+            key_advice,
             ..
         } = api;
         match self {
@@ -320,7 +322,7 @@ impl Problem {
             }
             Self::Connection(Failure::Broken) => anyhow!("The connection to {name} broke."),
             Self::Refused => anyhow!("{name} refused the request.{advice}"),
-            Self::WrongKey => anyhow!("{name} does not accept your API key."),
+            Self::WrongKey => anyhow!("{name} does not accept your API key.{key_advice}"),
             Self::Billing => anyhow!("{name} has a problem with your billing. Check {console}."),
             Self::NotAllowed => anyhow!(
                 "Your API key does not have permission for this request, or {name} does not serve \
@@ -328,9 +330,10 @@ impl Problem {
             ),
             Self::NoModel => anyhow!("Your API key does not have access to {model}."),
             Self::TooLong => anyhow!("The text is too long for {model}."),
-            Self::TooMany => {
-                anyhow!("{name} gets too many requests from you. Try again in a minute.")
-            }
+            Self::TooMany => anyhow!(
+                "You have reached a limit of {name}. Try again in a minute, or check your limits in \
+                 {console}."
+            ),
             Self::NoCredit => anyhow!(
                 "Your {name} account has no credit left, or has reached its spend limit. Check \
                  {console}."
@@ -423,7 +426,11 @@ fn replace(app: &AppHandle, service: Service, turn: u64, key: &Key) -> Result<St
         }
     );
     let checked = check(api, url, key, outdated);
-    if let Err(problem @ (Problem::WrongKey | Problem::NotAllowed)) = checked {
+    // OpenAI can forbid a key to look up models, and still let it write.
+    let may_write = service == Service::OpenAi && checked == Err(Problem::NotAllowed);
+    if let Err(problem @ (Problem::WrongKey | Problem::NotAllowed)) = checked
+        && !may_write
+    {
         bail!("{} RYM did not save the key.", problem.of(api));
     }
     let _writing = account.writing.lock().unwrap();
@@ -431,7 +438,7 @@ fn replace(app: &AppHandle, service: Service, turn: u64, key: &Key) -> Result<St
         Item(item).save(key)?;
     }
     Ok(match checked {
-        Ok(()) => WORKS.into(),
+        Ok(()) => accepted(api),
         Err(problem) => {
             let problem = problem.of(api);
             format!("RYM saved the API key but could not check it. {problem}")
@@ -439,7 +446,10 @@ fn replace(app: &AppHandle, service: Service, turn: u64, key: &Key) -> Result<St
     })
 }
 
-const WORKS: &str = "The API key works.";
+/// The check only looks up the model, so it does not show that the key may write.
+fn accepted(api: &Api) -> String {
+    format!("{} accepts the API key.", api.name)
+}
 
 #[tauri::command]
 pub fn check_cloud_key(app: AppHandle, service: Service) {
@@ -451,7 +461,7 @@ pub fn check_cloud_key(app: AppHandle, service: Service) {
             let (api, key) = (endpoint.api, endpoint.key()?);
             check(api, &endpoint.url, &key, outdated).map_err(|problem| problem.of(api))
         });
-        let note = checked.map_or_else(|error| error.to_string(), |()| WORKS.into());
+        let note = checked.map_or_else(|error| error.to_string(), |()| accepted(api(service)));
         finish(&app, service, Some(turn), note);
     });
 }

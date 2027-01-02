@@ -337,14 +337,14 @@ function Editor(props: {
         {service && (
           <>
             <p>
-              For each dictation in this mode, RYM sends your words, the instructions, the examples
-              and the extra text that you allow below to {service.name}, at {service.host}. It never
-              sends your voice.
+              {"For each dictation in this mode, RYM sends your words, the instructions, the examples " +
+                `and the extra text that you allow below to ${service.name}, at ${service.host}. ` +
+                "It never sends your voice."}
             </p>
             {service.note && <p>{service.note}</p>}
             {!keys.some((id) => id === model) && (
               <p>
-                Add an API key for {service.name} under{" "}
+                {`Add an API key for ${service.name} under `}
                 <button type="button" className="link" onClick={() => go("settings/cloud")}>
                   Cloud Models
                 </button>{" "}

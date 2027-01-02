@@ -360,7 +360,6 @@ fn expected(
                 ],
                 "generationConfig": {
                     "maxOutputTokens": 16000,
-                    "thinkingConfig": {"thinkingLevel": "low"},
                 },
             }),
         ),
@@ -598,8 +597,11 @@ fn failures(service: Service) -> Vec<(Answer, &'static str)> {
             vec![
                 (code(401, "invalid_api_key"), "does not accept your API key"),
                 (code(400, "context_length_exceeded"), "too long"),
-                (code(429, "rate_limit_exceeded"), "too many requests"),
-                (code(429, "slow_down"), "too many requests"),
+                (
+                    code(429, "rate_limit_exceeded"),
+                    "You have reached a limit of OpenAI",
+                ),
+                (code(429, "slow_down"), "You have reached a limit of OpenAI"),
                 (Answer::error(429, quota), "no credit"),
                 (code(429, "credit_balance_exhausted"), "no credit"),
                 (code(429, "project_spend_limit_exceeded"), "spend limit"),
@@ -663,7 +665,7 @@ fn a_failure_is_not_repeated_and_not_quoted() {
             (status(403), "permission".into()),
             (status(404), format!("does not have access to {model}")),
             (status(413), format!("too long for {model}")),
-            (status(429), format!("{name} gets too many requests")),
+            (status(429), format!("You have reached a limit of {name}")),
             (status(500), format!("{name} has a problem at the moment")),
             (status(503), format!("{name} has a problem at the moment")),
             (status(529), format!("{name} has a problem at the moment")),

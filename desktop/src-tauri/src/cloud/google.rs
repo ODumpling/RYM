@@ -16,6 +16,7 @@ pub const API: Api = Api {
     keys: "aistudio.google.com/apikey",
     placeholder: "AQ.… or AIza…",
     advice: "",
+    key_advice: " A new key can take a minute to work.",
     headers: |key| vec![("x-goog-api-key", key.into())],
     message,
     written,
@@ -29,7 +30,6 @@ fn message(prompt: &Prompt) -> Value {
         "contents": turns(prompt, "model", turn),
         "generationConfig": {
             "maxOutputTokens": MAX_TOKENS,
-            "thinkingConfig": {"thinkingLevel": "low"},
         },
     })
 }
