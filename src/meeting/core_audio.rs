@@ -19,15 +19,16 @@ use objc2_core_audio::{
     AudioDeviceStart, AudioDeviceStop, AudioHardwareCreateAggregateDevice,
     AudioHardwareDestroyAggregateDevice, AudioObjectAddPropertyListenerBlock,
     AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
-    AudioObjectPropertyAddress, AudioObjectPropertySelector, kAudioAggregateDeviceIsPrivateKey,
-    kAudioAggregateDeviceNameKey, kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey,
-    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyNominalSampleRate,
-    kAudioDevicePropertyStreams, kAudioHardwarePropertyDefaultInputDevice,
+    AudioObjectPropertyAddress, AudioObjectPropertySelector, AudioObjectSetPropertyData,
+    kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,
+    kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey, kAudioDevicePropertyDeviceUID,
+    kAudioDevicePropertyMute, kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreams,
+    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice,
     kAudioHardwarePropertyDevices, kAudioHardwarePropertyProcessObjectList,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectSystemObject, kAudioObjectUnknown, kAudioProcessPropertyIsRunningOutput,
-    kAudioSubTapUIDKey,
+    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
+    kAudioProcessPropertyIsRunningOutput, kAudioSubTapUIDKey,
 };
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
@@ -125,6 +126,60 @@ pub fn watch_inputs(changed: impl Fn() + Send + Sync + 'static) -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+/// The output that [`mute_output`] muted. Dropping it lets the sound go on.
+pub struct Muted(AudioObjectID);
+
+/// Mutes the default output, or returns `None` if the user already has. Fails for an output that macOS
+/// cannot mute, such as most displays.
+pub fn mute_output() -> Result<Option<Muted>> {
+    let device = unsafe { get(SYSTEM, kAudioHardwarePropertyDefaultOutputDevice, 0) }?;
+    let mut muted = 0u32;
+    let mut size = size_of_val(&muted) as u32;
+    ok(unsafe {
+        AudioObjectGetPropertyData(
+            device,
+            NonNull::from(&MUTE),
+            0,
+            null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut muted).cast(),
+        )
+    })
+    .context("this output has no mute")?;
+    if muted != 0 {
+        return Ok(None);
+    }
+    set_mute(device, true)?;
+    Ok(Some(Muted(device)))
+}
+
+impl Drop for Muted {
+    fn drop(&mut self) {
+        // Fails for a device that is gone, and then there is nothing to unmute.
+        let _ = set_mute(self.0, false);
+    }
+}
+
+const MUTE: AudioObjectPropertyAddress = AudioObjectPropertyAddress {
+    mSelector: kAudioDevicePropertyMute,
+    mScope: kAudioObjectPropertyScopeOutput,
+    mElement: kAudioObjectPropertyElementMain,
+};
+
+fn set_mute(device: AudioObjectID, muted: bool) -> Result<()> {
+    let mut muted = u32::from(muted);
+    ok(unsafe {
+        AudioObjectSetPropertyData(
+            device,
+            NonNull::from(&MUTE),
+            0,
+            null(),
+            size_of_val(&muted) as u32,
+            NonNull::from(&mut muted).cast(),
+        )
+    })
 }
 
 /// A microphone and a tap of all apps. macOS must allow both, or they record silence. It asks the

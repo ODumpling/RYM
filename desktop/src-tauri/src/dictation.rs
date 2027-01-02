@@ -15,6 +15,7 @@ use rym::context;
 use rym::engine::{Engine, Event};
 use rym::format::Formatter;
 use rym::paste;
+use rym::quiet::quiet;
 use rym::transcribe::Language;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -253,7 +254,7 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<(Receiver<Even
         None => {
             let handle = app.clone();
             let chosen = move || microphone::chosen(&handle);
-            Box::new(Microphone::choosing(audio::default_host(), chosen))
+            Box::new(quiet(Microphone::choosing(audio::default_host(), chosen)))
         }
     };
     // Of the last transcript, which is the one that a provider is for.
