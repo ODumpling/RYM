@@ -398,23 +398,6 @@ pub const CATALOG: &[Entry] = &[
         },
     },
     Entry {
-        purpose: Purpose::Formatting,
-        title: "EM German 7B",
-        maker: "Jan Philipp Harries",
-        only_language: None,
-        rating: Some(Rating {
-            speed: 1,
-            accuracy: 1,
-        }),
-        file: "downloads/em_german_leo_mistral.Q4_K_M.gguf",
-        page: "huggingface.co/TheBloke/em_german_leo_mistral-GGUF",
-        remote: Remote {
-            url: "https://huggingface.co/TheBloke/em_german_leo_mistral-GGUF/resolve/efd83f82df058e3e14a577caa1f32dcac3a80fd1/em_german_leo_mistral.Q4_K_M.gguf",
-            size: 4_368_438_912,
-            sha256: "8ba8c9ef4b7d1b08ef6e7759e5f4f6c457654b629682acf2291f4f674dcb3fd8",
-        },
-    },
-    Entry {
         purpose: Purpose::Speakers,
         title: "Nemotron 3 Diarization",
         maker: "NVIDIA",

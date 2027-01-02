@@ -166,9 +166,8 @@ fn format(app: &AppHandle, request: &Request) -> Result<String> {
     let prompt = Prompt::new(&request.mode, &request.transcript, &request.context);
     let texts = request.transcript.len() + request.context.quoted().len();
     let cancelled = || request.is_cancelled();
-    let answer = with_helper(app, Need::Take(&cancelled), |attempt| {
-        let messages =
-            helper::messages(prompt.task, prompt.examples.clone(), prompt.request.clone());
+    with_helper(app, Need::Take(&cancelled), |attempt| {
+        let messages = helper::messages(prompt.task, prompt.examples, prompt.request);
         let Attempt { helper, give_up } = attempt;
         helper.generate(
             messages,
@@ -176,8 +175,7 @@ fn format(app: &AppHandle, request: &Request) -> Result<String> {
             request.time_left(),
             give_up,
         )
-    })?;
-    Ok(prompt.without_tags(&answer).to_owned())
+    })
 }
 
 /// Loads the model at `path` and uses it from then on, in a worker. The previous model stays the choice

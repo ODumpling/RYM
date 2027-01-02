@@ -105,7 +105,7 @@ curl -L --fail --create-dirs \
 
 A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. The model library in Settings has two ways:
 
-- Download one of the models that we picked. They are under the Apache 2.0 license, except DeepSeek R1, which is under the MIT license, and the Llama models, which are under [the license of Meta](https://www.llama.com/license/). GPT-OSS and DeepSeek R1 answer without their reasoning, so that none of it is in your text. Without it, they make more mistakes. Mistral 7B and EM German 7B are old, and often answer a dictation or add remarks to it. Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
+- Download one of the models that we picked. They are under the Apache 2.0 license, except DeepSeek R1, which is under the MIT license, and the Llama models, which are under [the license of Meta](https://www.llama.com/license/). GPT-OSS and DeepSeek R1 answer without their reasoning, so that none of it is in your text. Without it, they make more mistakes. Mistral 7B is old, and often adds remarks to a dictation or does what it says. Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
 - Add File… uses another chat model in the GGUF format that you already have, from where it is.
 
 What happens then:

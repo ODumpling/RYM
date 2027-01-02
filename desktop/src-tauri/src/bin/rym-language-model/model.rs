@@ -20,7 +20,7 @@ use llama_cpp_2::token_type::LlamaTokenAttr;
 use llama_cpp_2::{LlamaBackendDeviceType, list_llama_ggml_backend_devices};
 
 use crate::protocol::{Message, Problem, Role};
-use crate::template::{self, Part, Template};
+use crate::template::{Part, Template};
 
 /// Tokens for the prompt and the answer together. More would take more memory from the start.
 const CONTEXT: u32 = 8192;
@@ -44,15 +44,8 @@ impl Model {
         let params = LlamaModelParams::default().with_n_gpu_layers(u32::MAX >> 1);
         let model = LlamaModel::load_from_file(&backend, path, &params).map_err(|_| cause())?;
         let model: &'static LlamaModel = Box::leak(Box::new(model));
-        let own = model.chat_template(None).ok();
-        let source = match &own {
-            Some(own) => own.to_str().ok(),
-            None => {
-                let name = model.meta_val_str("general.name");
-                name.ok().and_then(|name| template::known(&name))
-            }
-        };
-        let source = source.ok_or(Problem::NotChat)?;
+        let source = model.chat_template(None).map_err(|_| Problem::NotChat)?;
+        let source = source.to_str().map_err(|_| Problem::NotChat)?;
         let vocab = model.vocab();
         let name = |token| {
             let name = vocab.text(token).unwrap_or_default();
@@ -204,12 +197,7 @@ fn inspect(path: &Path) -> Result<LlamaBackend, Problem> {
     }
     let header = GgufContext::from_file(path).ok_or(Problem::Damaged)?;
     if header.find_key("tokenizer.chat_template") < 0 {
-        let name = header.find_key("general.name");
-        let is_text = name >= 0 && header.kv_type(name) == llama_cpp_sys_2::GGUF_TYPE_STRING;
-        let name = is_text.then(|| header.val_str(name)).flatten();
-        if name.and_then(template::known).is_none() {
-            return Err(Problem::NotChat);
-        }
+        return Err(Problem::NotChat);
     }
 
     unsafe { llama_cpp_sys_2::llama_log_set(Some(note), std::ptr::null_mut()) };

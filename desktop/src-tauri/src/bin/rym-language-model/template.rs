@@ -8,17 +8,6 @@ use crate::protocol::{Message, Role};
 /// Stands for the content of one message while the template runs.
 const MARK: char = '\u{F8FF}';
 
-/// The one that EM German was trained with. Its files have none.
-const EM_GERMAN: &str = "Du bist ein hilfreicher Assistent.{% for message in messages %}\
-    {% if message.role == 'user' %}{{ ' USER: ' + message.content + ' ASSISTANT:' }}\
-    {% elif message.role == 'assistant' %}{{ ' ' + message.content }}\
-    {% else %}{{ raise_exception('no system role') }}{% endif %}{% endfor %}";
-
-/// The template for a model of this name whose file has none.
-pub fn known(name: &str) -> Option<&'static str> {
-    name.contains("em_german").then_some(EM_GERMAN)
-}
-
 /// What ends the reasoning before it starts, for a model whose template cannot turn it off. It comes
 /// after the prompt, so the model goes on with the answer. Only for templates of models that always
 /// reason: others can name `</think>` too, and get worse with it.
@@ -207,16 +196,6 @@ mod tests {
             {% if message['role'] == 'user' %}{{ '[INST] ' + message['content'] + ' [/INST]' }}\
             {% else %}{{ message['content'] + eos_token }}{% endif %}{% endfor %}";
         assert_eq!(prompt(source), "<s>[INST] TASK\n\nTEXT [/INST]");
-    }
-
-    #[test]
-    fn has_a_template_for_em_german() {
-        let source = known("jphme_em_german_leo_mistral").unwrap();
-        assert_eq!(
-            prompt(source),
-            "Du bist ein hilfreicher Assistent. USER: TASK\n\nTEXT ASSISTANT:"
-        );
-        assert!(known("Phi2").is_none());
     }
 
     #[test]

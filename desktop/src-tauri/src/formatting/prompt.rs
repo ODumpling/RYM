@@ -28,26 +28,23 @@ pub struct Prompt {
     pub examples: Vec<(String, String)>,
     /// The last turn of the user.
     pub request: String,
-    /// The tags around the transcript, which are nowhere in the text of the user.
-    tags: [String; 2],
 }
 
 impl Prompt {
     /// Has all the text that a provider may send.
     pub fn new(mode: &CustomMode, transcript: &str, context: &Context) -> Self {
         let instructions = mode.prompt.trim();
-        let edit = |quoted: &str| {
-            format!("{quoted}\n\nEdit the transcript above. {instructions} {REMINDER}")
+        let edit = |transcript: &str| {
+            format!(
+                "{}\n\nEdit the transcript above. {instructions} {REMINDER}",
+                context::quoted("transcript", transcript)
+            )
         };
         let examples = mode.examples.iter();
-        let examples = examples.map(|example| {
-            let spoken = context::quoted("transcript", &example.spoken);
-            (edit(&spoken), example.written.clone())
-        });
+        let examples = examples.map(|example| (edit(&example.spoken), example.written.clone()));
         let context = context.quoted();
-        let transcript = context::quoted_after(&context, "transcript", transcript);
         let (task, request) = if context.is_empty() {
-            (EDIT, edit(&transcript))
+            (EDIT, edit(transcript))
         } else {
             // After the transcript, a small model would apply the instructions to the quoted text, and
             // lose what the user said.
@@ -55,6 +52,7 @@ impl Prompt {
                 "" => String::new(),
                 _ => format!("Style of the result: {instructions}\n\n"),
             };
+            let transcript = context::quoted_after(&context, "transcript", transcript);
             let request = format!("{context}\n\n{style}The user then said this:\n{transcript}");
             (EDIT_WITH_CONTEXT, request)
         };
@@ -62,17 +60,7 @@ impl Prompt {
             task,
             examples: examples.collect(),
             request,
-            tags: [transcript.lines().next(), transcript.lines().last()]
-                .map(|tag| tag.unwrap_or_default().into()),
         }
-    }
-
-    /// The answer without the tags, which a weak model can repeat although it must not.
-    pub fn without_tags<'a>(&self, answer: &'a str) -> &'a str {
-        let [open, close] = &self.tags;
-        let inside = answer.trim().strip_prefix(open.as_str());
-        let inside = inside.and_then(|rest| rest.strip_suffix(close.as_str()));
-        inside.map_or(answer, str::trim)
     }
 }
 
@@ -82,32 +70,6 @@ mod tests {
     use rym::mode::{Example, ModelChoice};
 
     use super::*;
-
-    #[test]
-    fn takes_only_its_own_tags_off_an_answer() {
-        let mode = CustomMode {
-            id: "1".into(),
-            name: "Edit".into(),
-            prompt: String::new(),
-            examples: Vec::new(),
-            context: Default::default(),
-            model: ModelChoice::Local,
-        };
-        let answer = "<transcript>\nHi.\n</transcript>";
-        let plain = Prompt::new(&mode, "um hi", &Context::default());
-        assert_eq!(plain.without_tags(answer), "Hi.");
-        assert_eq!(
-            plain.without_tags("<transcript> is a tag."),
-            "<transcript> is a tag."
-        );
-        // Here the tags belong to the user.
-        let selected = Context {
-            selected_text: Some(Excerpt::new(answer.into())),
-            clipboard: None,
-        };
-        let with = Prompt::new(&mode, "fix this", &selected);
-        assert_eq!(with.without_tags(answer), answer);
-    }
 
     #[test]
     fn has_the_instructions_after_the_text_and_the_context_only_in_the_last_turn() {
