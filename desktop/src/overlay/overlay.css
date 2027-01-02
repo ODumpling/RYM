@@ -1,14 +1,8 @@
+/* The window has no background of its own. What a theme leaves empty is transparent. */
 :root {
   color-scheme: light dark;
-  --surface: light-dark(#fff, #2a2a2a);
-  --line: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.16));
-  --text: light-dark(#1d1d1f, #f5f5f7);
-  --secondary: light-dark(#5c5c61, #a6a6ab);
-  --recording: light-dark(#d70015, #ff6961);
-  --button: light-dark(#f0f0f2, #4a4a4c);
+  overflow: hidden;
   font: 13px/1.4 -apple-system, system-ui, sans-serif;
-  background: var(--surface);
-  color: var(--text);
 }
 
 body {
@@ -17,155 +11,67 @@ body {
   user-select: none;
 }
 
-/* The panel clips the page to rounded corners of 14px. Until it has a size, only this has one. */
-.box {
+/* The panel gets the size of the stage. Until then, the middle and the bottom are in place. */
+#root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* Has room for all that a theme shows, so that the panel keeps its size. The mouse goes through. */
+.stage {
+  display: flex;
   box-sizing: border-box;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+  width: 640px;
+  height: 260px;
+  padding: 24px;
+  transition:
+    opacity 0.16s ease-out,
+    translate 0.16s ease-out;
+  animation: appear 0.16s ease-out;
+  /* No shadow ends in a line above the Dock. */
+  -webkit-mask: linear-gradient(to top, transparent, #000 12px);
+  mask: linear-gradient(to top, transparent, #000 12px);
+}
+
+.stage[data-wide] {
+  padding: 0;
+  -webkit-mask: none;
+  mask: none;
+}
+
+/* This takes clicks, so it is no larger than it looks. */
+.stage[data-notice] {
   width: max-content;
-  max-width: 400px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  height: max-content;
 }
 
-.line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 0 14px;
+.stage[data-leaving] {
+  opacity: 0;
+  translate: 0 6px;
 }
 
-.context {
-  margin: -4px 0 0;
-  padding: 0 14px 10px;
-  color: var(--secondary);
-  list-style: none;
-}
-
-.words {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  width: 370px;
-  max-height: 4lh;
-  margin: 0 14px 10px;
-  overflow: hidden;
-}
-
-.words p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-/* These can still change. */
-.words span {
-  color: var(--secondary);
-}
-
-.hint {
-  color: var(--secondary);
-}
-
-.mode {
-  max-width: 180px;
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.time {
-  min-width: 4ch;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-
-.meter {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 22px;
-}
-
-.meter i {
-  width: 3px;
-  height: calc(3px + 19px * var(--level));
-  border-radius: 1.5px;
-  background: var(--recording);
-}
-
-/* Nothing moves: the bars light up from the left with the level. */
-@media (prefers-reduced-motion: reduce) {
-  .meter i {
-    height: 14px;
-    opacity: 0.25;
+@keyframes appear {
+  from {
+    opacity: 0;
+    translate: 0 6px;
   }
-
-  .meter i[data-lit] {
-    opacity: 1;
-  }
-}
-
-.spinner {
-  display: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .spinner {
-    display: block;
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--line);
-    border-top-color: var(--secondary);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-  }
-}
-
-@keyframes spin {
-  to {
-    rotate: 1turn;
-  }
-}
-
-.notice {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 10px 10px 14px;
-}
-
-.notice h1 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.notice p {
-  margin: 0;
-  color: var(--secondary);
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-
-/* Errors come from macOS and the engine, in lower case. */
-.notice p::first-letter {
-  text-transform: uppercase;
-}
-
-.actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 6px;
 }
 
 button {
   min-height: 28px;
   padding: 2px 12px;
   border: 0;
-  border-radius: 6px;
-  background: var(--button);
+  border-radius: 7px;
+  background: none;
   color: inherit;
   font: inherit;
+  font-weight: 500;
 }
 
 button:active {
@@ -179,4 +85,16 @@ button:active {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.sr-only > div {
+  display: flex;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  .stage {
+    transition: none !important;
+    animation: none !important;
+  }
 }

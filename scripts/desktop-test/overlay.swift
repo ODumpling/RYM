@@ -25,6 +25,8 @@ struct Overlay {
 
     /// Clicks a button with the mouse, then puts the pointer back.
     func click(_ name: String) throws {
+        // Some themes move it into its place.
+        pump(0.5)
         let button = elements.first {
             string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(name, $0)
         }

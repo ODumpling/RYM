@@ -1,0 +1,92 @@
+/* What the themes share. Settings shows them too, so nothing here is about the whole page. */
+
+.words {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 4lh;
+  overflow: hidden;
+}
+
+.words p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* These can still change. */
+.words span {
+  opacity: 0.58;
+}
+
+.context {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clock {
+  font-variant-numeric: tabular-nums;
+}
+
+.mode {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.notice h1 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.notice p {
+  margin: 0;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* Errors come from macOS and the engine, in lower case. */
+.notice p::first-letter {
+  text-transform: uppercase;
+}
+
+.notice .actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.space {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.frame {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+
+.inside {
+  position: absolute;
+  bottom: 0;
+  width: max-content;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

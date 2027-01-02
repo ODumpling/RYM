@@ -1,119 +1,77 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLive } from "../live";
-import { Recording } from "./Recording";
+import { type Look, useLook } from "../look";
+import { useMedia } from "./draw";
+import { Spoken } from "./Spoken";
+import { themes } from "./themes";
+import type { Shown, Visible } from "./view";
+import { Microphone } from "./voice";
 
-/** Mirrors `Shown` in src-tauri/src/overlay.rs. */
-type Shown = { id: number; take: number | null; view: View; mode: string | null };
-
-/** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
-type View =
-  | { state: "hidden" | "pasting" }
-  | { state: "recording"; context: string[]; preview: Preview }
-  | { state: "transcribing"; context: string[] }
-  | { state: "formatting"; remote: boolean; context: string[] }
-  | Notice;
-
-type Preview = { stable: string; provisional: string };
-
-type Notice = { state: "notice"; title: string; detail: string; canCopy: boolean };
+/** As long as the transition in overlay.css, and less than `FADE` in src-tauri/src/overlay.rs. */
+const FADE_MS = 160;
 
 export function Overlay() {
   const shown = useLive<Shown>("overlay");
-  const box = useRef<HTMLDivElement>(null);
+  const look = useLook();
+  /** Stays while it fades out. */
+  const [last, setLast] = useState<Shown<Visible>>();
+  const visible = shown && isVisible(shown) ? shown : undefined;
+  useEffect(() => {
+    if (visible) return setLast(visible);
+    const timer = setTimeout(() => setLast(undefined), FADE_MS);
+    return () => clearTimeout(timer);
+  }, [visible]);
+
+  const drawn = visible ?? last;
+  if (!drawn || !look) return null;
+  return <Take key={drawn.take} shown={drawn} look={look} isLeaving={!visible} />;
+}
+
+const isVisible = (shown: Shown): shown is Shown<Visible> => shown.view.state !== "hidden";
+
+function Take(props: { shown: Shown<Visible>; look: Look; isLeaving: boolean }) {
+  const { shown, look, isLeaving } = props;
+  const { take, view, mode, room } = shown;
+  const stage = useRef<HTMLDivElement>(null);
+  const [voice] = useState(() => new Microphone());
+  const isReduced = useMedia("(prefers-reduced-motion: reduce)");
+  const isRecording = view.state === "recording" && !isLeaving;
+  useEffect(() => (isRecording ? voice.listen() : undefined), [voice, isRecording]);
+
+  // After the theme has drawn.
   useLayoutEffect(() => {
-    if (!shown || !box.current) return;
+    if (isLeaving) return;
     // The panel takes this size and only then shows the page.
-    const { width, height } = box.current.getBoundingClientRect();
+    const { width, height } = stage.current!.getBoundingClientRect();
     void invoke("overlay_drawn", {
       id: shown.id,
       width: Math.ceil(width),
       height: Math.ceil(height),
     });
-  }, [shown]);
+  }, [shown, look, isLeaving]);
 
-  if (!shown || shown.view.state === "hidden") return null;
+  const { Theme, isWide } = themes[look.theme];
+  const isNotice = view.state === "notice";
   return (
-    <div className="box" ref={box}>
-      <Content {...shown} />
-    </div>
-  );
-}
-
-function Content({ take, view, mode }: Shown) {
-  switch (view.state) {
-    case "hidden":
-      return null;
-    case "recording":
-      return (
-        <>
-          <Recording key={take} mode={mode} />
-          <Words {...view.preview} />
-          <Context lines={view.context} />
-        </>
-      );
-    case "transcribing":
-      return (
-        <>
-          <Busy text="Transcribing…" />
-          <Context lines={view.context} />
-        </>
-      );
-    case "formatting":
-      return (
-        <>
-          <Busy text={view.remote ? "Formatting at Anthropic…" : "Formatting…"} hint="Esc to cancel" />
-          <Context lines={view.context} />
-        </>
-      );
-    case "pasting":
-      return <Busy text="Pasting…" />;
-    case "notice":
-      return (
-        <div className="notice">
-          <div>
-            <h1>{view.title}</h1>
-            <p>{view.detail}</p>
-          </div>
-          <div className="actions">
-            {view.canCopy && <button onClick={() => invoke("overlay_copy", { take })}>Copy</button>}
-            <button onClick={() => invoke("overlay_dismiss", { take })}>Dismiss</button>
-          </div>
-        </div>
-      );
-  }
-}
-
-/** Only the last lines have room. The first words move out at the top. */
-function Words({ stable, provisional }: Preview) {
-  if (!stable && !provisional) return null;
-  return (
-    <div className="words">
-      <p>
-        {stable} <span>{provisional}</span>
-      </p>
-    </div>
-  );
-}
-
-/** What the mode read besides the voice, or why it could not. */
-function Context({ lines }: { lines: string[] }) {
-  if (lines.length === 0) return null;
-  return (
-    <ul className="context">
-      {lines.map((line) => (
-        <li key={line}>{line}</li>
-      ))}
-    </ul>
-  );
-}
-
-function Busy({ text, hint }: { text: string; hint?: string }) {
-  return (
-    <div className="line">
-      <span className="spinner" aria-hidden="true" />
-      {text}
-      {hint && <span className="hint">{hint}</span>}
-    </div>
+    <>
+      {view.state !== "notice" && !isLeaving && <Spoken {...{ view, mode, voice }} />}
+      <div
+        className="stage"
+        ref={stage}
+        style={{ width: isWide && !isNotice ? room : undefined }}
+        data-wide={isWide || undefined}
+        data-notice={isNotice || undefined}
+        data-leaving={isLeaving || undefined}
+        aria-hidden={!isNotice || isLeaving}
+        inert={isLeaving}
+      >
+        <Theme
+          {...{ view, mode, voice, look }}
+          motion={isReduced ? "reduced" : "full"}
+          act={(action) => void invoke(`overlay_${action}`, { take })}
+        />
+      </div>
+    </>
   );
 }
