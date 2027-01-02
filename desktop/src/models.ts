@@ -12,6 +12,8 @@ export type Model = {
   onlyLanguage: "en" | "zh" | null;
   /** Each is 1 to 5. */
   rating: { speed: number; accuracy: number } | null;
+  /** What the user should know before the download. */
+  note: string | null;
   place: string;
   size: number | null;
   source: "download" | "file";

@@ -20,6 +20,8 @@ pub struct Entry {
     pub only_language: Option<Language>,
     /// `None` if there is nothing to compare it with.
     pub rating: Option<Rating>,
+    /// What the user should know before the download, if there is anything.
+    pub note: Option<&'static str>,
     /// Inside the folder for models. Everything but the default speech model, which the command-line
     /// tool shares, goes to `downloads`, away from the files of the user.
     pub file: &'static str,
@@ -49,6 +51,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 4,
         }),
+        note: None,
         file: "ggml-large-v3-turbo-q5_0.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -66,6 +69,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 2,
             accuracy: 5,
         }),
+        note: None,
         file: "downloads/ggml-large-v3-q5_0.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -83,6 +87,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 2,
             accuracy: 4,
         }),
+        note: None,
         file: "downloads/ggml-large-v2-q5_0.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -100,6 +105,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 4,
         }),
+        note: None,
         file: "downloads/ggml-belle-large-v3-turbo-zh-q5_0.bin",
         page: "huggingface.co/uosx/Belle-whisper-large-v3-turbo-zh-ggml-quantized",
         remote: Remote {
@@ -117,6 +123,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 3,
         }),
+        note: None,
         file: "downloads/ggml-medium-q5_0.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -134,6 +141,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 4,
         }),
+        note: None,
         file: "downloads/ggml-medium.en-q5_0.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -151,6 +159,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 4,
             accuracy: 3,
         }),
+        note: None,
         file: "downloads/ggml-small.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -168,6 +177,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 4,
             accuracy: 3,
         }),
+        note: None,
         file: "downloads/ggml-small.en.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -185,6 +195,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 5,
             accuracy: 2,
         }),
+        note: None,
         file: "downloads/ggml-base.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -202,6 +213,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 5,
             accuracy: 2,
         }),
+        note: None,
         file: "downloads/ggml-base.en.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -219,6 +231,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 5,
             accuracy: 1,
         }),
+        note: None,
         file: "downloads/ggml-tiny.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -236,12 +249,69 @@ pub const CATALOG: &[Entry] = &[
             speed: 5,
             accuracy: 1,
         }),
+        note: None,
         file: "downloads/ggml-tiny.en.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
             url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin",
             size: 77_704_715,
             sha256: "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Parakeet TDT 0.6B v3",
+        maker: "NVIDIA",
+        only_language: None,
+        rating: Some(Rating {
+            speed: 5,
+            accuracy: 4,
+        }),
+        note: None,
+        file: "downloads/parakeet-tdt-0.6b-v3-Q8_0.gguf",
+        page: "huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf",
+        remote: Remote {
+            url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/d8d8c32cb2017c57e5307767343e97870f8a7f53/parakeet-tdt-0.6b-v3-Q8_0.gguf",
+            size: 739_508_576,
+            sha256: "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Cohere Transcribe 2.0",
+        maker: "Cohere",
+        only_language: None,
+        rating: Some(Rating {
+            speed: 4,
+            accuracy: 5,
+        }),
+        note: None,
+        file: "downloads/cohere-transcribe-2.0-Q4_K_M.gguf",
+        page: "huggingface.co/handy-computer/cohere-transcribe-2.0-gguf",
+        remote: Remote {
+            url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q4_K_M.gguf",
+            size: 1_404_711_296,
+            sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Cohere Transcribe (03-2026)",
+        maker: "Cohere",
+        only_language: None,
+        rating: Some(Rating {
+            speed: 4,
+            accuracy: 5,
+        }),
+        note: Some(
+            "It does not say when each sentence was said, so a meeting has only rough times.",
+        ),
+        file: "downloads/cohere-transcribe-03-2026-Q4_K_M.gguf",
+        page: "huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf",
+        remote: Remote {
+            url: "https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf/resolve/7353b6040bdc1be9e5a3823d99d5fe12afe88264/cohere-transcribe-03-2026-Q4_K_M.gguf",
+            size: 1_558_162_944,
+            sha256: "0ea56826d8bd5d74b7143a4a04e022dc1bb75452cfae49d98b6acb0c1d16a1fb",
         },
     },
     Entry {
@@ -253,6 +323,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 5,
         }),
+        note: None,
         file: "downloads/gemma-4-E2B_q4_0-it.gguf",
         page: "huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf",
         remote: Remote {
@@ -270,6 +341,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 4,
             accuracy: 3,
         }),
+        note: None,
         file: "downloads/Qwen_Qwen3.5-2B-Q4_K_M.gguf",
         page: "huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF",
         remote: Remote {
@@ -287,6 +359,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 3,
         }),
+        note: None,
         file: "downloads/granite-4.2-3b-Q4_K_M.gguf",
         page: "huggingface.co/ibm-granite/granite-4.2-3b-GGUF",
         remote: Remote {
@@ -304,6 +377,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 1,
             accuracy: 4,
         }),
+        note: None,
         file: "downloads/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
         page: "huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF",
         remote: Remote {
@@ -321,6 +395,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 2,
         }),
+        note: None,
         file: "downloads/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         page: "huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF",
         remote: Remote {
@@ -338,6 +413,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 1,
             accuracy: 2,
         }),
+        note: None,
         file: "downloads/Meta-Llama-3-8B-Instruct-Q4_K_M.gguf",
         page: "huggingface.co/bartowski/Meta-Llama-3-8B-Instruct-GGUF",
         remote: Remote {
@@ -355,6 +431,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 3,
             accuracy: 2,
         }),
+        note: None,
         file: "downloads/gpt-oss-20b-MXFP4.gguf",
         page: "huggingface.co/ggml-org/gpt-oss-20b-GGUF",
         remote: Remote {
@@ -372,6 +449,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 1,
             accuracy: 3,
         }),
+        note: None,
         file: "downloads/DeepSeek-R1-0528-Qwen3-8B-Q4_K_M.gguf",
         page: "huggingface.co/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF",
         remote: Remote {
@@ -389,6 +467,7 @@ pub const CATALOG: &[Entry] = &[
             speed: 1,
             accuracy: 1,
         }),
+        note: None,
         file: "downloads/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
         page: "huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF",
         remote: Remote {
@@ -403,6 +482,7 @@ pub const CATALOG: &[Entry] = &[
         maker: "Superwhisper",
         only_language: Some(Language::English),
         rating: None,
+        note: None,
         file: "downloads/s1-mini-q4_k_m.gguf",
         page: "huggingface.co/superwhisper/s1-mini-GGUF",
         remote: Remote {
@@ -417,6 +497,7 @@ pub const CATALOG: &[Entry] = &[
         maker: "NVIDIA",
         only_language: None,
         rating: None,
+        note: None,
         file: "downloads/Nemotron-3-Diarization.q8_0.gguf",
         page: "huggingface.co/nvidia/Nemotron-3-Diarization",
         remote: Remote {
@@ -525,6 +606,7 @@ mod tests {
         maker: "Nobody",
         only_language: None,
         rating: None,
+        note: None,
         file: "fake.bin",
         page: "example.com",
         remote: Remote {
