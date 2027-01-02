@@ -28,23 +28,39 @@ const BUILT_IN: Device = Device {
     rate: Clip::RATE,
 };
 
+const HEADSET: Device = Device {
+    name: "headset",
+    rate: 48_000,
+};
+
 /// The fake hardware.
 #[derive(Clone, Default)]
 struct Hardware(Arc<Mutex<State>>);
 
 #[derive(Default)]
 struct State {
+    /// The default input.
     plugged_in: Option<Device>,
+    /// Another one.
+    second: Option<Device>,
     streams: Vec<Weak<Stream>>,
     built: usize,
     next_start_fails: bool,
     stops_fail: bool,
 }
 
+impl State {
+    fn devices(&self) -> impl Iterator<Item = Device> + use<> {
+        let devices = [self.plugged_in.clone(), self.second.clone()];
+        devices.into_iter().flatten()
+    }
+}
+
 type OnData = dyn FnMut(&Data, &InputCallbackInfo) + Send;
 type OnError = dyn FnMut(Error) + Send;
 
 struct Stream {
+    device: &'static str,
     on_data: Mutex<Box<OnData>>,
     on_error: Mutex<Box<OnError>>,
     runs: AtomicBool,
@@ -60,6 +76,14 @@ impl Hardware {
 
     fn microphone(&self) -> Microphone {
         Microphone::new(CustomHost::from_host(Host(self.clone())).into())
+    }
+
+    /// A microphone that asks for the chosen input, and that choice.
+    fn choosing(&self, device: Device) -> (Microphone, Arc<Mutex<Option<String>>>) {
+        let chosen = Arc::new(Mutex::new(Some(device.name.to_string())));
+        let (host, choice) = (CustomHost::from_host(Host(self.clone())), chosen.clone());
+        let microphone = Microphone::choosing(host.into(), move || choice.lock().unwrap().clone());
+        (microphone, chosen)
     }
 
     fn plug_in(&self, device: Device) {
@@ -83,6 +107,14 @@ impl Hardware {
     fn runs(&self) -> bool {
         let runs = |stream: &Arc<Stream>| stream.runs.load(Ordering::SeqCst);
         self.streams().iter().any(runs)
+    }
+
+    /// The input that records.
+    fn records(&self) -> Option<&'static str> {
+        let streams = self.streams();
+        let mut streams = streams.iter();
+        let stream = streams.find(|stream| stream.runs.load(Ordering::SeqCst));
+        stream.map(|stream| stream.device)
     }
 
     /// Delivers samples to every stream, even one that is stopped: a buffer can come late.
@@ -114,7 +146,7 @@ impl Hardware {
 struct Host(Hardware);
 
 impl HostTrait for Host {
-    type Devices = std::iter::Empty<FakeDevice>;
+    type Devices = std::vec::IntoIter<FakeDevice>;
     type Device = FakeDevice;
 
     fn is_available() -> bool {
@@ -122,7 +154,9 @@ impl HostTrait for Host {
     }
 
     fn devices(&self) -> Result<Self::Devices, Error> {
-        Ok(std::iter::empty())
+        let devices = self.0.0.lock().unwrap().devices();
+        let devices = devices.map(|device| FakeDevice(device, self.0.clone()));
+        Ok(devices.collect::<Vec<_>>().into_iter())
     }
 
     fn default_input_device(&self) -> Option<FakeDevice> {
@@ -186,8 +220,8 @@ impl DeviceTrait for FakeDevice {
     }
 
     fn default_input_config(&self) -> Result<SupportedStreamConfig, Error> {
-        let plugged_in = self.1.0.lock().unwrap().plugged_in.clone();
-        let device = plugged_in.filter(|device| device.name == self.0.name);
+        let mut devices = self.1.0.lock().unwrap().devices();
+        let device = devices.find(|device| device.name == self.0.name);
         Ok(SupportedStreamConfig::new(
             1,
             device.ok_or(ErrorKind::DeviceNotAvailable)?.rate,
@@ -213,6 +247,7 @@ impl DeviceTrait for FakeDevice {
         E: FnMut(Error) + Send + 'static,
     {
         let stream = Arc::new(Stream {
+            device: self.0.name,
             on_data: Mutex::new(Box::new(on_data)),
             on_error: Mutex::new(Box::new(on_error)),
             runs: AtomicBool::new(false),
@@ -408,16 +443,46 @@ fn a_take_uses_the_input_and_format_of_the_moment() {
     let mut microphone = hardware.microphone();
     take(&hardware, &mut microphone, &[0.1; 100]);
 
-    let headset = |rate| Device {
-        name: "headset",
-        rate,
-    };
-    for (built, rate) in [(2, BUILT_IN.rate), (3, 48_000)] {
+    let headset = |rate| Device { rate, ..HEADSET };
+    for (built, rate) in [(2, BUILT_IN.rate), (3, HEADSET.rate)] {
         hardware.plug_in(headset(rate));
         // One second at this rate is one second of a clip.
         let samples = take(&hardware, &mut microphone, &vec![0.5; rate as usize]);
         assert_eq!(samples.len(), Clip::RATE as usize);
         assert_eq!(hardware.built(), built);
+    }
+}
+
+#[test]
+fn a_take_records_the_input_that_was_chosen_before_it() {
+    let hardware = Hardware::with(BUILT_IN);
+    hardware.0.lock().unwrap().second = Some(HEADSET);
+    let (mut microphone, chosen) = hardware.choosing(HEADSET);
+    let recording = microphone.open().unwrap();
+    assert_eq!(hardware.records(), Some("headset"));
+    // It was built before the take.
+    assert_eq!(hardware.built(), 1);
+
+    *chosen.lock().unwrap() = None;
+    assert_eq!(hardware.records(), Some("headset"));
+    drop(recording);
+    let _recording = microphone.open().unwrap();
+    assert_eq!(hardware.records(), Some("built-in"));
+}
+
+#[test]
+fn the_default_input_stands_in_while_the_chosen_one_is_gone() {
+    let hardware = Hardware::with(BUILT_IN);
+    let (mut microphone, _) = hardware.choosing(HEADSET);
+    for (second, records) in [
+        (None, "built-in"),
+        (Some(HEADSET), "headset"),
+        (None, "built-in"),
+        (Some(HEADSET), "headset"),
+    ] {
+        hardware.0.lock().unwrap().second = second;
+        let _recording = microphone.open().unwrap();
+        assert_eq!(hardware.records(), Some(records));
     }
 }
 

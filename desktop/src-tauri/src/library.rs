@@ -26,8 +26,9 @@ use crate::dictation::Dictation;
 use crate::download::{self, Cancel, Download};
 use crate::modes::Modes;
 use crate::store::Store;
+use crate::tray::{self, SpeechMenu};
 use crate::{language_model, model, speaker_model};
-use files::{CATALOG, Entry, Files};
+use files::{CATALOG, Entry, Files, Rating};
 
 /// The name of the settings file, and of the event with all [`Group`]s for every window.
 const NAME: &str = "models";
@@ -253,6 +254,10 @@ struct ModelView {
     /// Identifies it within its purpose.
     path: PathBuf,
     title: String,
+    /// `None` for the user's own file.
+    maker: Option<&'static str>,
+    english_only: bool,
+    rating: Option<Rating>,
     /// Where it is, or will be.
     place: String,
     /// In bytes, of the file or of the download.
@@ -430,6 +435,15 @@ pub fn use_model(app: AppHandle, purpose: Purpose, path: PathBuf) {
     if find(&app, purpose, &path).is_some() {
         purpose.switch(&app, path, Asker::User);
     }
+}
+
+/// The choice in the menu bar.
+pub fn use_speech_model(app: &AppHandle, path: &Path) {
+    let model = find(app, Purpose::Speech, path);
+    if model.is_some_and(|model| model.usage == Usage::Unused) {
+        Purpose::Speech.switch(app, path.into(), Asker::User);
+    }
+    publish(app);
 }
 
 #[tauri::command]
@@ -665,6 +679,9 @@ fn describe(
     let ours = entry.is_some_and(|entry| library.files.is_download(entry));
     ModelView {
         title: entry.map_or_else(|| name(&path), |entry| entry.title.into()),
+        maker: entry.map(|entry| entry.maker),
+        english_only: entry.is_some_and(|entry| entry.english_only),
+        rating: entry.and_then(|entry| entry.rating),
         place: display(&path),
         size: file
             .map(|(size, _)| size)
@@ -725,8 +742,26 @@ pub fn check_files(app: &AppHandle) {
 pub fn publish(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let _ = handle.emit(NAME, view(&handle));
+        let groups = view(&handle);
+        tray::show_speech_models(&handle, speech_menu(&groups));
+        let _ = handle.emit(NAME, groups);
     });
+}
+
+fn speech_menu(groups: &[Group]) -> SpeechMenu {
+    let speech = groups
+        .iter()
+        .filter(|group| group.purpose == Purpose::Speech);
+    let models = speech.flat_map(|group| &group.models);
+    let usable = models.filter(|model| model.usable);
+    let first = |usages: &[Usage]| usable.clone().find(|model| usages.contains(&model.usage));
+    let used = first(&[Usage::Loading]).or_else(|| first(&[Usage::Loaded, Usage::Chosen]));
+    SpeechMenu {
+        used: used.map(|model| model.path.clone()),
+        models: usable
+            .map(|model| (model.path.clone(), model.title.clone()))
+            .collect(),
+    }
 }
 
 pub fn name(path: &Path) -> String {

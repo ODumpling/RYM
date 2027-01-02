@@ -69,7 +69,7 @@ function SpeechModel({ status }: { status: Status }) {
   const models = useModels();
   const go = useGo();
   if (status.state !== "setupRequired" || !models || hasModel(models, "speech")) return null;
-  return <button onClick={() => go("settings/models")}>Choose Speech Model…</button>;
+  return <button onClick={() => go("settings/library")}>Choose Speech Model…</button>;
 }
 
 function Action({ status }: { status: Status }) {

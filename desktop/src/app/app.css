@@ -239,6 +239,9 @@ button {
 .info,
 .link,
 .close,
+.way,
+.use,
+.open,
 .summary button {
   box-shadow: none;
 }
@@ -703,6 +706,11 @@ main h3 {
   box-shadow: 0 20px 60px rgb(0 0 0 / 0.4);
 }
 
+/* WebKit moves the focus here when the mouse clicks a button. */
+.settings:focus {
+  outline: none;
+}
+
 .settings::backdrop {
   background: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.5));
   -webkit-backdrop-filter: blur(4px);
@@ -749,4 +757,361 @@ main h3 {
 
 .close:hover {
   background: var(--hover);
+}
+
+/* Models, in Settings. */
+
+.way {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  text-align: start;
+}
+
+.way:hover {
+  background: var(--hover);
+}
+
+.way:focus-visible {
+  outline-offset: -3px;
+}
+
+.way > :nth-child(2) {
+  flex: 1;
+}
+
+.way strong {
+  font-weight: 500;
+}
+
+.way small {
+  display: block;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 400;
+  text-wrap: balance;
+}
+
+.row .used {
+  color: inherit;
+  font-size: 13px;
+}
+
+/* What sticks in it stays below the button that closes Settings. */
+.library {
+  isolation: isolate;
+}
+
+.content:has(> .library) {
+  scroll-padding-top: 76px;
+}
+
+.library .round {
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+}
+
+/* Level with that button, and beside it. Both stick above the padding of the pane. */
+.bar {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 50px;
+  margin: -16px 0 0;
+  padding-right: 26px;
+  background: var(--window);
+}
+
+.bar h2 {
+  flex: 1;
+  margin: 0;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.bar input[type="search"] {
+  flex: 0 1 140px;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+}
+
+.bar select,
+.bar > button {
+  min-height: 28px;
+}
+
+.back .icon {
+  rotate: 180deg;
+}
+
+.menu {
+  width: 136px;
+  padding: 5px;
+}
+
+.menu .item {
+  min-height: 28px;
+  border-radius: 6px;
+}
+
+.line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 24px 84px 58px 26px;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 36px;
+  padding: 0 4px;
+}
+
+.columns {
+  position: sticky;
+  top: 34px;
+  z-index: 2;
+  min-height: 24px;
+  background: var(--window);
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.columns :first-child {
+  grid-column: 2;
+}
+
+.columns :nth-child(4),
+.size {
+  text-align: end;
+}
+
+.model {
+  border-radius: 10px;
+}
+
+.model:hover,
+.model:has(.details) {
+  background: var(--hover);
+}
+
+.model + .model {
+  margin-top: 1px;
+}
+
+.use {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.use span {
+  display: grid;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--secondary);
+  border-radius: 50%;
+}
+
+.use[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.use[aria-pressed="true"] span {
+  border: 0;
+  background: var(--on);
+  color: #fff;
+}
+
+.name {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.name .tile {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.name .tile[style] {
+  background: oklch(0.52 0.08 var(--hue));
+}
+
+.open {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.open span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open[aria-expanded="true"] span {
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+
+.open .icon {
+  width: 10px;
+  height: 10px;
+  color: var(--secondary);
+  transition: rotate 0.15s;
+}
+
+.open[aria-expanded="true"] .icon {
+  rotate: 90deg;
+}
+
+/* The line opens as a whole, except for the other buttons. */
+.open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* A filter would shrink that to the button, and the click would miss it. */
+.open:active {
+  filter: none;
+}
+
+.line > button {
+  z-index: 1;
+}
+
+.badge {
+  display: block;
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--selected);
+  color: var(--secondary);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.type {
+  display: grid;
+  grid-column: 3;
+  place-items: center;
+  color: var(--secondary);
+}
+
+.rating {
+  display: grid;
+  grid-column: 4;
+  gap: 4px;
+}
+
+.rating span {
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--secondary) calc(var(--value) * 20%),
+    var(--selected) 0
+  );
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 15px, transparent 0 17.25px);
+  mask: repeating-linear-gradient(90deg, #000 0 15px, transparent 0 17.25px);
+}
+
+.size {
+  grid-column: 5;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.line > .round {
+  grid-column: 6;
+}
+
+.library p {
+  margin: 0 0 2px;
+  color: var(--secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Below the title. */
+.model > [role="status"],
+.running,
+.details {
+  padding: 0 12px 0 64px;
+}
+
+.model > [role="status"]:not(:empty),
+.running,
+.details {
+  padding-bottom: 6px;
+}
+
+.running {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.running progress {
+  flex: 1;
+  min-width: 0;
+}
+
+.running .numbers {
+  font-variant-numeric: tabular-nums;
+}
+
+.details {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* In a small window, the title needs the room. */
+@media (max-width: 780px) {
+  .name .tile {
+    display: none;
+  }
+
+  .model > [role="status"],
+  .running,
+  .details {
+    padding-left: 38px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .open .icon {
+    transition: none;
+  }
 }

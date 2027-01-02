@@ -14,6 +14,7 @@ mod history;
 mod language_model;
 mod library;
 mod meeting;
+mod microphone;
 mod model;
 mod modes;
 mod overlay;
@@ -48,6 +49,7 @@ use crate::history::History;
 use crate::language_model::LanguageModel;
 use crate::library::Library;
 use crate::meeting::Meetings;
+use crate::microphone::Microphones;
 use crate::model::Model;
 use crate::modes::Modes;
 use crate::place::Place;
@@ -78,6 +80,7 @@ fn main() -> Result<()> {
         .manage(Apps::load(&store))
         .manage(Vocabulary::load(&store))
         .manage(Preview::load(&store))
+        .manage(Microphones::load(&store))
         .manage(Summaries::load(&store))
         .manage(Updates::load(&store))
         .manage(store)
@@ -188,6 +191,7 @@ fn main() -> Result<()> {
         ])
         .setup(|app| {
             tray::create(app.handle())?;
+            microphone::watch(app.handle());
             apps::watch(app.handle());
             overlay::create(app.handle())?;
             meeting::create(app.handle())?;

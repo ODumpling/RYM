@@ -1,143 +1,120 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useId, useState } from "react";
+import { type ReactNode, useId } from "react";
+import { Book, Chevron, Close, Dictate, Down, Lines, People } from "../app/icons";
+import { Info } from "../app/Info";
 import { useGo } from "../app/place";
 import {
   formatSize,
   type Group,
   type Model,
+  modelInUse,
   type Purpose,
   useModels,
 } from "../models";
 
-const purposes: Record<Purpose, { title: string; about: string }> = {
+export const purposes: Record<
+  Purpose,
+  { title: string; type: string; icon: ReactNode; about: string }
+> = {
   speech: {
     title: "Speech model",
+    type: "Speech",
+    icon: <Dictate />,
     about: "Turns your speech into text. RYM needs one.",
   },
   formatting: {
     title: "Language model",
+    type: "Language",
+    icon: <Lines />,
     about: "Cleans up or rewrites your dictations, in a mode that uses it.",
   },
   speakers: {
     title: "Speaker model",
+    type: "Speakers",
+    icon: <People />,
     about: "Finds out who speaks when in a meeting. It never knows a name.",
   },
 };
 
 export function ModelsSection() {
+  const go = useGo();
   const groups = useModels();
   const downloaded = groups
     ?.flatMap((group) => group.models)
     .filter((model) => model.removal === "delete")
     .reduce((sum, model) => sum + (model.size ?? 0), 0);
   return (
-    <section aria-labelledby="models">
-      <h2 id="models">Models</h2>
-      <p>They run on this Mac. RYM uses the internet only to download one.</p>
-      {groups?.map((group) => (
-        <ModelGroup key={group.purpose} {...group} />
-      ))}
-      {!!downloaded && (
-        <p className="note">
-          {`The models that RYM downloaded take ${formatSize(downloaded)} of disk space.`}
-        </p>
-      )}
-    </section>
+    <>
+      <section aria-labelledby="models">
+        <h2 id="models" tabIndex={-1}>
+          Models
+        </h2>
+        <p>They run on this Mac. RYM uses the internet only to download one.</p>
+        <div className="group">
+          <button
+            className="way"
+            aria-labelledby="library"
+            aria-describedby="library-use"
+            onClick={() => go("settings/library")}
+          >
+            <span className="tile">
+              <Book />
+            </span>
+            <span>
+              <strong id="library">Model library</strong>
+              <small id="library-use">
+                Download and choose the models that transcribe, rewrite and tell speakers apart
+              </small>
+            </span>
+            <Chevron />
+          </button>
+        </div>
+      </section>
+      <section aria-labelledby="models-in-use">
+        <h2 id="models-in-use">In use</h2>
+        {groups && (
+          <div className="group">
+            {groups.map((group) => (
+              <InUse key={group.purpose} {...group} />
+            ))}
+          </div>
+        )}
+        {!!downloaded && (
+          <p className="note">
+            {`The models that RYM downloaded take ${formatSize(downloaded)} of disk space.`}
+          </p>
+        )}
+      </section>
+    </>
   );
 }
 
-function ModelGroup({ purpose, models, busy, failure }: Group) {
-  const heading = useId();
+function InUse(group: Group) {
+  const { purpose, busy, failure } = group;
   const { title, about } = purposes[purpose];
-  const [refusal, setRefusal] = useState<string>();
-  const problem = refusal ?? failure;
+  const model = modelInUse(group);
   return (
-    <div className="group models" role="group" aria-labelledby={heading}>
-      <div className="row">
-        <div>
-          <h3 id={heading}>{title}</h3>
-          <p>{about}</p>
-          <div role="status">{problem && <p>{problem}</p>}</div>
-        </div>
-        <button
-          aria-disabled={busy}
-          onClick={() => {
-            setRefusal(undefined);
-            if (!busy) invoke("choose_model", { purpose });
-          }}
-        >
-          Choose File…
-        </button>
-      </div>
-      {models.map((model) => (
-        <ModelRow
-          key={model.path}
-          {...{ purpose, model, busy }}
-          remove={() =>
-            invoke("remove_model", { purpose, path: model.path }).then(
-              () => setRefusal(undefined),
-              setRefusal,
-            )
-          }
-        />
-      ))}
-    </div>
-  );
-}
-
-function ModelRow(props: { purpose: Purpose; model: Model; busy: boolean; remove: () => void }) {
-  const { purpose, model, busy, remove } = props;
-  const { path, usage, removal } = model;
-  const act = (command: string, args?: object) => () => {
-    if (!busy) invoke(command, { purpose, ...args });
-  };
-  return (
-    <div className="row" role="group" aria-label={model.title}>
+    <div className="row" role="group" aria-label={title}>
       <div>
-        <strong>{model.title}</strong>
-        {model.installed && <p>{facts(model).join(" · ")}</p>}
-        {(model.installed || !model.download) && <p>{model.place}</p>}
-        <div role="status">
-          {model.problem && <p>{model.problem}</p>}
-          <p>{usages[usage](model)}</p>
+        <div className="title">
+          <h3>{title}</h3>
+          <Info label={`the ${title.toLowerCase()}`}>
+            <p>{about}</p>
+          </Info>
         </div>
-        <Offer model={model} />
+        <div role="status">
+          <p className="used">{model?.title ?? "None"}</p>
+          {model && <p>{usages[model.usage](model)}</p>}
+          {model?.problem && <p>{model.problem}</p>}
+          {failure && <p>{failure}</p>}
+        </div>
       </div>
-      <div className="actions">
-        <DownloadButton model={model} />
-        {model.usable && usage === "unused" && (
-          <button aria-disabled={busy} onClick={act("use_model", { path })}>
-            Use
-          </button>
-        )}
-        {model.usable && usage === "chosen" && (
-          <button aria-disabled={busy} onClick={act("load_model")}>
-            Load
-          </button>
-        )}
-        {usage === "loaded" && <button onClick={act("unload_model")}>Unload</button>}
-        {model.cancellable && (
-          <button onClick={() => invoke("unload_model", { purpose })}>Cancel</button>
-        )}
-        {removal && usage !== "loading" && (
-          <button aria-disabled={busy} onClick={() => !busy && remove()}>
-            Remove…
-          </button>
-        )}
-      </div>
+      {model && <MemoryButton {...{ purpose, model, busy }} />}
     </div>
   );
 }
 
-function facts({ size, source, checked, usable }: Model) {
-  return [
-    size !== null && formatSize(size),
-    source === "download" ? "downloaded by RYM" : "your own file",
-    checked ? (usable ? "works with RYM" : "does not work with RYM") : "checking…",
-  ].filter((fact) => fact !== false);
-}
-
-const usages: Record<Model["usage"], (model: Model) => string | false> = {
+export const usages: Record<Model["usage"], (model: Model) => string | false> = {
   unused: () => false,
   chosen: ({ usable }) => usable && "In use. Not loaded: RYM loads it when it is needed.",
   loading: () => "Loading…",
@@ -145,8 +122,28 @@ const usages: Record<Model["usage"], (model: Model) => string | false> = {
     `In use. Loaded.${size ? ` It takes at least ${formatSize(size)} of memory.` : ""}`,
 };
 
+/** Load, Unload or Cancel. It stays the same button, which keeps the keyboard focus. */
+export function MemoryButton(props: { purpose: Purpose; model: Model; busy: boolean }) {
+  const { purpose, model, busy } = props;
+  const { usage, usable, cancellable } = model;
+  if (usage === "chosen" && usable) {
+    return (
+      <button aria-disabled={busy} onClick={() => !busy && invoke("load_model", { purpose })}>
+        Load
+      </button>
+    );
+  }
+  return (
+    (usage === "loaded" || cancellable) && (
+      <button onClick={() => invoke("unload_model", { purpose })}>
+        {cancellable ? "Cancel" : "Unload"}
+      </button>
+    )
+  );
+}
+
 /** What a download needs before it starts, and how far it is. */
-function Offer({ model }: { model: Model }) {
+export function Offer({ model }: { model: Model }) {
   const { download: offer, installed, usable, received, size } = model;
   const id = useId();
   if (received !== null) {
@@ -170,27 +167,38 @@ function Offer({ model }: { model: Model }) {
   );
 }
 
-function DownloadButton({ model }: { model: Model }) {
+export function DownloadButton({ model, round }: { model: Model; round?: boolean }) {
   const { path, received, download } = model;
-  if (received !== null) {
-    return <button onClick={() => invoke("cancel_download", { path })}>Cancel Download</button>;
-  }
-  return download && <button onClick={() => invoke("download_model", { path })}>Download</button>;
+  if (received === null && !download) return null;
+  const [name, command, icon] =
+    received === null
+      ? ["Download", "download_model", <Down />]
+      : ["Cancel Download", "cancel_download", <Close />];
+  return (
+    <button
+      className={round ? "round" : undefined}
+      aria-label={round ? name : undefined}
+      title={round ? name : undefined}
+      onClick={() => invoke(command, { path })}
+    >
+      {round ? icon : name}
+    </button>
+  );
 }
 
 /** Shown by a feature that cannot work yet, before the user turns it on: what it needs, and how to get it. */
 export function RequiredModel({ purpose }: { purpose: Purpose }) {
   const go = useGo();
-  const model = useModels()
-    ?.find((group) => group.purpose === purpose)
-    ?.models.find((model) => model.download);
+  // The first one is what RYM recommends.
+  const first = useModels()?.find((group) => group.purpose === purpose)?.models[0];
+  const model = first?.download ? first : undefined;
   const { title } = purposes[purpose];
   return (
     <>
       <p>
-        It needs a {title.toLowerCase()}, and none is ready. Choose one under{" "}
-        <button type="button" className="link" onClick={() => go("settings/models")}>
-          Models
+        It needs a {title.toLowerCase()}, and none is ready. Choose one in the{" "}
+        <button type="button" className="link" onClick={() => go("settings/library")}>
+          model library
         </button>
         {model ? `, or download ${model.title}:` : "."}
       </p>

@@ -6,6 +6,7 @@ export type Pane =
   | "meetings"
   | "shortcuts"
   | "models"
+  | "library"
   | "cloud"
   | "sharing"
   | "permissions"

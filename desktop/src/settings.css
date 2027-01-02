@@ -97,10 +97,6 @@ section > p:empty {
   font-variant-numeric: tabular-nums;
 }
 
-.group.models + .group.models {
-  margin-top: 8px;
-}
-
 h3 {
   margin: 0;
   font-size: inherit;

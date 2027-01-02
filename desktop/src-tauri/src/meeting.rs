@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 use crate::archive::{self, Recording};
 use crate::panel::{self, Panel, Place};
 use crate::permissions::{self, Access, Permission};
-use crate::{dictation, place};
+use crate::{dictation, microphone, place};
 
 use self::dump::Dump;
 use self::sources::Sources;
@@ -306,7 +306,11 @@ fn open(app: &AppHandle) -> Result<Option<(Events, Recording)>> {
         return Ok(None);
     }
     let recording = archive::record(app)?;
-    let (meeting, events) = meeting::Meeting::start(Box::new(CoreAudio), tracks);
+    let handle = app.clone();
+    let inputs = CoreAudio {
+        microphone: Box::new(move || microphone::chosen(&handle)),
+    };
+    let (meeting, events) = meeting::Meeting::start(Box::new(inputs), tracks);
     inner.phase = Phase::Running(Box::new(Running {
         meeting,
         sources: Sources::new(system),

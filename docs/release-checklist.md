@@ -178,7 +178,7 @@ A new account on your own Mac works too, and has your real keyboard and micropho
 | --- | --- | --- |
 | 1 | Turn the network off. | |
 | 2 | In Finder, press Shift-Command-G and go to `/Users/Shared/RYM-test`. Drag the disk image to Downloads and open it there. Drag RYM to Applications in its window, eject the disk image, and open RYM from Applications. | The window shows RYM beside Applications. No warning. RYM opens at Home. It says that you need to choose or download a speech model, and lists the permissions. macOS asks nothing yet. |
-| 3 | Settings, Models, Speech model: Choose File…, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
+| 3 | Settings, Models, Model library: Add File…, Speech, press Shift-Command-G, and pick the model in `/Users/Shared/RYM-test`. | "Loading", then the name of the model. The first time can take 20 s. |
 | 4 | Home, Permissions: choose Allow… next to each one that is not allowed, and do what macOS asks. Note which were already allowed. | After the microphone prompt, RYM is in front again. In the end all say "Allowed", and RYM is ready without a relaunch. It can say "Starting…" for about 10 s first. |
 | 5 | Open a new TextEdit document. Hold Right Option, say a sentence, release. | An overlay while you speak, then your sentence in the document. The orange dot in the menu bar goes away. |
 | 6 | Hold Right Option, speak, press Escape, release. | No text. |

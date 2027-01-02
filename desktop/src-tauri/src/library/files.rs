@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use serde::Serialize;
 
 use super::Purpose;
 use crate::download::{self, Identity, Remote};
@@ -12,6 +13,11 @@ use crate::download::{self, Identity, Remote};
 pub struct Entry {
     pub purpose: Purpose,
     pub title: &'static str,
+    /// Who trained it.
+    pub maker: &'static str,
+    pub english_only: bool,
+    /// `None` if there is nothing to compare it with.
+    pub rating: Option<Rating>,
     /// Inside the folder for models. Everything but the default speech model, which the command-line
     /// tool shares, goes to `downloads`, away from the files of the user.
     pub file: &'static str,
@@ -20,12 +26,27 @@ pub struct Entry {
     pub remote: Remote,
 }
 
+/// From 1 to 5, among the models of the same purpose. See `docs/models.md`.
+#[derive(Clone, Copy, Serialize)]
+pub struct Rating {
+    pub speed: u8,
+    pub accuracy: u8,
+}
+
+/// The first model of a purpose is the one that RYM recommends.
+///
 /// Sizes and SHA-256 are the publisher's, at the commit in the URL, so the file behind it stays the
 /// same. See `https://huggingface.co/api/models/<page>/tree/main`.
 pub const CATALOG: &[Entry] = &[
     Entry {
         purpose: Purpose::Speech,
         title: "Whisper large-v3-turbo",
+        maker: "OpenAI",
+        english_only: false,
+        rating: Some(Rating {
+            speed: 3,
+            accuracy: 4,
+        }),
         file: "ggml-large-v3-turbo-q5_0.bin",
         page: "huggingface.co/ggerganov/whisper.cpp",
         remote: Remote {
@@ -35,8 +56,99 @@ pub const CATALOG: &[Entry] = &[
         },
     },
     Entry {
+        purpose: Purpose::Speech,
+        title: "Whisper large-v3",
+        maker: "OpenAI",
+        english_only: false,
+        rating: Some(Rating {
+            speed: 2,
+            accuracy: 5,
+        }),
+        file: "downloads/ggml-large-v3-q5_0.bin",
+        page: "huggingface.co/ggerganov/whisper.cpp",
+        remote: Remote {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-q5_0.bin",
+            size: 1_081_140_203,
+            sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Whisper small",
+        maker: "OpenAI",
+        english_only: false,
+        rating: Some(Rating {
+            speed: 4,
+            accuracy: 3,
+        }),
+        file: "downloads/ggml-small.bin",
+        page: "huggingface.co/ggerganov/whisper.cpp",
+        remote: Remote {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin",
+            size: 487_601_967,
+            sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Whisper small.en",
+        maker: "OpenAI",
+        english_only: true,
+        rating: Some(Rating {
+            speed: 4,
+            accuracy: 3,
+        }),
+        file: "downloads/ggml-small.en.bin",
+        page: "huggingface.co/ggerganov/whisper.cpp",
+        remote: Remote {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.en.bin",
+            size: 487_614_201,
+            sha256: "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Whisper base",
+        maker: "OpenAI",
+        english_only: false,
+        rating: Some(Rating {
+            speed: 5,
+            accuracy: 2,
+        }),
+        file: "downloads/ggml-base.bin",
+        page: "huggingface.co/ggerganov/whisper.cpp",
+        remote: Remote {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin",
+            size: 147_951_465,
+            sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
+        title: "Whisper base.en",
+        maker: "OpenAI",
+        english_only: true,
+        rating: Some(Rating {
+            speed: 5,
+            accuracy: 2,
+        }),
+        file: "downloads/ggml-base.en.bin",
+        page: "huggingface.co/ggerganov/whisper.cpp",
+        remote: Remote {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en.bin",
+            size: 147_964_211,
+            sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
+        },
+    },
+    Entry {
         purpose: Purpose::Formatting,
         title: "Gemma 4 E2B",
+        maker: "Google",
+        english_only: false,
+        rating: Some(Rating {
+            speed: 3,
+            accuracy: 5,
+        }),
         file: "downloads/gemma-4-E2B_q4_0-it.gguf",
         page: "huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf",
         remote: Remote {
@@ -46,8 +158,45 @@ pub const CATALOG: &[Entry] = &[
         },
     },
     Entry {
+        purpose: Purpose::Formatting,
+        title: "Qwen3.5 2B",
+        maker: "Alibaba",
+        english_only: false,
+        rating: Some(Rating {
+            speed: 4,
+            accuracy: 3,
+        }),
+        file: "downloads/Qwen_Qwen3.5-2B-Q4_K_M.gguf",
+        page: "huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF",
+        remote: Remote {
+            url: "https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/7d26695454df6de5fbcce2e58681e62dae06ce43/Qwen_Qwen3.5-2B-Q4_K_M.gguf",
+            size: 1_396_198_496,
+            sha256: "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8",
+        },
+    },
+    Entry {
+        purpose: Purpose::Formatting,
+        title: "Granite 4.2 3B",
+        maker: "IBM",
+        english_only: false,
+        rating: Some(Rating {
+            speed: 3,
+            accuracy: 3,
+        }),
+        file: "downloads/granite-4.2-3b-Q4_K_M.gguf",
+        page: "huggingface.co/ibm-granite/granite-4.2-3b-GGUF",
+        remote: Remote {
+            url: "https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/c40945d71cd90f249a56985e8155551a9188dc30/granite-4.2-3b-Q4_K_M.gguf",
+            size: 2_244_011_552,
+            sha256: "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5",
+        },
+    },
+    Entry {
         purpose: Purpose::Speakers,
         title: "Nemotron 3 Diarization",
+        maker: "NVIDIA",
+        english_only: false,
+        rating: None,
         file: "downloads/Nemotron-3-Diarization.q8_0.gguf",
         page: "huggingface.co/nvidia/Nemotron-3-Diarization",
         remote: Remote {
@@ -140,6 +289,9 @@ mod tests {
     const SPEECH: Entry = Entry {
         purpose: Purpose::Speech,
         title: "Fake",
+        maker: "Nobody",
+        english_only: false,
+        rating: None,
         file: "fake.bin",
         page: "example.com",
         remote: Remote {
@@ -224,7 +376,11 @@ mod tests {
         let files = Files::new(default.parent().unwrap().into(), CATALOG);
         let entry = files.entry(&default).unwrap();
         assert!(entry.purpose == Purpose::Speech);
+        let first = files.entries(Purpose::Speech).next().unwrap();
+        assert!(files.path(first) == default, "the recommended one");
         for entry in CATALOG {
+            let same = |other: &&Entry| other.file == entry.file || other.title == entry.title;
+            assert_eq!(CATALOG.iter().filter(same).count(), 1);
             let name = entry.file.rsplit('/').next().unwrap();
             assert!(entry.remote.url.ends_with(&format!("/{name}")));
             let page = format!("https://{}/resolve/", entry.page);
