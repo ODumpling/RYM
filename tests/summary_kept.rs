@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use rym::archive::{Archive, Ended, Record, Recorder, SegmentId, State};
+use rym::computer;
 use rym::meeting::{Buffer, Event, HostTime, Track};
 use rym::speakers::{self, Analysis, Found, Place, Speaker, SpeakerId, Turn};
 use rym::summary::kept::{self, By, Choice, Edit, Kept, Kind, Version, Words};
@@ -271,7 +272,10 @@ fn the_markdown_has_times_warnings_and_what_is_missing() {
         .skip(4)
         .filter(|line| !line.is_empty())
         .collect();
-    assert!(text.starts_with("# ") && body[0].starts_with("*A language model on this Mac"));
+    assert!(
+        text.starts_with("# ")
+            && body[0].starts_with(concat!("*A language model on ", computer!()))
+    );
     assert_eq!(
         body[1..],
         [

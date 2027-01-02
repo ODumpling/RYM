@@ -87,7 +87,8 @@ pub fn text(record: &Record, what: &Text, style: Style) -> Result<String> {
             None,
             &format!(
                 "Left out {parts} where the microphone only heard the loudspeakers. The same words \
-                 are here from the sound of this Mac."
+                 are here from the sound of {}.",
+                computer!()
             ),
         ));
     }
@@ -250,7 +251,8 @@ fn who(segment: &Segment, label: &Label, labels: &Labels) -> String {
         // Nobody looked for speakers, but this much is known.
         None => match segment.track {
             Track::Microphone => "Microphone".into(),
-            Track::System => "This Mac".into(),
+            Track::System if cfg!(target_os = "macos") => "This Mac".into(),
+            Track::System => "This computer".into(),
         },
     }
 }
