@@ -92,10 +92,14 @@ impl Target {
     fn cursor(&self) -> Option<Cursor> {
         let (app, field) = (self.app, self.field.clone()?);
         ask(app, move || {
+            let length = length(&field.0)?;
             Some(Cursor {
                 app,
                 selection: selection(&field.0)?,
-                length: length(&field.0)?,
+                length,
+                blank: length == 1
+                    && read::<CFString>(&field.0, "AXValue")
+                        .is_some_and(|value| value.to_string() == "\n"),
                 field,
             })
         })
@@ -130,6 +134,9 @@ pub struct Cursor {
     field: Element,
     selection: CFRange,
     length: isize,
+    /// The field has only a line break. In an empty rich text editor in Chromium, that is a
+    /// placeholder, which goes away with the first text.
+    blank: bool,
 }
 
 impl Cursor {
@@ -137,19 +144,31 @@ impl Cursor {
     pub fn received(&self, text: &str) -> bool {
         let before = self.clone();
         let inserted = ask(self.app, move || before.inserted());
-        inserted.is_some_and(|inserted| inserted.trim() == text.trim())
+        inserted.is_some_and(|(inserted, surplus)| is_paste(text, &inserted, surplus, self.blank))
     }
 
-    fn inserted(&self) -> Option<String> {
+    /// The text from the old cursor to the new one, and how much more the field has grown than that
+    /// text explains.
+    fn inserted(&self) -> Option<(String, isize)> {
         let field = &self.field.0;
         let now = selection(field)?;
         let added = now.location - self.selection.location;
-        let grown = self.length - self.selection.length + added;
-        if now.length != 0 || added <= 0 || length(field)? != grown {
+        if now.length != 0 || added <= 0 {
             return None;
         }
-        string(field, CFRange::new(self.selection.location, added))
+        let surplus = length(field)? - (self.length - self.selection.length + added);
+        let inserted = string(field, CFRange::new(self.selection.location, added))?;
+        Some((inserted, surplus))
     }
+}
+
+/// Chromium counts the breaks between paragraphs in the length of a rich text field, but leaves them
+/// out of positions and strings. So this ignores whitespace, and allows for the breaks in `text`. The
+/// length still has to grow, or a cursor that moved over the same text would look like a paste.
+fn is_paste(text: &str, inserted: &str, surplus: isize, blank: bool) -> bool {
+    let breaks = text.trim().matches('\n').count().cast_signed();
+    let solid = |text: &str| -> String { text.split_whitespace().collect() };
+    (-isize::from(blank)..=breaks).contains(&surplus) && solid(inserted) == solid(text)
 }
 
 /// The process that receives keystrokes. This asks for nothing in its windows, and takes at most
@@ -285,6 +304,29 @@ mod tests {
         assert_eq!(check(&[None, Some(20), Some(20)]), None);
         assert_eq!(check(&[None, Some(21)]), Some(Skipped::FocusChanged));
         assert_eq!(check(&[Some(20), Some(21)]), Some(Skipped::FocusChanged));
+    }
+
+    #[test]
+    fn a_paste_is_known_by_its_text_and_the_growth_of_the_field() {
+        let text = "hello there";
+        assert!(is_paste(text, text, 0, false));
+        assert!(is_paste(text, " hello there ", 0, false));
+        assert!(!is_paste(text, "hello", 0, false));
+        // The cursor only moved over the same text.
+        assert!(!is_paste(text, text, -11, false));
+        assert!(!is_paste("x", "x", -1, false));
+        // Something else arrived as well.
+        assert!(!is_paste(text, text, 1, false));
+    }
+
+    /// The values are what Chromium gives for a ProseMirror editor.
+    #[test]
+    fn a_paste_into_a_rich_text_editor_is_known() {
+        // The placeholder of the empty editor went away.
+        assert!(is_paste("hello there", "hello there", -1, true));
+        let paragraphs = "Hi Bob,\n\nThanks!";
+        assert!(is_paste(paragraphs, "Hi Bob,Thanks!", 0, true));
+        assert!(is_paste(paragraphs, "Hi Bob,Thanks!", 1, false));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # <img src="assets/logo.png" width="360" alt="RYM: Run Your Mouth">
 
-Offline dictation for macOS, and [in a terminal on Linux](#linux). Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac. Text leaves it only if you connect [Anthropic](#anthropic) and choose it for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
+Offline dictation for macOS, and [in a terminal on Linux](#linux). Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Speech recognition is always on your computer, and audio never leaves it. Text leaves it only if you add a key for [Anthropic, OpenAI or Google](#cloud-models) and choose that service for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
 
 Created in [T3 Code](https://t3.codes).
 
@@ -95,7 +95,7 @@ Models in Settings shows which models are in use and in memory. The library has 
 - **Unload** frees the memory, after the dictation that uses the model. RYM loads it again for the next one, which takes longer then.
 - **Remove…** deletes a model that RYM downloaded, if its SHA-256 is still right. It only forgets a file of your own, wherever it is, and never deletes it. That includes a model that you put in the place of a download yourself, for example with `curl`. RYM names the modes that need the model. The speech model in use can only be removed once you use another one.
 
-RYM uses the network only for these downloads, for [updates](#install-the-app) and for [Anthropic](#anthropic).
+RYM uses the network only for these downloads, for [updates](#install-the-app) and for [cloud models](#cloud-models).
 
 For the command-line tool, use the default model that the app downloaded, or get it yourself:
 
@@ -143,7 +143,7 @@ The window has four pages: Home with the status and the [saved dictations](#hist
 
 - The first time, the window opens at Home and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Home lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
-- While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
+- While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds, or until you dictate again if VoiceOver is on. Control-Shift-Command-C copies and Control-Shift-Command-D dismisses. Other apps do not get these keys while the overlay shows them on its buttons. If another app has reserved one for itself, the button does not show it and needs the mouse. With Reduce Motion on, nothing in it moves.
 - "Show words while you speak" under Dictation in Settings adds what RYM hears so far to the overlay. It is off at first, because it uses more power and memory. Gray words can still change. RYM never pastes or saves them: the text you get comes from the complete recording, as without the preview. If your speech model takes more than half a second for the shortest sound, Settings says that it is too slow, and the overlay shows no words.
 - Copy Last Transcript copies your last dictation as RYM heard it, before your [vocabulary](#vocabulary) or a mode changed it. RYM keeps it in memory until the next one, or until you quit.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
@@ -159,11 +159,11 @@ The window has four pages: Home with the status and the [saved dictations](#hist
 
 A mode is a writing style, such as notes or a polite email. Two are built in and cannot be deleted: Plain pastes your words without a language model, and [Clean](#clean) tidies them. Under Dictate you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
-Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "Anthropic", RYM [sends it over the internet](#anthropic). With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead.
+Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "Anthropic", "OpenAI" or "Google", RYM [sends it over the internet](#cloud-models). With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead.
 
 - RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or under Dictate. RYM remembers it.
 - A mode can have extra text to work with: the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.
-- A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives. Only what may go to [Anthropic](#anthropic) follows your last change.
+- A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives. Only what may go to a [cloud model](#cloud-models) follows your last change.
 - If you delete the default mode, RYM goes back to Plain.
 - They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain and Clean only and keeps a copy as `modes.json.unreadable`.
 
@@ -178,24 +178,34 @@ Clean removes filler words and repetitions, and fixes punctuation and capitals. 
 - It tidies a long dictation in parts of about 3000 characters. In a very uniform list, S1-mini can add lines that nobody said.
 - If you had a mode of your own that was named Clean, it is now Clean 2.
 
-### Anthropic
+### Cloud models
 
-This is optional, and off until you set it up. Claude Haiku 5.5 can then write the text of a mode, over the internet.
+These are optional, and off until you set one up. Anthropic, OpenAI or Google can then write the text of a mode, over the internet.
 
-1. Create an API key for one workspace in the [Claude Console](https://platform.claude.com/keys/api-keys). Anthropic bills your account for each dictation.
-2. In Settings, choose Add Key… under Anthropic. RYM keeps it in the keychain of your Mac. There you can also test, replace and remove it.
-3. Edit a mode and choose Anthropic as its language model. RYM lists what it will send. The selected text and the clipboard each need a permission of their own.
+| Service | Model | Sent to | Make a key | What it keeps |
+| --- | --- | --- | --- | --- |
+| Anthropic | Claude Haiku 5.5 | `api.anthropic.com` | [Claude Console](https://platform.claude.com/keys/api-keys), for one workspace | [Depends on your account](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention) |
+| OpenAI | GPT-6 Luna | `api.openai.com` | [OpenAI Platform](https://platform.openai.com/settings/organization/api-keys) | [Logs for up to 30 days](https://developers.openai.com/api/docs/guides/your-data), to look for abuse. It does not train on them by default |
+| Google | Gemini 3.5 Flash-Lite | `generativelanguage.googleapis.com` | [Google AI Studio](https://aistudio.google.com/apikey), in a project with billing | [Depends on billing](https://aistudio.google.com/docs/terms), see below |
 
-All other modes stay offline. One dictation in such a mode is one request to `https://api.anthropic.com`:
+1. Create an API key. The service bills your account for each dictation.
+2. In Settings, choose Add Key… for the service under Cloud Models. RYM keeps it in the keychain of your Mac. There you can also test, replace and remove it.
+3. Edit a mode and choose the service as its language model. RYM lists what it will send, and where. The selected text and the clipboard each need a permission of their own. It counts only for that service, so if you choose another one, RYM asks again.
+
+**Use Google only with a key from a project with billing.** Without billing, Google uses your text to improve its products, and people may read it. In the UK, the EEA and Switzerland, Google allows only keys with billing for this. With billing too, Google [keeps your text for 55 days](https://aistudio.google.com/docs/usage-policies) to look for abuse, and its staff may read what it flags. Your project can also have [logs of its own](https://aistudio.google.com/docs/logs-policy). You can turn off only those, on the Logs page in AI Studio.
+
+The test of a key only looks up the model. It does not tell whether the key has billing, or whether it may write. A restricted key of OpenAI needs permission to write responses, and to read models for the test.
+
+All other modes stay offline. One dictation in such a mode is one request to the service that you chose for it:
 
 | Sent | Not sent |
 | --- | --- |
 | What you said, as text | Your voice |
 | The instructions and examples of the mode | The name of the mode, and your other modes |
 | The selected text and the clipboard, each only if you allow it in the mode | Your history and earlier dictations |
-| Your API key, and that the request is from RYM | The app you dictate into, your name, or anything that identifies this Mac |
+| Your API key for this service, and that the request is from RYM | Your other API keys, the app you dictate into, your name, or anything that identifies this Mac |
 
-Anthropic also sees your IP address. [What it keeps, and for how long](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), depends on your account. If a request fails, RYM pastes nothing, offers the transcript, and does not try again by itself.
+The service also sees your IP address. If a request fails, RYM pastes nothing, offers the transcript, and does not try again by itself or with another service.
 
 ### Modes for apps
 
@@ -271,7 +281,7 @@ Turn on "Record Teams and Slack calls automatically" under Meetings in Settings.
 
 #### Summaries
 
-Once the transcript is done, the [language model on this Mac](#get-a-language-model) can write a summary of a meeting. Choose Write Summary above the transcript. RYM never does that by itself, and never sends a meeting to Anthropic. An agent can, if you [share a summary](#share-with-an-agent) with it.
+Once the transcript is done, the [language model on this Mac](#get-a-language-model) can write a summary of a meeting. Choose Write Summary above the transcript. RYM never does that by itself, and never sends a meeting to a cloud model. An agent can, if you [share a summary](#share-with-an-agent) with it.
 
 - The summary has an overview, the decisions and the tasks. Each has the times of the lines that it is from. Click one to read what was really said, and Back to Summary to go on.
 - **The model makes mistakes, so check them.** RYM looks for the names, dates and numbers in those lines and warns you if they are not there. It only compares words, so something without a warning can still be wrong, such as the person who has to do a task.
@@ -310,7 +320,7 @@ Quit RYM first. Then delete these in `~/Library`. In Finder, Shift-Command-G ope
 - `Application Support/rym` has the settings, your modes, apps and vocabulary, the history, the meetings and the downloaded models. The command-line tool uses the speech model too. To keep the models, delete everything in it but `models`. A model that you chose with Choose File stays where it is.
 - `Caches/io.github.odumpling.rym`, `WebKit/io.github.odumpling.rym` and `Preferences/io.github.odumpling.rym.plist` are what macOS keeps for the app. They hold no dictations.
 
-If you connected Claude Code, run `claude mcp remove --scope user rym`. If you added an API key, choose Remove Key… in Settings before you quit RYM, or delete `io.github.odumpling.rym.anthropic` in Keychain Access.
+If you connected Claude Code, run `claude mcp remove --scope user rym`. If you added API keys, choose Remove Key… for each in Settings before you quit RYM. Or delete `io.github.odumpling.rym.anthropic`, `io.github.odumpling.rym.openai` and `io.github.odumpling.rym.google` in Keychain Access.
 
 macOS also remembers the permissions. To make it forget them, run this while `RYM.app` is still installed:
 
@@ -379,7 +389,7 @@ npm run build         # checks the types and builds the frontend
 
 `desktop/src-tauri` is the Rust side, with the programs for language models, for speech models other than Whisper and for agents in `src/bin`, and `desktop/src` is the main window with its pages and Settings, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, also in the mode Clean, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. Set `RYM_CLOUD_URL` to a server on your Mac as a stand-in for Anthropic.
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, also in the mode Clean, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. Set `RYM_CLOUD_URL` to a server on your Mac as a stand-in for Anthropic, OpenAI and Google. It gets only keys that start with `test-`, which RYM keeps apart from yours.
 
 ## Tests
 
@@ -437,7 +447,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
 | `apps` | An app picked in Settings gets its mode and the formatted text, and one dictation there Plain. An unknown app and a rule without its mode get the default |
 | `context` | What each mode reads of the selected text and the clipboard, counted, also with nothing selected, a password, a file or a long text |
-| `cloud` | A key added, tested and removed in Settings, and every request that a server in place of Anthropic gets: what is in it, and none for the other modes, without a key, or a second time after a failure |
+| `cloud` | A key for each service added, tested and removed in Settings, and every request that a server in place of the services gets: what is in it, and none for the other modes, without a key, or a second time after a failure. A permission for one service does not count for the next |
 | `history` | Dictations saved, deleted and cleared in Settings stay that way after a restart, also in the files |
 | `vocabulary` | Words added, edited, disabled and deleted in Settings stay that way after a restart, and change what is pasted. What RYM heard can still be copied |
 | `language-model` | Loading and unloading the language model in Settings, a selected paragraph that it makes shorter, and a dictation while the model is missing, killed or cancelled. A dictation arrives while Settings switches or unloads the model. Its process ends with RYM. Skipped without the model as above |

@@ -80,9 +80,27 @@ pub enum ModelChoice {
     Off,
     /// On this Mac, without a network.
     Local,
-    /// The service of Anthropic, with the user's own key. This is the consent to send it the transcript,
-    /// the instructions and the examples of this mode. [`Access::Remote`] is the one for each source.
-    Cloud,
+    /// A service on the internet, with the user's own key. This is the consent to send it the
+    /// transcript, the instructions and the examples of this mode. [`Access::Remote`] is the one for
+    /// each source, and also counts only for this service.
+    #[serde(untagged)]
+    Cloud(Service),
+}
+
+/// Who runs a language model on the internet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Service {
+    /// It was `cloud` in the settings while it was the only one.
+    #[serde(alias = "cloud")]
+    Anthropic,
+    OpenAi,
+    Google,
+}
+
+impl Service {
+    /// In the order in which the user sees them.
+    pub const ALL: [Self; 3] = [Self::Anthropic, Self::OpenAi, Self::Google];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

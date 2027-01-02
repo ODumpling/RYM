@@ -42,7 +42,7 @@ pub enum Failure {
 /// waits until there is a reply, but not longer than `patience` and not after `cancelled`.
 pub fn send(
     url: &str,
-    headers: &[(&str, &str)],
+    headers: &[(&str, String)],
     json: Option<Vec<u8>>,
     patience: Duration,
     may_send: impl FnOnce() -> bool,
@@ -114,7 +114,7 @@ fn session(patience: Duration) -> Retained<NSURLSession> {
 
 fn request(
     url: &str,
-    headers: &[(&str, &str)],
+    headers: &[(&str, String)],
     json: Option<Vec<u8>>,
 ) -> Option<Retained<NSMutableURLRequest>> {
     let url = NSURL::URLWithString(&NSString::from_str(url))?;
