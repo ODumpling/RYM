@@ -16,7 +16,7 @@ use objc2::MainThreadMarker;
 use rym::engine::{Event, TakeId};
 use rym::paste;
 use serde::Serialize;
-use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::utils::config::{BackgroundThrottlingPolicy, Color};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use crate::modes::Modes;
@@ -32,6 +32,8 @@ const OVERLAY: &str = "overlay";
 const BRIEF: Duration = Duration::from_secs(8);
 /// How long it stays after the mouse last moved on it.
 const STAY: Duration = Duration::from_secs(3);
+/// The page fades out in a little less.
+const FADE: Duration = Duration::from_millis(200);
 
 pub struct Overlay {
     takes: Mutex<Takes>,
@@ -49,6 +51,9 @@ pub struct Shown {
     view: View,
     /// The name of the mode during a recording, if there is more than one.
     mode: Option<String>,
+    /// The width of the screen, for a theme that uses all of it. The page needs it before the panel
+    /// has that size.
+    room: f64,
     /// Those that work now.
     keys: Vec<Key>,
 }
@@ -67,6 +72,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
         .visible(false)
         .focused(false)
         .accept_first_mouse(true)
+        .background_color(Color(0, 0, 0, 0))
         // macOS suspends a page that nobody has seen for some minutes.
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .build()?;
@@ -87,6 +93,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
             take: None,
             view: View::Hidden,
             mode: None,
+            room: 0.0,
             keys: Vec::new(),
         }),
         keys: Mutex::new(keys),
@@ -194,13 +201,17 @@ fn update(app: &AppHandle) {
             take,
             view,
             mode,
+            room: overlay.panel().room(),
             keys,
         };
         shown.clone()
     };
     let _ = app.emit_to(OVERLAY, OVERLAY, &shown);
     match &shown.view {
-        View::Hidden => overlay.panel().hide(),
+        View::Hidden => {
+            overlay.panel().let_clicks_through();
+            hide(app, shown.id);
+        }
         View::Notice {
             title,
             detail,
@@ -219,6 +230,21 @@ fn update(app: &AppHandle) {
         | View::Formatting { .. }
         | View::Pasting => {}
     }
+}
+
+/// Takes the panel away once the page has faded out, unless there is a newer view than `id` by then.
+fn hide(app: &AppHandle, id: u64) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(FADE);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let overlay = handle.state::<Overlay>();
+            if overlay.shown().id == id {
+                overlay.panel().hide();
+            }
+        });
+    });
 }
 
 /// Ends the brief notice `id` after `time`, or later if the mouse moves on it. A mouse that only

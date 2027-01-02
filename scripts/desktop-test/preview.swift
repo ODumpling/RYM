@@ -114,7 +114,7 @@ func testPreview(_ wav: URL, _ expected: String, rounds: Int) throws {
             return longest.components(separatedBy: "budget").count > 3
         }
         try picture("preview long", rym, .statusBar)
-        try check("the overlay stays small: \(heights)", heights.max()! < 140)
+        try check("the overlay keeps its size: \(heights)", heights.count == 1 && heights.max()! < 300)
     }
     try check("the text is the same as without a preview: \(text)", text == final)
     try pasteNothingMore("after a take with a preview")

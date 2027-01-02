@@ -3,8 +3,8 @@ import { CloudSection } from "../sections/CloudSection";
 import { HistorySettings } from "../sections/HistorySection";
 import { ModelLibrary } from "../sections/ModelLibrary";
 import { ModelsSection } from "../sections/ModelsSection";
+import { OverlaySection } from "../sections/OverlaySection";
 import { PermissionsSection } from "../sections/PermissionsSection";
-import { PreviewSection } from "../sections/PreviewSection";
 import { SavedMeetingsSection } from "../sections/SavedMeetingsSection";
 import { SharingSection } from "../sections/SharingSection";
 import { ShortcutsSection } from "../sections/ShortcutsSection";
@@ -31,7 +31,7 @@ const groups: Entry[][] = [
       icon: <Dictate />,
       sections: (
         <>
-          <PreviewSection />
+          <OverlaySection />
           <HistorySettings />
         </>
       ),

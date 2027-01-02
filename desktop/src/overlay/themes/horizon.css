@@ -1,0 +1,100 @@
+/* The caption floats above the ear, which the edge of the screen carries. */
+.horizon {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+  padding: 8px 8px 76px;
+}
+
+.horizon[data-bare] {
+  padding-bottom: 66px;
+}
+
+.horizon canvas {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+
+/* These sizes are also in Horizon.tsx. The glow is blurred at a quarter of its size, which is 15px. */
+.horizon .horizon-glow {
+  width: 25%;
+  height: 37.5px;
+  filter: blur(3.75px);
+  scale: 4;
+  transform-origin: bottom left;
+}
+
+.horizon .horizon-line {
+  width: 100%;
+  height: 104px;
+}
+
+.horizon-ear {
+  position: absolute;
+  bottom: 10px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 38px;
+  overflow: visible;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 32px;
+  stroke-linecap: round;
+  transform-origin: bottom;
+}
+
+.horizon-caption {
+  position: relative;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 350px;
+  padding: 8px 16px;
+  border-radius: 16px;
+  background: #15151c;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+  color: #fff;
+  text-align: center;
+}
+
+.horizon-caption:has(.notice) {
+  max-width: 430px;
+  text-align: start;
+}
+
+.horizon-caption .words {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.horizon-about {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 10px;
+  color: rgb(255 255 255 / 0.5);
+  font-size: 12px;
+}
+
+.horizon-about .mode {
+  color: rgb(255 255 255 / 0.78);
+}
+
+.horizon-about .context:has(li + li) {
+  flex-basis: 100%;
+}
+
+.horizon-caption button {
+  background: rgb(255 255 255 / 0.15);
+}
+
+.horizon-caption .copy {
+  background: #fff;
+  color: #15151c;
+}
