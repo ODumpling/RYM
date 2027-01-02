@@ -426,16 +426,17 @@ fn replace(app: &AppHandle, service: Service, turn: u64, key: &Key) -> Result<St
         }
     );
     let checked = check(api, url, key, outdated);
+    let _writing = account.writing.lock().unwrap();
     // OpenAI can forbid a key to look up models, and still let it write. That is not certain, so such
     // a key never replaces another one.
-    let may_write =
-        service == Service::OpenAi && checked == Err(Problem::NotAllowed) && !Item(item).exists();
+    let may_write = service == Service::OpenAi
+        && checked == Err(Problem::NotAllowed)
+        && matches!(Item(item).read(), Ok(None));
     if let Err(problem @ (Problem::WrongKey | Problem::NotAllowed)) = checked
         && !may_write
     {
         bail!("{} RYM did not save the key.", problem.of(api));
     }
-    let _writing = account.writing.lock().unwrap();
     if !outdated() {
         Item(item).save(key)?;
     }
