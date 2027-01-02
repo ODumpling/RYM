@@ -22,6 +22,8 @@ cat > "$tools/cmake" <<'CMAKE'
 #!/bin/bash
 [ "$1" != --build ] || { mkdir -p "$2/../lib" && : > "$2/../lib/libllama.a"; }
 CMAKE
+# A Mac has no ALSA to ask for.
+printf '#!/bin/bash\n[ "$1" != --modversion ] || echo 1.2.0\n' > "$tools/pkg-config"
 chmod +x "$tools"/*
 
 # The app comes with its windows, which Node builds. Nothing looks into them here.
@@ -32,7 +34,7 @@ check() {
   local name=${1//-/_} crates=(--package=rym --package=rym-mcp)
   [[ $1 != *-apple-* ]] || crates+=(--package=rym-desktop)
   # With DOCS_RS, the build script of whisper.cpp leaves out its C++.
-  env DOCS_RS=1 WHISPER_DONT_GENERATE_BINDINGS=1 "CMAKE=$tools/cmake" \
+  env DOCS_RS=1 WHISPER_DONT_GENERATE_BINDINGS=1 "CMAKE=$tools/cmake" "PKG_CONFIG=$tools/pkg-config" \
     "CC_$name=$tools/cc" "CXX_$name=$tools/cc" "AR_$name=$tools/ar" \
     "BINDGEN_EXTRA_CLANG_ARGS_$name=--target=$host" \
     cargo clippy --quiet --target "$1" --target-dir "target/check-systems/$1" \
