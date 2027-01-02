@@ -18,7 +18,6 @@ use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::platform::{Mouse, Place};
 
-const BOTTOM_MARGIN: i32 = 24;
 const CORNER_MARGIN: i32 = 12;
 
 // The protocol of Wayland for what belongs to the desktop, such as bars. A usual window could not choose
@@ -79,14 +78,22 @@ impl Panel {
     /// The desktop picks the screen that is in use each time that the panel appears.
     pub fn aim(&self) {}
 
+    /// How wide a panel can be. The widest screen counts, because nobody knows yet which one it will be on.
+    /// What is too wide for another one is cut off at both sides alike.
+    pub fn room(&self) -> f64 {
+        let display = self.inner().window.display();
+        let screens = (0..display.n_monitors()).filter_map(|screen| display.monitor(screen));
+        let widest = screens.map(|screen| screen.workarea().width()).max();
+        f64::from(widest.unwrap_or(0))
+    }
+
     /// With `clickable`, the mouse reaches the page and not the app below it.
     pub fn show(&self, width: f64, height: f64, clickable: bool) {
         let Inner { window, .. } = self.inner();
         let (width, height) = (width.ceil() as i32, height.ceil() as i32);
         window.set_size_request(width, height);
         window.resize(width, height);
-        let nowhere = Region::create();
-        window.input_shape_combine_region((!clickable).then_some(&nowhere));
+        self.inner().take_clicks(clickable);
         self.inner().put();
         self.inner().is_wanted.set(true);
         window.show();
@@ -95,6 +102,11 @@ impl Panel {
     /// Follows the mouse, right and down. It stays there the next time.
     pub fn shift(&self, right: f64, down: f64) {
         self.inner().shift(right, down);
+    }
+
+    /// The mouse reaches the app below it again.
+    pub fn let_clicks_through(&self) {
+        self.inner().take_clicks(false);
     }
 
     pub fn hide(&self) {
@@ -186,9 +198,6 @@ impl Inner {
                 gtk_layer_set_anchor(window, *edge, 1);
             }
         }
-        if self.place == Place::Bottom {
-            self.margin(BOTTOM, BOTTOM_MARGIN);
-        }
         Ok(())
     }
 
@@ -247,6 +256,12 @@ impl Inner {
         let (right, down) = self.moved.get();
         self.margin(RIGHT, CORNER_MARGIN - right.round() as i32);
         self.margin(BOTTOM, CORNER_MARGIN - down.round() as i32);
+    }
+
+    fn take_clicks(&self, clickable: bool) {
+        let nowhere = Region::create();
+        let region = (!clickable).then_some(&nowhere);
+        self.window.input_shape_combine_region(region);
     }
 
     fn margin(&self, edge: c_int, margin: i32) {

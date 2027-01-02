@@ -15,15 +15,14 @@ use objc2_app_kit::{
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSPointInRect, NSRect, NSSize, NSString};
-use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::utils::config::{BackgroundThrottlingPolicy, Color};
 use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::platform::{Mouse, Place};
 
-/// Between a panel at the bottom and the Dock or the edge of the screen.
-const MARGIN: f64 = 24.0;
 /// Between a panel in the corner and the Dock or the edges of the screen.
 const CORNER_MARGIN: f64 = 12.0;
+/// Of a panel in the corner.
 const CORNER_RADIUS: f64 = 14.0;
 
 /// Use it on the main thread.
@@ -54,6 +53,7 @@ impl Panel {
             .visible(false)
             .focused(false)
             .accept_first_mouse(true)
+            .background_color(Color(0, 0, 0, 0))
             // macOS suspends a page that nobody has seen for some minutes.
             .background_throttling(BackgroundThrottlingPolicy::Disabled)
             .build()?;
@@ -74,6 +74,14 @@ impl Panel {
             .replace(NSScreen::mainScreen(inner.panel.mtm()));
     }
 
+    /// How wide a panel on that screen can be.
+    pub fn room(&self) -> f64 {
+        let screen = self.inner().screen.borrow();
+        screen
+            .as_ref()
+            .map_or(0.0, |screen| screen.visibleFrame().size.width)
+    }
+
     /// With `clickable`, the mouse reaches the page and not the app below it.
     pub fn show(&self, width: f64, height: f64, clickable: bool) {
         self.inner().show(width, height, clickable);
@@ -82,6 +90,11 @@ impl Panel {
     /// Follows the mouse, right and down. It stays there the next time.
     pub fn shift(&self, right: f64, down: f64) {
         self.inner().shift(right, down);
+    }
+
+    /// The mouse reaches the app below it again.
+    pub fn let_clicks_through(&self) {
+        self.inner().panel.setIgnoresMouseEvents(true);
     }
 
     pub fn hide(&self) {
@@ -131,9 +144,14 @@ impl Inner {
 
         let content = panel.contentView().context("the panel has no content")?;
         content.setWantsLayer(true);
-        let layer = content.layer().context("the panel has no layer")?;
-        layer.setCornerRadius(CORNER_RADIUS);
-        layer.setMasksToBounds(true);
+        match place {
+            Place::Bottom => panel.setHasShadow(false),
+            Place::Corner => {
+                let layer = content.layer().context("the panel has no layer")?;
+                layer.setCornerRadius(CORNER_RADIUS);
+                layer.setMasksToBounds(true);
+            }
+        }
 
         let content = MainThreadBound::new(content, main);
         window.with_webview(move |webview| {
@@ -160,7 +178,7 @@ impl Inner {
         let Some(screen) = &*screen else { return };
         let NSRect { origin, size } = screen.visibleFrame();
         let (x, y) = match self.place {
-            Place::Bottom => (origin.x + (size.width - width) / 2.0, origin.y + MARGIN),
+            Place::Bottom => (origin.x + (size.width - width) / 2.0, origin.y),
             Place::Corner => (
                 origin.x + size.width - width - CORNER_MARGIN,
                 origin.y + CORNER_MARGIN,

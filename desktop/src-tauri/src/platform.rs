@@ -10,9 +10,11 @@ pub use self::system::*;
 /// Where a [`panel::Panel`] is until the user moves it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Place {
-    /// In the middle at the bottom, over everything.
+    /// In the middle at the bottom, over everything. The page draws its own shapes and shadows, and
+    /// leaves the space around them transparent.
     Bottom,
-    /// At the bottom right, because systems show their notifications at the top.
+    /// At the bottom right, because systems show their notifications at the top. The
+    /// page fills it.
     Corner,
 }
 

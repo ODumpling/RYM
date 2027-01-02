@@ -14,6 +14,7 @@ mod formatting;
 mod history;
 mod language_model;
 mod library;
+mod look;
 mod meeting;
 mod microphone;
 mod model;
@@ -50,6 +51,7 @@ use crate::formatting::LastTranscript;
 use crate::history::History;
 use crate::language_model::LanguageModels;
 use crate::library::Library;
+use crate::look::LookSettings;
 use crate::meeting::Meetings;
 use crate::microphone::Microphones;
 use crate::model::Model;
@@ -84,6 +86,7 @@ fn main() -> Result<()> {
         .manage(Apps::load(&store))
         .manage(Vocabulary::load(&store))
         .manage(Preview::load(&store))
+        .manage(LookSettings::load(&store))
         .manage(Microphones::load(&store))
         .manage(Summaries::load(&store))
         .manage(Calls::load(&store))
@@ -168,6 +171,8 @@ fn main() -> Result<()> {
             cloud::remove_cloud_key,
             preview::preview,
             preview::enable_preview,
+            look::look,
+            look::save_look,
             overlay::overlay,
             overlay::overlay_drawn,
             overlay::overlay_sound,
