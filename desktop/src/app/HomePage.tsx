@@ -2,7 +2,7 @@ import { useLive } from "../live";
 import { useModels } from "../models";
 import { DictationSection } from "../sections/DictationSection";
 import { HistorySection } from "../sections/HistorySection";
-import type { Modes } from "../sections/ModesSection";
+import { listModes, type Modes } from "../sections/ModesSection";
 import { PermissionsSection } from "../sections/PermissionsSection";
 import { useShortcuts } from "../shortcuts";
 import { useStatus } from "../status";
@@ -31,7 +31,7 @@ function Summary() {
   const speech = models
     ?.find(({ purpose }) => purpose === "speech")
     ?.models.find(({ usable, usage }) => usable && usage !== "unused");
-  const mode = modes?.custom.find(({ id }) => id === modes.selected)?.name ?? "Plain";
+  const mode = modes && listModes(modes).find(({ id }) => id === modes.selected)?.name;
   return (
     <div className="group summary">
       <button onClick={() => go("settings/shortcuts")}>

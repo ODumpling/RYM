@@ -25,8 +25,22 @@ type Mode = {
 type Access = "off" | "local" | "remote";
 type Context = { selected_text: Access; clipboard: Access };
 
+/** What the built-in mode Clean has in place of instructions. */
+type Clean = {
+  styling: "casual" | "semiCasual" | "semiFormal" | "formal";
+  structure: "prose" | "lists";
+  context: "general" | "email";
+};
+
 /** Mirrors `Current` in src-tauri/src/modes.rs. */
-export type Modes = { selected: string; custom: Mode[] };
+export type Modes = { selected: string; clean: Clean; custom: Mode[] };
+
+/** The ID and the name of each mode, in the order of the menu bar. */
+export const listModes = ({ custom }: Modes): { id: string; name: string }[] => [
+  { id: "plain", name: "Plain" },
+  { id: "clean", name: "Clean" },
+  ...custom,
+];
 
 /** Mirrors `Draft` in src-tauri/src/modes.rs. */
 type Draft = Omit<Mode, "id"> & { id: string | null };
@@ -43,7 +57,8 @@ const blank: Draft = {
 /** The modes, and below them `children`. */
 export function DictatePage({ hidden, children }: { hidden: boolean; children: ReactNode }) {
   const modes = useLive<Modes>("modes");
-  const hasLocalModel = hasModel(useModels() ?? [], "formatting");
+  const models = useModels();
+  const hasLocalModel = hasModel(models ?? [], "formatting");
   const hasKey = useLive<Cloud>("cloud")?.hasKey;
   const [draft, setDraft] = useState<Draft>();
   const create = useRef<HTMLButtonElement>(null);
@@ -107,6 +122,17 @@ export function DictatePage({ hidden, children }: { hidden: boolean; children: R
               Your words, with your vocabulary. Needs no language model.
             </Choice>
           </div>
+          <div className="row" role="group" aria-label="Clean">
+            <div>
+              <Choice id="clean" name="Clean" selected={modes.selected}>
+                Removes filler words and fixes punctuation, with S1-mini by Superwhisper. English only.
+              </Choice>
+              <div className="below-choice">
+                <CleanSettings clean={modes.clean} />
+                {models && !hasModel(models, "cleanup") && <RequiredModel purpose="cleanup" />}
+              </div>
+            </div>
+          </div>
           {modes.custom.map((mode) =>
             mode.id === draft?.id ? (
               form
@@ -134,6 +160,46 @@ export function DictatePage({ hidden, children }: { hidden: boolean; children: R
       </section>
       {children}
     </Page>
+  );
+}
+
+function CleanSettings({ clean }: { clean: Clean }) {
+  const save = (part: Partial<Clean>) => invoke("save_clean", { clean: { ...clean, ...part } });
+  return (
+    <div className="actions below">
+      <label>
+        Styling{" "}
+        <select
+          value={clean.styling}
+          onChange={(e) => save({ styling: e.target.value as Clean["styling"] })}
+        >
+          <option value="casual">Casual</option>
+          <option value="semiCasual">Semi-casual</option>
+          <option value="semiFormal">Semi-formal</option>
+          <option value="formal">Formal</option>
+        </select>
+      </label>
+      <label>
+        Structure{" "}
+        <select
+          value={clean.structure}
+          onChange={(e) => save({ structure: e.target.value as Clean["structure"] })}
+        >
+          <option value="prose">Prose</option>
+          <option value="lists">Lists</option>
+        </select>
+      </label>
+      <label>
+        Context{" "}
+        <select
+          value={clean.context}
+          onChange={(e) => save({ context: e.target.value as Clean["context"] })}
+        >
+          <option value="general">General</option>
+          <option value="email">Email</option>
+        </select>
+      </label>
+    </div>
   );
 }
 
