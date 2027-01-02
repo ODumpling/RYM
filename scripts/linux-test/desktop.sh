@@ -11,6 +11,8 @@ at_exit() {
 trap at_exit EXIT
 export XDG_RUNTIME_DIR=$work/run
 mkdir -m 700 "$XDG_RUNTIME_DIR"
+# What the sound server and the apps remember is not for those in use.
+export XDG_STATE_HOME=$work/state XDG_CONFIG_HOME=$work/config.d XDG_DATA_HOME=$work/share XDG_CACHE_HOME=$work/cache
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
 export GTK_A11Y=none NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory
 

@@ -180,22 +180,27 @@ fn mutes_the_output_of_this_mac() {
 fn a_take_pauses_what_plays_and_mutes_the_output() {
     use std::{env, fs, process::Command, thread, time::Duration};
 
-    let muted = || {
+    // PipeWire answers before others see the change.
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("waited too long for {what}");
+    };
+    let is_muted = || {
         let mute = Command::new("pactl")
             .args(["get-sink-mute", "@DEFAULT_SINK@"])
             .env("LC_ALL", "C")
             .output();
         mute.unwrap().stdout == b"Mute: yes\n"
     };
-    let commands = || fs::read_to_string(env::var("PLAYER_LOG").unwrap()).unwrap();
-    let becomes = |expected: &str| {
-        for _ in 0..200 {
-            if commands() == expected {
-                return;
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-        panic!("{:?} instead of {expected:?}", commands());
+    let muted = |expected| wait("the mute", &|| is_muted() == expected);
+    let commands = |expected: &str| {
+        let log = || fs::read_to_string(env::var("PLAYER_LOG").unwrap()).unwrap();
+        wait(expected, &|| log() == expected);
     };
     let input = Input {
         log: Log::default(),
@@ -204,16 +209,17 @@ fn a_take_pauses_what_plays_and_mutes_the_output() {
     let mut source = rym::quiet::quiet(input);
 
     let take = source.open().unwrap();
-    assert!(muted());
-    becomes("ready\nPause\n");
+    muted(true);
+    commands("ready\nPause\n");
     drop(take);
-    assert!(!muted());
-    becomes("ready\nPause\nPlay\n");
+    muted(false);
+    commands("ready\nPause\nPlay\n");
 
     // What the user muted stays muted.
     let by_user = mute_output().unwrap();
+    muted(true);
     drop(source.open().unwrap());
-    assert!(muted());
+    muted(true);
     drop(by_user);
-    assert!(!muted());
+    muted(false);
 }

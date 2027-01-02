@@ -6,7 +6,8 @@ setsid dbus-run-session -- bash -c 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$0"; pip
 cleanup+=("kill -- -$!")
 until_ok pactl info
 export DBUS_SESSION_BUS_ADDRESS=$(cat "$work/bus")
-pactl load-module module-null-sink sink_name=room > /dev/null
+# As on a real output, its volume and mute do not change what its monitor hears.
+pactl load-module module-null-sink sink_name=room sink_properties=monitor.channel-volumes=false > /dev/null
 # They fail until the session manager runs.
 until_ok pactl set-default-sink room
 pactl load-module module-remap-source master=room.monitor source_name=microphone > /dev/null
