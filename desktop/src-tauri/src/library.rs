@@ -25,10 +25,11 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::dictation::Dictation;
 use crate::download::{self, Cancel, Download};
-use crate::modes::Modes;
+use crate::language_model::{self, Slot};
+use crate::modes::{self, Modes};
 use crate::store::Store;
 use crate::tray::{self, SpeechMenu};
-use crate::{language_model, model, speaker_model};
+use crate::{model, speaker_model};
 use files::{CATALOG, Entry, Files, Rating};
 
 /// The name of the settings file, and of the event with all [`Group`]s for every window.
@@ -40,8 +41,10 @@ const NAME: &str = "models";
 pub enum Purpose {
     /// Turns speech into text.
     Speech,
-    /// Rewrites the text of a mode.
+    /// Rewrites the text of a mode of the user, and writes summaries.
     Formatting,
+    /// Tidies the text of the mode Clean.
+    Cleanup,
     /// Finds out who speaks when in a meeting.
     Speakers,
 }
@@ -91,12 +94,18 @@ impl Asker {
 }
 
 impl Purpose {
-    const ALL: [Self; 3] = [Self::Speech, Self::Formatting, Self::Speakers];
+    const ALL: [Self; 4] = [
+        Self::Speech,
+        Self::Formatting,
+        Self::Cleanup,
+        Self::Speakers,
+    ];
 
     fn in_use(self, app: &AppHandle) -> InUse {
         match self {
             Self::Speech => model::in_use(app),
-            Self::Formatting => language_model::in_use(app),
+            Self::Formatting => language_model::in_use(app, Slot::Formatting),
+            Self::Cleanup => language_model::in_use(app, Slot::Cleanup),
             Self::Speakers => speaker_model::in_use(app),
         }
     }
@@ -105,7 +114,8 @@ impl Purpose {
     fn saved(self, app: &AppHandle) -> Option<PathBuf> {
         match self {
             Self::Speech => model::saved(app),
-            Self::Formatting => language_model::saved(app),
+            Self::Formatting => language_model::saved(app, Slot::Formatting),
+            Self::Cleanup => language_model::saved(app, Slot::Cleanup),
             Self::Speakers => speaker_model::saved(app),
         }
     }
@@ -115,7 +125,8 @@ impl Purpose {
     fn switch(self, app: &AppHandle, path: PathBuf, asker: Asker) {
         match self {
             Self::Speech => model::change(app, path, asker),
-            Self::Formatting => language_model::change(app, path, asker),
+            Self::Formatting => language_model::change(app, Slot::Formatting, path, asker),
+            Self::Cleanup => language_model::change(app, Slot::Cleanup, path, asker),
             Self::Speakers => speaker_model::change(app, path, asker),
         }
     }
@@ -123,7 +134,8 @@ impl Purpose {
     fn load(self, app: &AppHandle) {
         match self {
             Self::Speech => model::load_now(app),
-            Self::Formatting => language_model::load_now(app),
+            Self::Formatting => language_model::load_now(app, Slot::Formatting),
+            Self::Cleanup => language_model::load_now(app, Slot::Cleanup),
             Self::Speakers => speaker_model::load_now(app),
         }
     }
@@ -132,7 +144,8 @@ impl Purpose {
     fn unload(self, app: &AppHandle) {
         match self {
             Self::Speech => model::unload(app),
-            Self::Formatting => language_model::unload(app),
+            Self::Formatting => language_model::unload(app, Slot::Formatting),
+            Self::Cleanup => language_model::unload(app, Slot::Cleanup),
             Self::Speakers => speaker_model::unload(app),
         }
     }
@@ -147,7 +160,8 @@ impl Purpose {
     ) -> Result<()> {
         match self {
             Self::Speech => model::remove(app, path, delete),
-            Self::Formatting => language_model::remove(app, path, delete),
+            Self::Formatting => language_model::remove(app, Slot::Formatting, path, delete),
+            Self::Cleanup => language_model::remove(app, Slot::Cleanup, path, delete),
             Self::Speakers => speaker_model::remove(app, path, delete),
         }
     }
@@ -156,7 +170,8 @@ impl Purpose {
     fn check(self, path: &Path) -> Result<(), String> {
         match self {
             Self::Speech => model::check(path),
-            Self::Formatting => language_model::check(path),
+            Self::Formatting => language_model::check(Slot::Formatting, path),
+            Self::Cleanup => language_model::check(Slot::Cleanup, path),
             Self::Speakers => speaker_model::check(path),
         }
     }
@@ -165,7 +180,7 @@ impl Purpose {
     fn is_vital(self) -> bool {
         match self {
             Self::Speech => true,
-            Self::Formatting | Self::Speakers => false,
+            Self::Formatting | Self::Cleanup | Self::Speakers => false,
         }
     }
 
@@ -176,6 +191,7 @@ impl Purpose {
             Self::Speech => Vec::new(),
             // A meeting keeps its transcript without one.
             Self::Speakers => Vec::new(),
+            Self::Cleanup => vec![modes::CLEAN_NAME.into()],
             Self::Formatting => {
                 let modes = app.state::<Modes>();
                 let modes = modes.current();
@@ -190,7 +206,7 @@ impl Purpose {
     fn kind(self) -> (&'static str, &'static str) {
         match self {
             Self::Speech => ("whisper.cpp model", "bin"),
-            Self::Formatting | Self::Speakers => ("GGUF model", "gguf"),
+            Self::Formatting | Self::Cleanup | Self::Speakers => ("GGUF model", "gguf"),
         }
     }
 }
@@ -548,7 +564,7 @@ pub fn remove_model(window: WebviewWindow, purpose: Purpose, path: PathBuf) -> R
             _ => ("These modes", "need"),
         };
         message.push_str(&format!(
-            "\n\n{noun} {verb} it, and will paste nothing until you choose another model: {}.",
+            "\n\n{noun} {verb} it, and will paste nothing until you choose or download a model: {}.",
             modes.join(", ")
         ));
     }
@@ -771,6 +787,12 @@ fn speech_menu(groups: &[Group]) -> SpeechMenu {
             .map(|model| (model.path.clone(), title(model)))
             .collect(),
     }
+}
+
+/// Whether the file can be for this purpose. S1-mini is the only one for [`Purpose::Cleanup`], and is
+/// for nothing else.
+pub fn fits(purpose: Purpose, path: &Path) -> Result<bool> {
+    files::fits(CATALOG, purpose, path)
 }
 
 /// The language to transcribe with the model at `path`.

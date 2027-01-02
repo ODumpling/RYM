@@ -18,6 +18,7 @@ const NAME: &str = "modes";
 /// The ID of the built-in mode. It is always there.
 pub const PLAIN: &str = "plain";
 pub const PLAIN_NAME: &str = "Plain";
+pub const CLEAN_NAME: &str = "Clean";
 
 pub struct Modes {
     store: Store,

@@ -1,6 +1,7 @@
-//! Chooses the language model, and loads it when a mode needs it.
+//! Chooses the language models, and loads each one when a mode needs it.
 //!
-//! The model is in the helper process `rym-language-model`, see `src/bin`.
+//! There is one for each [`Slot`]. Each is in a helper process `rym-language-model` of its own, see
+//! `src/bin`.
 
 mod helper;
 mod protocol;
@@ -27,9 +28,6 @@ use helper::{Failure, Helper};
 use protocol::Problem;
 pub use summary::writer as summary_writer;
 
-/// The name of the settings file.
-const SETTINGS: &str = "language-model";
-
 /// Enough to load a model and rewrite a whole page on a Mac half as fast as an M3 Pro. The user can
 /// cancel earlier.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -37,8 +35,25 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// How often a summary that waits for the model checks whether anybody still wants it.
 const CHECK: Duration = Duration::from_millis(50);
 
+/// What a language model is for. Each slot has its own model, so that no mode of the user and no summary
+/// can reach S1-mini, which cannot follow them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// The modes of the user, and summaries.
+    Formatting,
+    /// The mode Clean. Only S1-mini fits here, and only here.
+    Cleanup,
+}
+
 #[derive(Default)]
-pub struct LanguageModel {
+pub struct LanguageModels {
+    formatting: LanguageModel,
+    cleanup: LanguageModel,
+}
+
+/// The model of one slot.
+#[derive(Default)]
+struct LanguageModel {
     state: Mutex<Current>,
     /// Signals the end of `Activity::Busy`, and one take less in `takes`.
     settled: Condvar,
@@ -75,6 +90,47 @@ enum Activity {
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     path: Option<PathBuf>,
+}
+
+impl Slot {
+    fn model(self, app: &AppHandle) -> &LanguageModel {
+        let models = app.state::<LanguageModels>().inner();
+        match self {
+            Self::Formatting => &models.formatting,
+            Self::Cleanup => &models.cleanup,
+        }
+    }
+
+    fn purpose(self) -> Purpose {
+        match self {
+            Self::Formatting => Purpose::Formatting,
+            Self::Cleanup => Purpose::Cleanup,
+        }
+    }
+
+    /// The name of the settings file.
+    fn settings(self) -> &'static str {
+        match self {
+            Self::Formatting => "language-model",
+            Self::Cleanup => "cleanup-model",
+        }
+    }
+
+    /// What to tell the user who has no model for this.
+    fn missing(self) -> &'static str {
+        match self {
+            Self::Formatting => "Choose a language model in Settings.",
+            Self::Cleanup => "Clean needs S1-mini. Download it from the model library in Settings.",
+        }
+    }
+}
+
+impl LanguageModels {
+    /// Ends the helpers before the app exits, and what they do.
+    pub fn release(&self) {
+        self.formatting.release();
+        self.cleanup.release();
+    }
 }
 
 impl LanguageModel {
@@ -135,8 +191,7 @@ impl LanguageModel {
         }
     }
 
-    /// Ends the helper before the app exits, and what it does.
-    pub fn release(&self) {
+    fn release(&self) {
         self.current().quitting = true;
         self.unload();
         drop(self.settle());
@@ -144,13 +199,13 @@ impl LanguageModel {
 }
 
 /// Loads the chosen model, in a worker.
-pub fn load_now(app: &AppHandle) {
+pub fn load_now(app: &AppHandle, slot: Slot) {
     let app = app.clone();
-    thread::spawn(move || with_helper(&app, Need::Chosen, |_| Ok(())));
+    thread::spawn(move || with_helper(&app, slot, Need::Chosen, |_| Ok(())));
 }
 
-pub fn unload(app: &AppHandle) {
-    app.state::<LanguageModel>().unload();
+pub fn unload(app: &AppHandle, slot: Slot) {
+    slot.model(app).unload();
     publish(app);
 }
 
@@ -167,7 +222,7 @@ fn format(app: &AppHandle, mode: &CustomMode, request: &Request) -> Result<Strin
     let prompt = Prompt::new(mode, &request.transcript, &request.context);
     let texts = request.transcript.len() + request.context.quoted().len();
     let cancelled = || request.is_cancelled();
-    with_helper(app, Need::Take(&cancelled), |attempt| {
+    with_helper(app, Slot::Formatting, Need::Take(&cancelled), |attempt| {
         let messages = helper::messages(prompt.task, prompt.examples, prompt.request);
         let Attempt { helper, give_up } = attempt;
         helper.generate(
@@ -182,13 +237,13 @@ fn format(app: &AppHandle, mode: &CustomMode, request: &Request) -> Result<Strin
 /// Loads the model at `path` and uses it from then on, in a worker. The previous model stays the choice
 /// until that has worked, but leaves the memory first, because two can be too much for this Mac. A take
 /// that uses the previous model finishes before that.
-pub fn change(app: &AppHandle, path: PathBuf, asker: Asker) {
+pub fn change(app: &AppHandle, slot: Slot, path: PathBuf, asker: Asker) {
     let app = app.clone();
     thread::spawn(move || {
-        let model = app.state::<LanguageModel>();
-        let saved = with_helper(&app, Need::New(&path, asker), |_| {
+        let model = slot.model(&app);
+        let saved = with_helper(&app, slot, Need::New(&path, asker), |_| {
             // Before anyone else has a turn, who would load the previous model again.
-            let saved = choose(&app, &path);
+            let saved = choose(&app, slot, &path);
             if saved.is_err() {
                 model.unload();
             }
@@ -202,22 +257,23 @@ pub fn change(app: &AppHandle, path: PathBuf, asker: Asker) {
     });
 }
 
-fn choose(app: &AppHandle, path: &Path) -> Result<()> {
-    library::remember(app, Purpose::Formatting, path)?;
+fn choose(app: &AppHandle, slot: Slot, path: &Path) -> Result<()> {
+    library::remember(app, slot.purpose(), path)?;
     let path = Some(path.to_owned());
-    app.state::<Store>().save(SETTINGS, &Saved { path })
+    app.state::<Store>().save(slot.settings(), &Saved { path })
 }
 
 /// See [`Purpose::remove`].
 pub fn remove(
     app: &AppHandle,
+    slot: Slot,
     path: &Path,
     delete: impl FnOnce(&[&Path]) -> Result<()>,
 ) -> Result<()> {
-    let model = app.state::<LanguageModel>();
+    let model = slot.model(app);
     // Nothing can start to load it while this has the lock.
     let mut current = model.settle();
-    let chosen = saved(app);
+    let chosen = saved(app, slot);
     let loaded = match &current.activity {
         Activity::Loaded(_, loaded) => Some(loaded.clone()),
         _ => None,
@@ -230,7 +286,8 @@ pub fn remove(
         current.activity = Activity::Unloaded;
     }
     if chosen.as_deref() == Some(path) {
-        app.state::<Store>().save(SETTINGS, &Saved::default())?;
+        app.state::<Store>()
+            .save(slot.settings(), &Saved::default())?;
     }
     current.failure.take_if(|failure| failure.path == path);
     Ok(())
@@ -280,20 +337,21 @@ impl Need<'_> {
 /// not call it on the main thread. The error is fit for the user.
 fn with_helper<T>(
     app: &AppHandle,
+    slot: Slot,
     need: Need,
     work: impl FnOnce(Attempt) -> Result<T, Failure>,
 ) -> Result<T> {
-    let model = app.state::<LanguageModel>();
+    let model = slot.model(app);
     let unload = Arc::new(AtomicBool::new(false));
     let unloading = || unload.load(Ordering::Relaxed);
     let take = matches!(need, Need::Take(_));
     let cancelled = || need.is_cancelled() || model.current().quitting;
-    let gives_way = || need.gives_way(&model);
+    let gives_way = || need.gives_way(model);
     let give_up = || cancelled() || gives_way();
     let (path, loaded) = {
         let mut current = model.turn(&need)?;
         // The choice can have changed during the wait.
-        let chosen = saved(app);
+        let chosen = saved(app, slot);
         let (path, anew) = match need {
             Need::New(path, asker) => {
                 ensure!(asker.may_replace(chosen.as_deref(), path), STOPPED);
@@ -301,7 +359,7 @@ fn with_helper<T>(
             }
             Need::Take(_) | Need::Summary { .. } | Need::Chosen => (chosen, false),
         };
-        let path = path.context("Choose a language model in Settings.")?;
+        let path = path.context(slot.missing())?;
         let loaded = match std::mem::take(&mut current.activity) {
             // macOS can end the helper to get its memory back.
             Activity::Loaded(helper, loaded) if loaded == path && !anew => helper.if_running(),
@@ -318,7 +376,7 @@ fn with_helper<T>(
     };
     publish(app);
     let stop_loading = || (!take && unloading()) || give_up();
-    let (helper, result) = match loaded.map_or_else(|| load(&path, stop_loading), Ok) {
+    let (helper, result) = match loaded.map_or_else(|| load(slot, &path, stop_loading), Ok) {
         Ok(mut helper) => {
             if let Activity::Busy { loading, .. } = &mut model.current().activity {
                 *loading = false;
@@ -345,7 +403,7 @@ fn with_helper<T>(
     };
     if let (Err(failure), Activity::Unloaded, false) = (&result, &current.activity, gave_up) {
         current.failure = Some(library::Failure {
-            message: explain(failure, &path),
+            message: explain(slot, failure, &path),
             path: path.clone(),
         });
     }
@@ -353,7 +411,7 @@ fn with_helper<T>(
     model.settled.notify_all();
     publish(app);
     result.map_err(|failure| {
-        let message = explain(&failure, &path);
+        let message = explain(slot, &failure, &path);
         let unwanted = loading_failed && unloading();
         anyhow!(Explained {
             failure,
@@ -380,16 +438,26 @@ impl fmt::Display for Explained {
 
 impl std::error::Error for Explained {}
 
-fn load(path: &Path, give_up: impl Fn() -> bool) -> Result<Helper, Failure> {
+fn load(slot: Slot, path: &Path, give_up: impl Fn() -> bool) -> Result<Helper, Failure> {
+    // Each time, because another file can have taken its place.
+    fit(slot, path)?;
     Helper::load(&program()?, path, give_up)
 }
 
+fn fit(slot: Slot, path: &Path) -> Result<(), Failure> {
+    match library::fits(slot.purpose(), path) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Failure::Misfit),
+        Err(_) => Err(Failure::Problem(Problem::Unreadable)),
+    }
+}
+
 /// Returns what to tell the user if the file cannot be a language model for this Mac.
-pub fn check(path: &Path) -> Result<(), String> {
-    match program().and_then(|program| Helper::check(&program, path)) {
+pub fn check(slot: Slot, path: &Path) -> Result<(), String> {
+    match fit(slot, path).and_then(|()| Helper::check(&program()?, path)) {
         // It says nothing about the file: this Mac is busy, perhaps because it loads the same one.
         Ok(()) | Err(Failure::TimedOut) => Ok(()),
-        Err(failure) => Err(explain(&failure, path)),
+        Err(failure) => Err(explain(slot, &failure, path)),
     }
 }
 
@@ -401,11 +469,21 @@ fn program() -> Result<PathBuf, Failure> {
 const STOPPED: &str = "The language model was stopped.";
 
 /// What to tell the user.
-fn explain(failure: &Failure, path: &Path) -> String {
+fn explain(slot: Slot, failure: &Failure, path: &Path) -> String {
     let gigabytes = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
     let problem = match failure {
         Failure::TimedOut => return "The language model took too long.".into(),
         Failure::Stopped => return "The language model stopped unexpectedly.".into(),
+        Failure::Misfit => {
+            let reason = match slot {
+                Slot::Formatting => "it is S1-mini, which works only in the mode Clean",
+                Slot::Cleanup => "Clean works only with S1-mini from the model library",
+            };
+            return format!("RYM cannot use {}: {reason}.", name(path));
+        }
+        Failure::Problem(Problem::Unreadable) if slot == Slot::Cleanup && !path.exists() => {
+            return slot.missing().into();
+        }
         Failure::Problem(problem) => problem,
     };
     let reason = match problem {
@@ -413,6 +491,11 @@ fn explain(failure: &Failure, path: &Path) -> String {
         Problem::TooLong => return "The text is too long for the language model.".into(),
         Problem::Endless => return "The language model did not come to an end.".into(),
         Problem::Failed => return "The language model failed.".into(),
+        Problem::OutOfMemory if slot == Slot::Cleanup => {
+            return "S1-mini ran out of memory. Quit other apps, or unload the language model in \
+                    Settings."
+                .into();
+        }
         Problem::OutOfMemory => {
             return "The language model ran out of memory. Quit other apps, or choose a smaller \
                     model."
@@ -434,15 +517,15 @@ fn explain(failure: &Failure, path: &Path) -> String {
 }
 
 /// The choice of the user.
-pub fn saved(app: &AppHandle) -> Option<PathBuf> {
-    app.state::<Store>().load::<Saved>(SETTINGS).path
+pub fn saved(app: &AppHandle, slot: Slot) -> Option<PathBuf> {
+    app.state::<Store>().load::<Saved>(slot.settings()).path
 }
 
-pub fn in_use(app: &AppHandle) -> InUse {
-    let model = app.state::<LanguageModel>();
+pub fn in_use(app: &AppHandle, slot: Slot) -> InUse {
+    let model = slot.model(app);
     let current = model.current();
     InUse {
-        model: saved(app),
+        model: saved(app, slot),
         memory: match &current.activity {
             Activity::Unloaded => Memory::Empty,
             Activity::Busy {
@@ -473,6 +556,41 @@ mod tests {
             take: false,
             unload: Arc::default(),
         }
+    }
+
+    #[test]
+    fn clean_loads_no_other_model() {
+        let path = std::env::temp_dir().join(format!("rym-slot-{}.gguf", std::process::id()));
+        std::fs::write(&path, "GGUF").unwrap();
+        let refused = load(Slot::Cleanup, &path, || false).err();
+        let checked = check(Slot::Cleanup, &path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(refused, Some(Failure::Misfit));
+        let problem = "Clean works only with S1-mini from the model library.";
+        assert!(checked.unwrap_err().ends_with(problem));
+
+        let missing = check(Slot::Cleanup, &path).unwrap_err();
+        assert!(missing.contains("S1-mini") && missing.contains("model library"));
+    }
+
+    /// See "Tests" in README.md.
+    #[test]
+    #[ignore = "needs a model"]
+    fn s1_mini_loads_only_for_clean() {
+        let model = std::env::var_os("RYM_CLEANUP_MODEL").map(PathBuf::from);
+        let model = model.unwrap_or_else(|| {
+            let home = std::env::home_dir().unwrap();
+            home.join(".cache/rym-test-models/s1-mini-q4_k_m.gguf")
+        });
+        assert_eq!(fit(Slot::Cleanup, &model), Ok(()));
+        let refused = load(Slot::Formatting, &model, || false).err();
+        assert_eq!(refused, Some(Failure::Misfit));
+        let problem = "it is S1-mini, which works only in the mode Clean.";
+        assert!(
+            check(Slot::Formatting, &model)
+                .unwrap_err()
+                .ends_with(problem)
+        );
     }
 
     #[test]

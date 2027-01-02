@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type ReactNode, useId } from "react";
-import { Book, Chevron, Close, Dictate, Down, Lines, People } from "../app/icons";
+import { Book, Chevron, Close, Dictate, Down, Lines, People, Sliders } from "../app/icons";
 import { Info } from "../app/Info";
 import { useGo } from "../app/place";
 import {
@@ -14,22 +14,33 @@ import {
 
 export const purposes: Record<
   Purpose,
-  { title: string; type: string; icon: ReactNode; about: string }
+  /** `noun` is the title in the middle of a sentence. */
+  { title: string; noun: string; type: string; icon: ReactNode; about: string }
 > = {
   speech: {
     title: "Speech model",
+    noun: "speech model",
     type: "Speech",
     icon: <Dictate />,
     about: "Turns your speech into text. RYM needs one.",
   },
   formatting: {
     title: "Language model",
+    noun: "language model",
     type: "Language",
     icon: <Lines />,
-    about: "Cleans up or rewrites your dictations, in a mode that uses it.",
+    about: "Rewrites your dictations in a mode of your own, and writes the summaries of meetings.",
+  },
+  cleanup: {
+    title: "Clean model",
+    noun: "Clean model",
+    type: "Clean",
+    icon: <Sliders />,
+    about: "Tidies your English dictations in the mode Clean. It works for nothing else.",
   },
   speakers: {
     title: "Speaker model",
+    noun: "speaker model",
     type: "Speakers",
     icon: <People />,
     about: "Finds out who speaks when in a meeting. It never knows a name.",
@@ -91,14 +102,14 @@ export function ModelsSection() {
 
 function InUse(group: Group) {
   const { purpose, busy, failure } = group;
-  const { title, about } = purposes[purpose];
+  const { title, noun, about } = purposes[purpose];
   const model = modelInUse(group);
   return (
     <div className="row" role="group" aria-label={title}>
       <div>
         <div className="title">
           <h3>{title}</h3>
-          <Info label={`the ${title.toLowerCase()}`}>
+          <Info label={`the ${noun}`}>
             <p>{about}</p>
           </Info>
         </div>
@@ -192,11 +203,11 @@ export function RequiredModel({ purpose }: { purpose: Purpose }) {
   // The first one is what RYM recommends.
   const first = useModels()?.find((group) => group.purpose === purpose)?.models[0];
   const model = first?.download ? first : undefined;
-  const { title } = purposes[purpose];
+  const { noun } = purposes[purpose];
   return (
     <>
       <p>
-        It needs a {title.toLowerCase()}, and none is ready. Choose one in the{" "}
+        It needs a {noun}, and none is ready. Choose one in the{" "}
         <button type="button" className="link" onClick={() => go("settings/library")}>
           model library
         </button>
