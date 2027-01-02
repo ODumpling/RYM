@@ -1,6 +1,6 @@
 # <img src="assets/logo.png" width="360" alt="RYM: Run Your Mouth">
 
-Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Audio never leaves the Mac. Text leaves it only if you add a key for [Anthropic, OpenAI or Google](#cloud-models) and choose that service for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
+Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Speech recognition is always on the Mac, and audio never leaves it. Text leaves it only if you add a key for [Anthropic, OpenAI or Google](#cloud-models) and choose that service for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
 
 Created in [T3 Code](https://t3.codes).
 

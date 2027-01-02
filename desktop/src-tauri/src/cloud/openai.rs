@@ -18,7 +18,7 @@ pub const API: Api = Api {
     keys: "platform.openai.com",
     placeholder: "sk-proj-…",
     advice: "",
-    key_advice: " RYM can check a restricted key only if the key may read models.",
+    key_advice: " A restricted key must be allowed to write responses, and to read models for the test.",
     headers: |key| vec![("Authorization", format!("Bearer {key}"))],
     message,
     written,
