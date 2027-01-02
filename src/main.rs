@@ -97,8 +97,8 @@ fn main() { unsafe {
     if what == "container" { return container(); }
     if what == "parent" {
         // The app hides the console and clears the environment.
-        let out = std::process::Command::new(std::env::current_exe().unwrap()).env_clear().arg("container").arg(std::env::args().nth(2).unwrap()).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().map(|mut c| { use std::io::Write; c.stdin.take().unwrap().write_all(b"hello\n").unwrap(); c.wait_with_output().unwrap() }).unwrap();
-        println!("{} {}", out.status, String::from_utf8_lossy(&out.stdout)); return;
+        let t0 = Instant::now(); let out = std::process::Command::new(std::env::current_exe().unwrap()).env_clear().envs(["SystemRoot","LOCALAPPDATA"].iter().filter_map(|n| Some((n, std::env::var_os(n)?)))).arg("container").arg(std::env::args().nth(2).unwrap()).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().map(|mut c| { use std::io::Write; c.stdin.take().unwrap().write_all(b"hello\n").unwrap(); c.wait_with_output().unwrap() }).unwrap();
+        println!("all {:?}", t0.elapsed()); println!("{} {}", out.status, String::from_utf8_lossy(&out.stdout)); return;
     }
     let mut session = 0; windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(GetCurrentProcessId(), &mut session).unwrap(); println!("session {session}");
     let class = w!("probe"); let inst = GetModuleHandleW(None).unwrap();
@@ -130,5 +130,9 @@ fn main() { unsafe {
     println!("-- sound"); use windows::Win32::Media::Audio::*; use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
     for flow in [eRender, eCapture] { let c = en.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE).unwrap(); for i in 0..c.GetCount().unwrap() { let d = c.Item(i).unwrap(); println!("{flow:?} {}", d.OpenPropertyStore(STGM_READ).unwrap().GetValue(&PKEY_Device_FriendlyName).unwrap()); } }
+    for silent in [false, true] { let d = en.GetDefaultAudioEndpoint(eRender, eConsole).unwrap(); let mut keep = None;
+        if silent { let c: IAudioClient = d.Activate(CLSCTX_ALL, None).unwrap(); let f = c.GetMixFormat().unwrap(); c.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 10_000_000, 0, f, None).unwrap(); let r: IAudioRenderClient = c.GetService().unwrap(); let n = c.GetBufferSize().unwrap(); r.GetBuffer(n).unwrap(); r.ReleaseBuffer(n, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32).unwrap(); c.Start().unwrap(); keep = Some((c, r)); }
+        let c: IAudioClient = d.Activate(CLSCTX_ALL, None).unwrap(); let f = c.GetMixFormat().unwrap(); let (rate, ch) = ((*f).nSamplesPerSec, (*f).nChannels); c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 10_000_000, 0, f, None).unwrap(); let cap: IAudioCaptureClient = c.GetService().unwrap(); c.Start().unwrap(); std::thread::sleep(Duration::from_millis(500)); let mut total = 0u32; let mut flags = 0; loop { let (mut p, mut n, mut fl, mut pos, mut qpc) = (std::ptr::null_mut(), 0, 0, 0u64, 0u64); if cap.GetBuffer(&mut p, &mut n, &mut fl, Some(&mut pos), Some(&mut qpc)).is_err() || n == 0 { break; } total += n; flags |= fl; cap.ReleaseBuffer(n).unwrap(); }
+        println!("loopback in 500 ms, with a silent stream {silent}: {total} frames at {rate} Hz, {ch} channels, flags {flags}"); drop(keep); }
     println!("media sessions {:?}", windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|a| a.join()).map(|m| m.GetSessions().and_then(|s| s.Size())));
 } }
