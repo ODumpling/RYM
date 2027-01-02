@@ -11,7 +11,7 @@ description = "Shares approved meeting material with an MCP client on the same c
 name = "rym-mcp-dev"
 path = "src/main.rs"
 
-# No async runtime and no MCP SDK, see docs/sharing.md.
+# No async runtime and no MCP SDK: the official one needs 54 crates, and this uses five methods.
 [dependencies]
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

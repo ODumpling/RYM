@@ -1,9 +1,9 @@
 #!/bin/bash
-# Makes a release on this Mac, in two steps. In between, test the disk image, see docs/release-checklist.md.
+# Makes a release on this Mac, in two steps. In between, test the disk image, see "Make a release" in README.md.
 #
 #   scripts/release.sh build    builds with scripts/package.sh, and has Apple notarize the app and the disk image
 #   scripts/release.sh publish  tags the commit of that disk image as v<version> and uploads it to a GitHub release, with
-#                               what RYM needs to update itself, see docs/updates.md
+#                               what RYM needs to update itself, see "The key for updates" in README.md
 #
 # APPLE_SIGNING_IDENTITY  a Developer ID Application identity, otherwise the first one in your keychain
 # RYM_NOTARY_PROFILE      a profile of `xcrun notarytool store-credentials`, otherwise `rym`
@@ -45,7 +45,7 @@ build)
     export APPLE_SIGNING_IDENTITY
     key=${RYM_UPDATER_KEY:-$HOME/.tauri/rym_updater.key}
     password=${key%.key}.password.txt
-    [ -f "$key" ] && [ -f "$password" ] || fail "the private key for updates is missing, see docs/updates.md"
+    [ -f "$key" ] && [ -f "$password" ] || fail "the private key for updates is missing, see README.md"
     # Otherwise no installed RYM would take the update.
     [ "$(cat "$key.pub")" = "$(plutil -extract plugins.updater.pubkey raw desktop/src-tauri/tauri.conf.json)" ] ||
         fail "the key for updates is not the one in tauri.conf.json"

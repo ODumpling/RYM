@@ -3,7 +3,7 @@
 //! Whisper reads a whole clip at once. So [`Live`] keeps a window of the newest audio. The caller can
 //! read all of it again whenever it has grown, which gives the text that can still change. The window
 //! ends at a pause. Its last reading is stable, and the next window starts in that pause, so no word is
-//! in two windows. Only who speaks for 15 s without a gap can have a word cut in half. `docs/live.md` has the measurements behind this.
+//! in two windows. Only who speaks for 15 s without a gap can have a word cut in half.
 //!
 //! Audio is dropped unread only if it is soft and even, which speech never is. Whether there are words
 //! in the rest is for Whisper to say.

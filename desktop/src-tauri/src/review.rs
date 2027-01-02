@@ -1,7 +1,7 @@
 //! The window where the user reads, searches, plays and exports saved meetings.
 //!
 //! The page never sees a file. It asks for the sound of some seconds at a time, by the number of a
-//! meeting, and RYM writes what it copies or saves. `docs/meetings.md` has the reasons.
+//! meeting, and RYM writes what it copies or saves.
 
 use std::fs;
 use std::time::Duration;

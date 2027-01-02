@@ -2,7 +2,7 @@
 //!
 //! Each meeting has a folder with everything about it, so deleting the folder deletes the meeting.
 //! In it is a file of samples for each track, which only grows, and a small database that says when
-//! they were heard, how far they are transcribed, and the text. `docs/meetings.md` has the reasons.
+//! they were heard, how far they are transcribed, and the text.
 //!
 //! The process can end at any moment. What the database says is then still true, and the sound that is
 //! in a file after the last mark belongs to that mark. So nothing is repaired, only read again.

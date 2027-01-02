@@ -1,4 +1,4 @@
-//! Meeting summaries with a real model. docs/summaries.md has the results.
+//! Meeting summaries with a real model.
 //!
 //! The ignored tests need a model, see "Language model" in README.md.
 

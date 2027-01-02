@@ -1,7 +1,7 @@
 //! Shares meeting material that the user approved with an MCP client on the same computer.
 //!
 //! The app holds a [`Broker`] while sharing is on. The client starts the `rym-mcp` program, which
-//! is [`run`] and asks the broker through a Unix socket. docs/sharing.md has the design.
+//! is [`run`] and asks the broker through a Unix socket.
 //!
 //! Shared text and titles never go to a log or an error. The types that hold them have no `Debug`.
 

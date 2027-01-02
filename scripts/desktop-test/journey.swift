@@ -41,11 +41,11 @@ private func meaningful(_ text: String) -> Set<String> {
 
 /// Takes a whole meeting from Start Meeting to Delete, with everything that a person does with it, while
 /// `Watch` measures RYM from outside. `RYM_JOURNEY` is a folder that `speakers meeting` has made, so its
-/// length is the length of the meeting. See docs/journey.md.
+/// length is the length of the meeting. See "A whole meeting" in README.md.
 func testJourney(_ wav: URL, _ expected: String) throws {
     let environment = ProcessInfo.processInfo.environment
     guard let folder = environment["RYM_JOURNEY"].map({ URL(filePath: $0) }) else {
-        return print("SKIP needs a meeting in RYM_JOURNEY, see docs/journey.md")
+        return print("SKIP needs a meeting in RYM_JOURNEY, see README.md")
     }
     guard let languageModel else { return print("SKIP needs the language model") }
     let files = FileManager.default

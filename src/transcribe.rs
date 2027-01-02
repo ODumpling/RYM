@@ -16,7 +16,7 @@ const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
 const MIN_SAMPLES: usize = Clip::RATE as usize * 11 / 10;
 
-/// Some models invent words for noise, but doubt then that anybody speaks. In `docs/live.md`, the
+/// Some models invent words for noise, but doubt then that anybody speaks. In our tests, the
 /// doubt was at least 0.44 for noise, and at most 0.13 for soft, noisy and compressed speech.
 const NO_SPEECH: f32 = 0.4;
 
@@ -185,8 +185,7 @@ impl Transcriber {
     }
 
     /// A model with a decoder that was cut down, such as the default one, writes a sentence twice if the
-    /// encoder has too little to look at. Others do not, and can lose words with all of it. See
-    /// `docs/live.md`.
+    /// encoder has too little to look at. Others do not, and can lose words with all of it.
     fn repeats_itself(&self) -> bool {
         self.context.model_n_text_layer() < self.context.model_n_audio_layer()
     }

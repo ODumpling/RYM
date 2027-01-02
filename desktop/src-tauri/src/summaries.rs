@@ -1,6 +1,6 @@
 //! Has the language model on this Mac write the summary of a saved meeting, and lets the user change it.
 //!
-//! RYM writes one only when the user asks for it. `docs/summaries.md` has the reasons.
+//! RYM writes one only when the user asks for it.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};

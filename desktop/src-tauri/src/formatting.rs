@@ -1,6 +1,4 @@
 //! Applies the mode of a take, and keeps what the user said in case the result is not right.
-//!
-//! docs/formatting.md has the decisions.
 
 mod prompt;
 

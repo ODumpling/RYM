@@ -1,4 +1,4 @@
-//! Lets an agent read the parts of a meeting that the user approved, see docs/sharing.md.
+//! Lets an agent read the parts of a meeting that the user approved.
 //!
 //! Neither the switch nor the shares are saved, so RYM always starts with sharing off. Titles and
 //! texts never go to a log or an error, so the types that hold them have no `Debug`.
