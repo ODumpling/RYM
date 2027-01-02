@@ -1,0 +1,1 @@
+fn main() { #[cfg(feature="whisper")] println!("{}", whisper_rs::print_system_info()); #[cfg(feature="llama")] println!("{:?}", llama_cpp_2::llama_backend::LlamaBackend::init().is_ok()); #[cfg(feature="transcribe")] { let _ = transcribe_cpp::CancelToken::new(); } }

@@ -1,0 +1,11 @@
+# Two voices of the same family and accent.
+Eddy (English (US)) | 0.5 | I read your report on the train this morning, and I have three small questions about it.
+Reed (English (US)) | 0.4 | Please go ahead. I was not sure about the second chapter myself.
+Eddy (English (US)) | 0.3 | The second chapter is fine. My question is about the table on the last page.
+Reed (English (US)) | 0.3 | That one is still a draft. The numbers come from the survey, and we get the final ones on Friday.
+Eddy (English (US)) | 0.5 | Good, then I will wait with that. Who made the pictures? They are very clear.
+Reed (English (US)) | -0.5 | A colleague of mine did them in one afternoon.
+Eddy (English (US)) | 0.4 | Please tell your colleague that I like them. My last question is about the title, which is a little long.
+Reed (English (US)) | 0.6 | I know. I have tried to make it shorter all week, and it only got longer.
+Eddy (English (US)) | 0.3 | What about only the first half of it?
+Reed (English (US)) | 0.4 | That could work. I will ask the others and send you a new version tomorrow.
