@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use objc2_foundation::NSUUID;
 use rym::context::{Access, Context, Place, Sources};
-use rym::mode::{Clean, CustomMode, Example, Mode, ModelChoice};
+use rym::mode::{Clean, CustomMode, Example, Mode, ModelChoice, Service};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -87,14 +87,14 @@ impl Current {
         self.find(id).map(|mode| mode.context).unwrap_or_default()
     }
 
-    /// Whether the user still agrees to send this to the service. The mode is from the start of a take,
-    /// and they can have changed or deleted it since.
-    pub fn may_send(&self, taken: &CustomMode, context: &Context) -> bool {
+    /// Whether the user still agrees to send this to this service. The mode is from the start of a
+    /// take, and they can have changed or deleted it since, or chosen another service.
+    pub fn may_send(&self, service: Service, taken: &CustomMode, context: &Context) -> bool {
         self.find(&taken.id).is_some_and(|mode| {
             let mut access = mode.context;
-            let mut allowed = mode.model == ModelChoice::Cloud;
+            let mut allowed = mode.model == ModelChoice::Cloud(service);
             context.as_ref().map(|source, found| {
-                allowed &= found.is_none() || access.get_mut(source).allows(Place::Remote);
+                allowed &= found.is_none() || access.get_mut(source).allows(Place::Remote(service));
             });
             allowed
         })
@@ -185,9 +185,11 @@ impl Current {
         mode.name = name.into();
         mode.prompt = draft.prompt;
         mode.examples = examples;
+        // The form takes back every `Remote` when the user chooses another model, so what it has now
+        // is for the service that it has now.
         mode.context = draft.context;
         mode.model = draft.model;
-        if mode.model != ModelChoice::Cloud {
+        if !matches!(mode.model, ModelChoice::Cloud(_)) {
             // Whoever comes back to the service is asked again.
             mode.context = mode.context.map(|_, access| local(access));
         }
@@ -204,7 +206,7 @@ impl Current {
             // The user agreed to the service for that mode only.
             context: self.custom[at].context.map(|_, access| local(access)),
             model: match self.custom[at].model {
-                ModelChoice::Cloud => ModelChoice::Off,
+                ModelChoice::Cloud(_) => ModelChoice::Off,
                 model => model,
             },
             ..self.custom[at].clone()
@@ -378,6 +380,7 @@ mod tests {
     use std::time::Duration;
 
     use rym::audio::Clip;
+    use rym::context::Excerpt;
     use rym::engine::{Engine, Event};
     use rym::format::Formatter;
     use rym::mode::{Structure, Styling, TextKind};
@@ -525,7 +528,7 @@ mod tests {
             clipboard: Access::Local,
         };
         renamed.context = renamed_context;
-        renamed.model = ModelChoice::Cloud;
+        renamed.model = ModelChoice::Cloud(Service::OpenAi);
         change(&modes, |current| current.select(&id));
         modes.change(|current| current.put(renamed)).unwrap();
 
@@ -540,7 +543,7 @@ mod tests {
                 prompt: "Write it as Letter.".into(),
                 examples: vec![example("hi bob", "Dear Bob,")],
                 context: renamed_context,
-                model: ModelChoice::Cloud,
+                model: ModelChoice::Cloud(Service::OpenAi),
             })
         );
         assert_eq!(names(&modes), ["Letter", "Notes"]);
@@ -589,7 +592,7 @@ mod tests {
         };
         let mut allowed = edit(&id, "Email");
         allowed.context = remote;
-        allowed.model = ModelChoice::Cloud;
+        allowed.model = ModelChoice::Cloud(Service::Anthropic);
         modes.change(|current| current.put(allowed)).unwrap();
         change(&modes, |current| current.duplicate(&id));
         let copy = modes.current().custom[1].clone();
@@ -609,6 +612,66 @@ mod tests {
         }
         change(&modes, |current| current.delete(&copy.id));
         assert_eq!(modes.access(&copy.id), Sources::default());
+    }
+
+    /// Each service has only what the user allowed in the form while it was the chosen one.
+    #[test]
+    fn consent_for_one_service_does_not_count_for_another() {
+        let data = Data::new("modes-services");
+        let modes = data.load();
+        let id = create(&modes, "Email");
+        let both = |access| Sources {
+            selected_text: access,
+            clipboard: access,
+        };
+        let save = |service, access| {
+            let mut draft = edit(&id, "Email");
+            (draft.context, draft.model) = (both(access), ModelChoice::Cloud(service));
+            modes.change(|current| current.put(draft)).unwrap();
+            modes.current().custom[0].clone()
+        };
+        let nothing = Context::default();
+        let found = || Some(Excerpt::new("text".into()));
+        let text = Context {
+            selected_text: found(),
+            clipboard: None,
+        };
+        let taken = save(Service::Anthropic, Access::Remote);
+        let may_send = |service, context| modes.current().may_send(service, &taken, context);
+        assert!(may_send(Service::Anthropic, &text));
+        assert!(!may_send(Service::OpenAi, &nothing));
+
+        // The form has taken back both permissions.
+        let switched = save(Service::OpenAi, Access::Local);
+        assert_eq!(switched.context, both(Access::Local));
+        assert!(!may_send(Service::Anthropic, &nothing));
+        assert!(may_send(Service::OpenAi, &nothing) && !may_send(Service::OpenAi, &text));
+    }
+
+    #[test]
+    fn a_mode_from_before_there_were_more_services_keeps_anthropic_and_its_consent() {
+        let context = json!({"selected_text": "remote", "clipboard": "local"});
+        let mode = |id: &str, model: &str| json!({"id": id, "name": id, "model": model, "context": context});
+        let old = json!({"custom": [mode("a", "cloud"), mode("b", "local"), mode("c", "off")]});
+        let data = Data::with("modes-cloud", old);
+        let modes = data.load();
+        let first = modes.current().custom[0].clone();
+        assert_eq!(first.model, ModelChoice::Cloud(Service::Anthropic));
+        assert_eq!(first.context.selected_text, Access::Remote);
+        assert_eq!(first.context.clipboard, Access::Local);
+
+        // What the window and the next start read.
+        for service in [Service::OpenAi, Service::Google] {
+            let mut draft = draft(&format!("{service:?}"));
+            draft.model = ModelChoice::Cloud(service);
+            modes.change(|current| current.put(draft)).unwrap();
+        }
+        let saved = fs::read_to_string(data.0.join("modes.json")).unwrap();
+        let saved: Value = serde_json::from_str(&saved).unwrap();
+        let models = saved["custom"].as_array().unwrap().iter();
+        let models: Vec<_> = models.map(|mode| &mode["model"]).collect();
+        assert_eq!(models, ["anthropic", "local", "off", "openai", "google"]);
+        assert_eq!(*data.load().current(), *modes.current());
     }
 
     #[test]

@@ -2,17 +2,19 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { HorizonLook } from "../look";
 import type { Motion } from "./draw";
 import "./parts.css";
-import type { NoticeView, Preview, Visible } from "./view";
+import type { Key, NoticeView, Preview, Visible } from "./view";
 import { useClock, type Voice } from "./voice";
 
 /** A theme only draws. It asks nothing of RYM, because Settings shows it too. */
 export type ThemeProps = {
   view: Visible;
   mode: string | null;
+  /** Those that press a button of a notice now. */
+  keys: Key[];
   voice: Voice;
   look: HorizonLook;
   motion: Motion;
-  act: (action: "copy" | "dismiss") => void;
+  act: (action: Key) => void;
 };
 
 /** Only the last lines have room. The first words move out at the top. */
@@ -42,7 +44,8 @@ export function Clock({ voice }: { voice: Voice }) {
 }
 
 /** The only view with something to click, and the only one that a screen reader gets from a theme. */
-export function Notice({ view, act }: { view: NoticeView; act: ThemeProps["act"] }) {
+export function Notice(props: { view: NoticeView } & Pick<ThemeProps, "keys" | "act">) {
+  const { view, keys, act } = props;
   return (
     <div className="notice">
       <div>
@@ -51,13 +54,41 @@ export function Notice({ view, act }: { view: NoticeView; act: ThemeProps["act"]
       </div>
       <div className="actions">
         {view.canCopy && (
-          <button className="copy" onClick={() => act("copy")}>
-            Copy
-          </button>
+          <Button
+            className="copy"
+            name="Copy"
+            letter={keys.includes("copy") && "C"}
+            press={() => act("copy")}
+          />
         )}
-        <button onClick={() => act("dismiss")}>Dismiss</button>
+        <Button
+          name="Dismiss"
+          letter={keys.includes("dismiss") && "D"}
+          press={() => act("dismiss")}
+        />
       </div>
     </div>
+  );
+}
+
+/** With the `letter` that presses it from any app, if that works. */
+function Button(props: {
+  className?: string;
+  name: string;
+  letter: string | false;
+  press: () => void;
+}) {
+  const { className, name, letter, press } = props;
+  return (
+    <button
+      className={className}
+      aria-label={name}
+      aria-keyshortcuts={letter ? `Control+Shift+Meta+${letter}` : undefined}
+      onClick={press}
+    >
+      {name}
+      {letter && <kbd>⌃⇧⌘{letter}</kbd>}
+    </button>
   );
 }
 

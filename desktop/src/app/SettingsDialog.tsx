@@ -47,7 +47,7 @@ const groups: Entry[][] = [
       sections: <ModelsSection />,
       inner: { pane: "library", sections: <ModelLibrary /> },
     },
-    { pane: "cloud", name: "Anthropic", icon: <Cloud />, sections: <CloudSection /> },
+    { pane: "cloud", name: "Cloud Models", icon: <Cloud />, sections: <CloudSection /> },
     { pane: "sharing", name: "Agents", icon: <Share />, sections: <SharingSection /> },
   ],
   [

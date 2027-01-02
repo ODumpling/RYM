@@ -42,7 +42,7 @@ const LINE_ENDS = [70, 62, 44];
 const WORD_ENDS = [12, 25, 31, 47, 58];
 
 /** A small hardware screen. */
-export function Dots({ view, mode, voice, motion, act }: ThemeProps) {
+export function Dots({ view, mode, keys, voice, motion, act }: ThemeProps) {
   const screen = useRef<HTMLCanvasElement>(null);
   const lights = useRef(new Float32Array(COLUMNS * ROWS));
   const { state } = view;
@@ -69,7 +69,7 @@ export function Dots({ view, mode, voice, motion, act }: ThemeProps) {
     <div className="dots" data-notice={isNotice || undefined}>
       <canvas ref={screen} aria-hidden="true" />
       {view.state === "notice" ? (
-        <Notice view={view} act={act} />
+        <Notice {...{ view, keys, act }} />
       ) : (
         <Text {...describe(view, mode)} />
       )}

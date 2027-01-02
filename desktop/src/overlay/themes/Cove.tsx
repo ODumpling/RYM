@@ -11,7 +11,7 @@ const BARS = 7;
 const GREEN = "#b6f5c9";
 
 /** A small control with the level, and a caption above it. */
-export function Cove({ view, mode, voice, motion, act }: ThemeProps) {
+export function Cove({ view, mode, keys, voice, motion, act }: ThemeProps) {
   const sign = useRef<HTMLCanvasElement>(null);
   const level = useRef(0);
   const { state } = view;
@@ -46,7 +46,7 @@ export function Cove({ view, mode, voice, motion, act }: ThemeProps) {
   if (view.state === "notice") {
     return (
       <Frame className="cove">
-        <Notice view={view} act={act} />
+        <Notice {...{ view, keys, act }} />
       </Frame>
     );
   }

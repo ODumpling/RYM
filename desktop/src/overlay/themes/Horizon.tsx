@@ -22,7 +22,7 @@ const EAR = [
 ];
 
 /** The screen glows from its lower edge, and the voice travels outward along it. */
-export function Horizon({ view, mode, voice, look, motion, act }: ThemeProps) {
+export function Horizon({ view, mode, keys, voice, look, motion, act }: ThemeProps) {
   const isDark = useMedia("(prefers-color-scheme: dark)");
   const glow = useRef<HTMLCanvasElement>(null);
   const line = useRef<HTMLCanvasElement>(null);
@@ -74,7 +74,7 @@ export function Horizon({ view, mode, voice, look, motion, act }: ThemeProps) {
       )}
       <div className="horizon-caption">
         {view.state === "notice" ? (
-          <Notice view={view} act={act} />
+          <Notice {...{ view, keys, act }} />
         ) : (
           <Caption {...describe(view, mode)} voice={view.state === "recording" ? voice : undefined} />
         )}

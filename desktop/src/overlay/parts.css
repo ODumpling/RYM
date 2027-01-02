@@ -66,6 +66,12 @@
   margin-left: auto;
 }
 
+.notice kbd {
+  display: block;
+  opacity: 0.8;
+  font: 11px/1.2 -apple-system, system-ui, sans-serif;
+}
+
 .space {
   display: flex;
   flex: none;

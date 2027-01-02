@@ -1,11 +1,17 @@
+import { type Service, services } from "../cloud";
+
 /** Mirrors `Shown` in src-tauri/src/overlay.rs. */
 export type Shown<V = View> = {
   id: number;
   take: number | null;
   view: V;
   mode: string | null;
+  keys: Key[];
   room: number;
 };
+
+/** Mirrors `Key` in src-tauri/src/overlay/keys.rs. */
+export type Key = "copy" | "dismiss";
 
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
 export type View = { state: "hidden" } | Visible;
@@ -16,7 +22,7 @@ export type Visible = Working | NoticeView;
 export type Working =
   | { state: "recording"; context: string[]; preview: Preview }
   | { state: "transcribing"; context: string[] }
-  | { state: "formatting"; remote: boolean; context: string[] }
+  | { state: "formatting"; service: Service | null; context: string[] }
   | { state: "pasting" };
 
 export type NoticeView = { state: "notice"; title: string; detail: string; canCopy: boolean };
@@ -44,7 +50,7 @@ export function describe(view: Working, mode: string | null): Description {
     case "transcribing":
       return { label: "Transcribing", context: view.context };
     case "formatting": {
-      const label = view.remote ? "Formatting at Anthropic" : "Formatting";
+      const label = view.service ? `Formatting at ${services[view.service].name}` : "Formatting";
       return { label, hint: "Esc to cancel", context: view.context };
     }
     case "pasting":

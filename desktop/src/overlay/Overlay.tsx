@@ -32,7 +32,7 @@ const isVisible = (shown: Shown): shown is Shown<Visible> => shown.view.state !=
 
 function Take(props: { shown: Shown<Visible>; look: Look; isLeaving: boolean }) {
   const { shown, look, isLeaving } = props;
-  const { take, view, mode, room } = shown;
+  const { take, view, mode, keys, room } = shown;
   const stage = useRef<HTMLDivElement>(null);
   const [voice] = useState(() => new Microphone());
   const isReduced = useMedia("(prefers-reduced-motion: reduce)");
@@ -67,7 +67,7 @@ function Take(props: { shown: Shown<Visible>; look: Look; isLeaving: boolean }) 
         inert={isLeaving}
       >
         <Theme
-          {...{ view, mode, voice, look }}
+          {...{ view, mode, keys, voice, look }}
           motion={isReduced ? "reduced" : "full"}
           act={(action) => void invoke(`overlay_${action}`, { take })}
         />

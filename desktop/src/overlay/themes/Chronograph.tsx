@@ -14,7 +14,7 @@ const WHITE = "#f7f7f5";
 const YELLOW = "#ffd028";
 
 /** A dial. The voice stays on its rim where the hand went by. */
-export function Chronograph({ view, mode, voice, motion, act }: ThemeProps) {
+export function Chronograph({ view, mode, keys, voice, motion, act }: ThemeProps) {
   const dial = useRef<HTMLCanvasElement>(null);
   const hand = useRef(0);
   const level = useRef(0);
@@ -105,7 +105,7 @@ export function Chronograph({ view, mode, voice, motion, act }: ThemeProps) {
         )}
       </div>
       {view.state === "notice" ? (
-        <Notice view={view} act={act} />
+        <Notice {...{ view, keys, act }} />
       ) : (
         <Text {...describe(view, mode)} isBrief={state === "recording" && !isIntro} />
       )}

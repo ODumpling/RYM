@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::format::quietly;
+use crate::mode::Service;
 use crate::{paste, target};
 
 /// The most of one source that a provider gets, in bytes of UTF-8. That is about 650 English words, or
@@ -76,7 +77,7 @@ impl Access {
     pub fn allows(self, place: Place) -> bool {
         match place {
             Place::Local => self != Self::Off,
-            Place::Remote => self == Self::Remote,
+            Place::Remote(_) => self == Self::Remote,
         }
     }
 }
@@ -86,7 +87,7 @@ impl Access {
 pub enum Place {
     /// On this Mac, without a network.
     Local,
-    Remote,
+    Remote(Service),
 }
 
 /// The start of a text, up to [`LIMIT`].
@@ -274,7 +275,7 @@ impl Reading {
         });
         let mut now = match place {
             Place::Local => self.access,
-            Place::Remote => quietly(now).unwrap_or_default(),
+            Place::Remote(_) => quietly(now).unwrap_or_default(),
         };
         let mut then = self.access;
         context.map(|source, found| {

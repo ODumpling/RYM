@@ -88,7 +88,7 @@ function Card({ theme, look, pick }: { theme: ThemeId; look: Look; pick: () => v
       <input type="radio" name="theme" checked={look.theme === theme} onChange={pick} />
       <span className="desktop" aria-hidden="true">
         <span className="scene" data-theme={theme} data-wide={isWide || undefined}>
-          <Theme view={VIEW} mode="Clean" voice={VOICE} look={look} motion="still" act={() => {}} />
+          <Theme view={VIEW} mode="Clean" keys={[]} voice={VOICE} look={look} motion="still" act={() => {}} />
         </span>
       </span>
       {name}

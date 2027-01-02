@@ -64,6 +64,41 @@ func testOverlay(_ wav: URL, _ expected: String) throws {
         post(key, down: false)
     }
 
+    var typed: [CGKeyCode] = []
+    let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        typed.append(event.keyCode)
+        return event
+    }
+    defer { NSEvent.removeMonitor(monitor!) }
+
+    /// Presses the letter with Control, Shift and Command. Returns whether this app got it.
+    func reaches(_ letter: Key, _ page: Page) throws -> Bool {
+        try checkKeyboard(page)
+        typed = []
+        let held = ["Left Control", "Left Shift", "Left Command"].reduce(0) { $0 | key($1).flags! }
+        post(letter, down: true, with: held)
+        pump(0.04)
+        post(letter, down: false, with: held)
+        pump(0.3)
+        return typed.contains(letter.code)
+    }
+
+    /// Presses Copy and Dismiss by key. `notice` brings up one for each.
+    func checkKeys(in page: Page, _ notice: () throws -> Void) throws {
+        for (name, letter, copied) in [
+            ("Copy", Key(name: "C", code: 8), expected), ("Dismiss", Key(name: "D", code: 2), "before"),
+        ] {
+            try notice()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("before", forType: .string)
+            try check("the app does not get the key for \(name)", !reaches(letter, page))
+            try waitFor("the notice to go after the key for \(name)", timeout: 3) { overlay.frame == nil }
+            try check("the clipboard after \(name)", NSPasteboard.general.string(forType: .string) == copied)
+            try check("the app gets the key for \(name) again", reaches(letter, page))
+            try page.checkFocus("after the keys for \(name)")
+        }
+    }
+
     func isOnDisplay(of page: Page) -> Bool {
         let top = NSScreen.screens[0].frame.maxY
         guard let frame = overlay.frame, let screen = page.window.screen else { return false }
@@ -161,23 +196,35 @@ func testOverlay(_ wav: URL, _ expected: String) throws {
     try check("the text was copied", NSPasteboard.general.string(forType: .string) == expected)
     try other.checkFocus("after a click on Copy")
     print("PASS back-to-back takes on \(screens.count) display(s), and Copy keeps the focus")
+    try checkKeys(in: other) {
+        try page.focus()
+        try hold(in: page) {
+            try waitFor("a take") { overlay.text == "Recording 0:01" }
+            try other.focus()
+        }
+        try waitFor("the notice", timeout: 6) { overlay.text.hasPrefix("Not pasted") }
+    }
+    print("PASS Copy and Dismiss work by key on a text that was not pasted")
 
     // It shows no text, so the paste cannot be confirmed.
     let plain = Page("plain page", Quiet())
     defer { plain.window.close() }
     try plain.focus()
-    try hold(in: plain) { try waitFor("a take") { overlay.text == "Recording 0:01" } }
-    try waitFor("the notice", timeout: 6) { overlay.text.hasPrefix("Paste not confirmed") }
+    func dictateUnconfirmed() throws {
+        try hold(in: plain) { try waitFor("a take") { overlay.text == "Recording 0:01" } }
+        try waitFor("the notice", timeout: 6) { overlay.text.hasPrefix("Paste not confirmed") }
+    }
+    try dictateUnconfirmed()
     try shot("not confirmed", plain)
     try overlay.click("Dismiss")
     try waitFor("the notice to go after Dismiss", timeout: 3) { overlay.frame == nil }
     try plain.checkFocus("after a click on Dismiss")
-    try hold(in: plain) { try waitFor("a take") { overlay.text == "Recording 0:01" } }
-    try waitFor("the notice", timeout: 6) { overlay.text.hasPrefix("Paste not confirmed") }
+    try checkKeys(in: plain, dictateUnconfirmed)
+    try dictateUnconfirmed()
     let appeared = Date()
     try waitFor("the notice to go by itself", timeout: 12) { overlay.frame == nil }
     let stayed = Date().timeIntervalSince(appeared)
     try check("the notice stays about 8 s: \(stayed)", (7...10).contains(stayed))
     try plain.checkFocus("when a notice expires")
-    print("PASS an unconfirmed paste offers Copy and Dismiss and goes by itself")
+    print("PASS an unconfirmed paste offers Copy and Dismiss, also by key, and goes by itself")
 }

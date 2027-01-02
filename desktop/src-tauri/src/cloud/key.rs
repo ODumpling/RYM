@@ -27,9 +27,9 @@ impl Key {
 }
 
 /// The item in the keychain. Its service is the name that the user sees in Keychain Access.
-pub struct Item(pub &'static str);
+pub struct Item<'a>(pub &'a str);
 
-impl Item {
+impl Item<'_> {
     /// Does not read the key, so macOS has nothing to ask the user.
     pub fn exists(&self) -> bool {
         let found = ItemSearchOptions::new()
