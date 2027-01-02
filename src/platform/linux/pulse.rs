@@ -20,6 +20,9 @@ pub struct Pulse {
 /// It answers in about a millisecond, unless it hangs.
 const LIMIT: Duration = Duration::from_secs(2);
 
+/// The length of the file with which PulseAudio recognizes the user.
+const COOKIE: usize = 256;
+
 impl Pulse {
     pub fn connect() -> Result<Self> {
         let path = pulseaudio::socket_path_from_env().context("PulseAudio does not run")?;
@@ -34,7 +37,8 @@ impl Pulse {
             version: MAX_VERSION,
             supports_shm: false,
             supports_memfd: false,
-            cookie: cookie.unwrap_or_default(),
+            // PipeWire 1.0 takes none of another length. It lets this user in without a right one.
+            cookie: cookie.unwrap_or_else(|| vec![0; COOKIE]),
         }))?;
         pulse.version = MAX_VERSION.min(reply.version);
         let mut about = Props::new();
