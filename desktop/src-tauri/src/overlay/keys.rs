@@ -129,7 +129,7 @@ mod tests {
             },
             View::Transcribing { context: vec![] },
             View::Formatting {
-                remote: false,
+                service: None,
                 context: vec![],
             },
             View::Pasting,

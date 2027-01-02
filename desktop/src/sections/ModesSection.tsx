@@ -4,6 +4,7 @@ import { Info } from "../app/Info";
 import { Plus } from "../app/icons";
 import { Page } from "../app/Page";
 import { useGo } from "../app/place";
+import { type Service, services } from "../cloud";
 import { useLive } from "../live";
 import { hasModel, useModels } from "../models";
 import type { Cloud } from "./CloudSection";
@@ -11,7 +12,7 @@ import { RequiredModel } from "./ModelsSection";
 
 /** These mirror src/mode.rs. */
 type Example = { spoken: string; written: string };
-type ModelChoice = "off" | "local" | "cloud";
+type ModelChoice = "off" | "local" | Service;
 type Mode = {
   id: string;
   name: string;
@@ -59,7 +60,7 @@ export function DictatePage({ hidden, children }: { hidden: boolean; children: R
   const modes = useLive<Modes>("modes");
   const models = useModels();
   const hasLocalModel = hasModel(models ?? [], "formatting");
-  const hasKey = useLive<Cloud>("cloud")?.hasKey;
+  const keys = useLive<Cloud[]>("cloud")?.filter(({ hasKey }) => hasKey);
   const [draft, setDraft] = useState<Draft>();
   const create = useRef<HTMLButtonElement>(null);
 
@@ -81,7 +82,7 @@ export function DictatePage({ hidden, children }: { hidden: boolean; children: R
       key={draft.id}
       draft={draft}
       hasLocalModel={hasLocalModel}
-      hasKey={!!hasKey}
+      keys={keys?.map(({ service }) => service) ?? []}
       close={() => setDraft(undefined)}
     />
   );
@@ -248,22 +249,29 @@ function describe({ model, context }: Mode) {
       return "No language model, so it pastes the plain transcript";
     case "local":
       return sources.length > 0 && `May read: ${sources.join(", ")}`;
-    case "cloud":
-      return `Sends to Anthropic: ${["your words", "instructions", ...sources].join(", ")}`;
+    default:
+      return `Sends to ${services[model].name}: ${["your words", "instructions", ...sources].join(", ")}`;
   }
 }
 
+const serviceOf = (model: ModelChoice) =>
+  model === "off" || model === "local" ? undefined : services[model];
+
 /** Reading a text on this Mac does not allow sending it. */
 const mayUse = (model: ModelChoice, access: Access) =>
-  model === "cloud" ? access === "remote" : access !== "off";
+  serviceOf(model) ? access === "remote" : access !== "off";
+
+/** Takes back the permission to send a text. */
+const local = (access: Access) => (access === "remote" ? "local" : access);
 
 function Editor(props: {
   draft: Draft;
   hasLocalModel: boolean;
-  hasKey: boolean;
+  /** The services that have one. */
+  keys: Service[];
   close: () => void;
 }) {
-  const { draft, hasLocalModel, hasKey, close } = props;
+  const { draft, hasLocalModel, keys, close } = props;
   const [name, setName] = useState(draft.name);
   const [prompt, setPrompt] = useState(draft.prompt);
   const [examples, setExamples] = useState(draft.examples);
@@ -272,7 +280,16 @@ function Editor(props: {
   const [problem, setProblem] = useState<string>();
   const add = useRef<HTMLButtonElement>(null);
   const go = useGo();
+  const service = serviceOf(model);
 
+  const choose = (model: ModelChoice) => {
+    setModel(model);
+    // A permission is only for the service for which the user gave it.
+    setContext({
+      selected_text: local(context.selected_text),
+      clipboard: local(context.clipboard),
+    });
+  };
   const save = (event: FormEvent) => {
     event.preventDefault();
     invoke("save_mode", { draft: { ...draft, name, prompt, examples, context, model } }).then(
@@ -298,11 +315,15 @@ function Editor(props: {
         <select
           aria-describedby="about-model"
           value={model}
-          onChange={(e) => setModel(e.target.value as ModelChoice)}
+          onChange={(e) => choose(e.target.value as ModelChoice)}
         >
           <option value="off">None</option>
           <option value="local">On this Mac</option>
-          <option value="cloud">Anthropic</option>
+          {Object.entries(services).map(([id, { name }]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
         </select>
       </label>
       <div id="about-model">
@@ -313,21 +334,24 @@ function Editor(props: {
             {!hasLocalModel && <RequiredModel purpose="formatting" />}
           </>
         )}
-        {model === "cloud" && (
-          <p>
-            For each dictation in this mode, RYM sends your words, the instructions, the examples
-            and the extra text that you allow below to Anthropic, at api.anthropic.com. It never
-            sends your voice.
-            {!hasKey && (
-              <>
-                {" Add an API key under "}
+        {service && (
+          <>
+            <p>
+              {"For each dictation in this mode, RYM sends your words, the instructions, the examples " +
+                `and the extra text that you allow below to ${service.name}, at ${service.host}. ` +
+                "It never sends your voice."}
+            </p>
+            {service.note && <p>{service.note}</p>}
+            {!keys.some((id) => id === model) && (
+              <p>
+                {`Add an API key for ${service.name} under `}
                 <button type="button" className="link" onClick={() => go("settings/cloud")}>
-                  Anthropic
-                </button>
-                {" before you use this mode."}
-              </>
+                  Cloud Models
+                </button>{" "}
+                before you use this mode.
+              </p>
             )}
-          </p>
+          </>
         )}
       </div>
       <label>
@@ -380,8 +404,8 @@ function Editor(props: {
       </button>
       <fieldset aria-describedby="about-context">
         <legend>
-          {model === "cloud"
-            ? "Extra text this mode may send to Anthropic"
+          {service
+            ? `Extra text this mode may send to ${service.name}`
             : "Extra text this mode may read"}
         </legend>
         <Source
@@ -406,9 +430,9 @@ function Editor(props: {
             {model === "local" &&
               "RYM reads them only when you dictate in this mode, processes them on this Mac and " +
                 "does not save them. It never reads password fields."}
-            {model === "cloud" &&
-              "RYM reads them only when you dictate in this mode, sends them to Anthropic with your " +
-                "words and does not save them. It never reads password fields."}
+            {service &&
+              `RYM reads them only when you dictate in this mode, sends them to ${service.name} with ` +
+                "your words and does not save them. It never reads password fields."}
           </p>
           {model !== "off" && (
             <p>
@@ -437,7 +461,7 @@ function Source(props: {
   children: string;
 }) {
   const about = useId();
-  const allowed = props.model === "cloud" ? "remote" : "local";
+  const allowed = serviceOf(props.model) ? "remote" : "local";
   return (
     <label className="choice">
       <input

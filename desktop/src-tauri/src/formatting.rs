@@ -14,7 +14,7 @@ use anyhow::{Result, bail};
 use rym::context::{Access, Place};
 use rym::engine::Event;
 use rym::format::{Provider, Request};
-use rym::mode::{CustomMode, Mode, ModelChoice};
+use rym::mode::{CustomMode, Mode, ModelChoice, Service};
 use rym::paste;
 use rym::transcribe::Language;
 use tauri::AppHandle;
@@ -32,7 +32,7 @@ pub fn provider(app: &AppHandle, mode: &Mode, language: Language) -> Option<Prov
         Mode::Custom(mode) => choose(
             mode,
             |mode| on_this_mac(|| language_model::provider(app, mode)),
-            |mode| cloud::provider(app, mode),
+            |service, mode| cloud::provider(app, service, mode),
         ),
     }
 }
@@ -62,12 +62,12 @@ fn tidy(language: Language, model: impl FnOnce() -> Provider) -> Provider {
 pub fn choose(
     mode: &CustomMode,
     local: impl FnOnce(CustomMode) -> Provider,
-    cloud: impl FnOnce(CustomMode) -> Provider,
+    cloud: impl FnOnce(Service, CustomMode) -> Provider,
 ) -> Option<Provider> {
     match mode.model {
         ModelChoice::Off => None,
         ModelChoice::Local => Some(local(mode.clone())),
-        ModelChoice::Cloud => Some(cloud(mode.clone())),
+        ModelChoice::Cloud(service) => Some(cloud(service, mode.clone())),
     }
 }
 
@@ -76,7 +76,7 @@ fn place(mode: &CustomMode) -> Option<Place> {
     match mode.model {
         ModelChoice::Off => None,
         ModelChoice::Local => Some(Place::Local),
-        ModelChoice::Cloud => Some(Place::Remote),
+        ModelChoice::Cloud(service) => Some(Place::Remote(service)),
     }
 }
 
