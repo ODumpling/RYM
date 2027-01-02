@@ -6,9 +6,9 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::gguf::Gguf;
 use super::math::{add, add_to_rows, gelu, multiply_rows, normalize, product, relu, softmax};
 use super::mel;
+use crate::gguf::Gguf;
 
 /// It can tell so many speakers apart. They are in the order in which they first spoke.
 pub const SPEAKERS: usize = 8;
