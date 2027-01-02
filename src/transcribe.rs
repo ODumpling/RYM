@@ -118,6 +118,11 @@ impl Transcriber {
         Self { language, ..self }
     }
 
+    /// What it writes.
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
     /// Returns an empty string when the clip holds no speech.
     pub fn transcribe(&mut self, clip: &Clip) -> Result<String> {
         if !has_speech(clip.samples()) {

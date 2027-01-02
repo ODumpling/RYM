@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useRef } from "react";
 import { Info } from "../app/Info";
 import { useLive } from "../live";
-import type { Modes } from "./ModesSection";
+import { listModes, type Modes } from "./ModesSection";
 
 /** Mirrors `Rule` in src-tauri/src/apps.rs. */
 type Rule = { app: string; name: string; mode: string; enabled: boolean };
@@ -49,7 +49,8 @@ export function AppsSection() {
 }
 
 function App({ rule, modes, remove }: { rule: Rule; modes: Modes; remove: () => void }) {
-  const known = rule.mode === "plain" || modes.custom.some((mode) => mode.id === rule.mode);
+  const all = listModes(modes);
+  const known = all.some((mode) => mode.id === rule.mode);
   return (
     <div className="row" role="group" aria-label={rule.name}>
       <label className="choice">
@@ -77,8 +78,7 @@ function App({ rule, modes, remove }: { rule: Rule; modes: Modes; remove: () => 
               Deleted mode
             </option>
           )}
-          <option value="plain">Plain</option>
-          {modes.custom.map((mode) => (
+          {all.map((mode) => (
             <option key={mode.id} value={mode.id}>
               {mode.name}
             </option>

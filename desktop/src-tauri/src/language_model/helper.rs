@@ -30,6 +30,9 @@ pub struct Helper {
 pub enum Failure {
     Problem(Problem),
     TimedOut,
+    /// The file is for another slot, so RYM did not start the helper.
+    #[allow(dead_code)] // The tests compile this file too, and have no slots.
+    Misfit,
     /// The process ended or did not answer. It is of no further use.
     Stopped,
 }

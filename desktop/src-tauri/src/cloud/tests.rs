@@ -10,7 +10,7 @@ use rym::audio::Clip;
 use rym::context::{Access, Excerpt, Source, Sources};
 use rym::engine::{Engine, Event, Stage};
 use rym::format::Formatter;
-use rym::mode::{Mode, ModelChoice};
+use rym::mode::{CustomMode, Mode, ModelChoice};
 use rym::paste::Delivery;
 use serde_json::Value;
 
@@ -171,25 +171,29 @@ impl Desk {
         let sources = Arc::<Mutex<Vec<Source>>>::default();
         let read = sources.clone();
         let (url, key) = (url.to_owned(), Arc::new(key));
-        let cloud = move || {
+        let cloud = move |mode: CustomMode| {
             let (url, key) = (url.clone(), key.clone());
             let (keys, sending) = (chosen.clone(), chosen.clone());
             provider_with(
+                mode,
                 move || Ok((url, key(&keys).context("There is no key.")?)),
-                move |request| {
+                move |mode, context| {
                     let settings = sending.lock().unwrap();
-                    settings.may_send(&request.mode, &request.context)
+                    settings.may_send(mode, context)
                 },
             )
         };
-        let local = || Provider::new(Place::Local, |_| bail!("The local model broke."));
+        let local = |_| Provider::new(Place::Local, |_| bail!("The local model broke."));
         let formatter = Formatter {
             mode: Box::new(move || {
                 let mode = active.lock().unwrap().default_mode();
                 formatting::mode(mode)
             }),
             correct: Box::new(|text| text.replace("HEARD", "SPOKEN")),
-            provider: Box::new(move |mode| formatting::choose(mode, local, &cloud)),
+            provider: Box::new(move |mode| match mode {
+                Mode::Custom(mode) => formatting::choose(mode, local, &cloud),
+                other => panic!("{other:?} needs no provider"),
+            }),
             context: Arc::new(move |source| {
                 read.lock().unwrap().push(source);
                 Excerpt::new(match source {

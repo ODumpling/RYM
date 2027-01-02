@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Error, Result, anyhow, ensure};
 use rym::audio::Clip;
-use rym::transcribe::{self, Transcriber};
+use rym::transcribe::{self, Language, Transcriber};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -159,14 +159,15 @@ impl Model {
     }
 }
 
-/// Transcribes with the model that is in use at that time, and loads it first if necessary.
-pub fn transcribe(app: &AppHandle, clip: &Clip) -> Result<String> {
+/// Transcribes with the model that is in use at that time, and loads it first if necessary. Also returns
+/// the language of that model, because the user can change to another one right after this.
+pub fn transcribe(app: &AppHandle, clip: &Clip) -> Result<(String, Language)> {
     let model = app.state::<Model>();
     // Also while the model loads, so that this take comes before the preview tries it out.
     let _waiting = Waiting::new(&model.waiting);
     loop {
         if let Some(transcriber) = &mut *model.transcriber() {
-            return transcriber.transcribe(clip);
+            return Ok((transcriber.transcribe(clip)?, transcriber.language()));
         }
         if !open(app)? {
             let current = model.current();

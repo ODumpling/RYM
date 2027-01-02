@@ -387,7 +387,7 @@ fn a_slow_pick_of_the_mode_delays_only_the_announcement() {
 
     let id = |mode: Mode| match mode {
         Mode::Custom(mode) => mode.id,
-        Mode::Plain => panic!("not picked"),
+        other => panic!("{other:?} was not picked"),
     };
     let mut modes = Vec::new();
     loop {

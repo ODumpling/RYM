@@ -83,6 +83,8 @@ pub enum Event {
     Cancelled {
         take: TakeId,
     },
+    /// There is nothing to deliver. After `Formatting`, because the provider left out all of the
+    /// transcript.
     NoSpeech {
         take: TakeId,
     },
@@ -586,7 +588,7 @@ impl<A: Fn() -> D + Send + Sync + 'static, D: Send + 'static> Capture<A, D> {
 fn work<D: FnOnce(&str) -> Result<Delivery>>(
     mut transcribe: impl FnMut(&Clip) -> Result<String>,
     correct: impl Fn(&str) -> String,
-    provider: impl Fn(&CustomMode) -> Option<Provider>,
+    provider: impl Fn(&Mode) -> Option<Provider>,
     consent: impl Fn(&CustomMode) -> Sources<Access>,
     jobs: Receiver<Job<D>>,
     (stopping, formatting): (&AtomicBool, &Running),
@@ -618,22 +620,22 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
         });
         let provider = match &job.mode {
             Mode::Plain => Ok(None),
-            Mode::Custom(mode) => {
-                quietly(|| provider(mode)).map(|found| found.map(|provider| (provider, mode)))
-            }
+            mode => quietly(|| provider(mode)),
         };
         match provider {
             Ok(None) => {}
-            Ok(Some((provider, mode))) => {
+            Ok(Some(provider)) => {
                 let attempt = formatting.begin();
                 // Only now, so that a shutdown is either seen here or ends the attempt.
                 if stopping() {
                     return Event::Cancelled { take };
                 }
-                let context = job
-                    .context
-                    .map(|reading| reading.finish(provider.place, || consent(mode)));
-                let context = context.unwrap_or_default();
+                let context = match (&job.mode, job.context) {
+                    (Mode::Custom(mode), Some(reading)) => {
+                        reading.finish(provider.place, || consent(mode))
+                    }
+                    _ => context::Context::default(),
+                };
                 let summary = context.summary();
                 let _ = events.send(Event::Formatting {
                     take,
@@ -641,7 +643,10 @@ fn work<D: FnOnce(&str) -> Result<Delivery>>(
                     context: summary,
                 });
                 let started = Instant::now();
-                match attempt.run(provider, &text, mode, context) {
+                match attempt.run(provider, &text, context) {
+                    Answer::Text(Ok(formatted)) if formatted.is_empty() => {
+                        return Event::NoSpeech { take };
+                    }
                     Answer::Text(Ok(formatted)) => text = formatted,
                     Answer::Text(Err(error)) => return failed(Stage::Formatting, error),
                     Answer::Cancelled => return Event::Cancelled { take },

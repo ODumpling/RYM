@@ -2,6 +2,8 @@
 //!
 //! The ignored tests need a model, see "Language model" in README.md.
 
+#[path = "../src/formatting/cleanup.rs"]
+mod cleanup;
 #[path = "../src/language_model/helper.rs"]
 mod helper;
 #[path = "../src/formatting/prompt.rs"]
@@ -19,7 +21,7 @@ use helper::{Failure, Helper};
 use prompt::Prompt;
 use protocol::{Message, Problem, Role};
 use rym::context::{Context, Excerpt, LIMIT};
-use rym::mode::{CustomMode, ModelChoice};
+use rym::mode::{Clean, CustomMode, ModelChoice, Structure, TextKind};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_rym-language-model");
 const MINUTE: Duration = Duration::from_secs(60);
@@ -353,6 +355,89 @@ fn reads_control_tokens_in_a_message_as_text() {
     let spoken = "replace here with there";
     let answer = apply(&mut helper, "", spoken, Some(selected), None).unwrap();
     assert_eq!(answer, selected.replace("here", "there"));
+}
+
+/// With S1-mini, which the other tests here cannot use.
+#[test]
+#[ignore = "needs S1-mini"]
+fn the_mode_clean_tidies_english() {
+    let model = std::env::var_os("RYM_CLEANUP_MODEL").map_or_else(
+        || {
+            let home = std::env::home_dir().unwrap();
+            home.join(".cache/rym-test-models/s1-mini-q4_k_m.gguf")
+        },
+        PathBuf::from,
+    );
+    let mut helper = load(&model).unwrap();
+    let mut tidy = |clean: Clean, transcript: &str| {
+        let start = Instant::now();
+        let text = cleanup::tidy(&clean, transcript, |message| {
+            let budget = helper::budget(message.len());
+            let messages = helper::messages(cleanup::TASK, Vec::new(), message);
+            helper.generate(messages, budget, MINUTE, || false)
+        });
+        let text = text.unwrap();
+        println!("{transcript}\n  -> {text}\n  {:?}", start.elapsed());
+        text
+    };
+
+    for filler in ["um", "uh, um, uh", "Um, uh, you know."] {
+        assert_eq!(tidy(Clean::default(), filler), "", "{filler}");
+    }
+    let spoken = "um so the the meeting is on tuesday no wait wednesday at uh three pm";
+    let text = tidy(Clean::default(), spoken);
+    assert!(text.contains("Wednesday") && text.ends_with('.'), "{text}");
+    for filler in ["um", "uh", "the the", "uesday"] {
+        assert!(!text.contains(filler), "{text}");
+    }
+
+    let lists = Clean {
+        structure: Structure::Lists,
+        ..Clean::default()
+    };
+    let shopping = "we need to buy three things first milk second two loaves of bread and third \
+                    some coffee filters";
+    assert!(tidy(lists, shopping).lines().count() >= 3);
+    let email = Clean {
+        context: TextKind::Email,
+        ..Clean::default()
+    };
+    let spoken = "hi mark the report will be late because finance has not sent the numbers yet \
+                  best alex";
+    let text = tidy(email, spoken);
+    assert!(
+        text.starts_with("Hi Mark,\n") && text.ends_with("\nAlex"),
+        "{text}"
+    );
+
+    // In parts, of which all arrive, once and in their order.
+    let meeting = include_str!("../../../tests/fixtures/meetings/hour.txt");
+    let (_, lines) = meeting.split_once("\n---\n").unwrap();
+    let lines = lines.lines().take(70);
+    let spoken = lines.filter_map(|line| line.split_once(": ")?.1.split(" {").next());
+    let spoken: Vec<_> = spoken.collect();
+    let text = tidy(Clean::default(), &spoken.join(" um, "));
+    let words = |text: &str| -> Vec<String> {
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        words
+            .filter(|word| word.len() > 5)
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (said, kept) = (words(&spoken.join(" ")), words(&text));
+    // Each long word that was said, looked for after the one before it.
+    let mut rest = kept.iter();
+    let found = said.iter().filter(|word| {
+        let at = rest.clone().take(20).position(|kept| kept == *word);
+        at.and_then(|at| rest.nth(at)).is_some()
+    });
+    let found = found.count();
+    println!(
+        "{found} of {} words, {} in the answer",
+        said.len(),
+        kept.len()
+    );
+    assert!(found * 10 > said.len() * 9 && kept.len() * 10 < said.len() * 11);
 }
 
 #[test]

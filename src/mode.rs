@@ -11,7 +11,45 @@ pub enum Mode {
     /// Delivers the transcript as it is, without a language model.
     #[default]
     Plain,
+    /// Has S1-mini by Superwhisper tidy an English transcript.
+    Clean(Clean),
     Custom(CustomMode),
+}
+
+/// The settings of [`Mode::Clean`]. They are all that S1-mini understands: it follows no instructions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Clean {
+    pub styling: Styling,
+    pub structure: Structure,
+    /// What the text is for.
+    pub context: TextKind,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Styling {
+    Casual,
+    SemiCasual,
+    #[default]
+    SemiFormal,
+    Formal,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Structure {
+    #[default]
+    Prose,
+    Lists,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextKind {
+    #[default]
+    General,
+    Email,
 }
 
 /// A writing style of the user. Never log what is in it.

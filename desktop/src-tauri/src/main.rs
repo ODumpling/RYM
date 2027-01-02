@@ -46,7 +46,7 @@ use crate::cloud::Cloud;
 use crate::dictation::Dictation;
 use crate::formatting::LastTranscript;
 use crate::history::History;
-use crate::language_model::LanguageModel;
+use crate::language_model::LanguageModels;
 use crate::library::Library;
 use crate::meeting::Meetings;
 use crate::microphone::Microphones;
@@ -89,7 +89,7 @@ fn main() -> Result<()> {
         .manage(Library::new(rym::data_dir()?.join("models")))
         .manage(Model::default())
         .manage(LastTranscript::default())
-        .manage(LanguageModel::default())
+        .manage(LanguageModels::default())
         .manage(SpeakerModel::default())
         .manage(Cloud::default())
         .manage(Meetings::default())
@@ -149,6 +149,7 @@ fn main() -> Result<()> {
             modes::modes,
             modes::select_mode,
             modes::save_mode,
+            modes::save_clean,
             modes::duplicate_mode,
             modes::delete_mode,
             apps::apps,
@@ -232,7 +233,7 @@ fn main() -> Result<()> {
             app.state::<SavedMeetings>().release();
             app.state::<Dictation>().release();
             app.state::<Library>().release();
-            app.state::<LanguageModel>().release();
+            app.state::<LanguageModels>().release();
             app.state::<Model>().release();
             app.state::<History>().release();
         }

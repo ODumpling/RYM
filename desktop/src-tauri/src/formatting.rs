@@ -1,5 +1,6 @@
 //! Applies the mode of a take, and keeps what the user said in case the result is not right.
 
+pub mod cleanup;
 mod prompt;
 
 pub use prompt::Prompt;
@@ -15,30 +16,58 @@ use rym::engine::Event;
 use rym::format::{Provider, Request};
 use rym::mode::{CustomMode, Mode, ModelChoice};
 use rym::paste;
+use rym::transcribe::Language;
 use tauri::AppHandle;
 
 use crate::{cloud, language_model};
 
 /// What applies this mode: only what the user chose for it, so nothing ever stands in for a model on
-/// this Mac that fails.
-pub fn provider(app: &AppHandle, mode: &CustomMode) -> Option<Provider> {
-    let local = || match format_file() {
+/// this Mac that fails. The transcript is in this language.
+pub fn provider(app: &AppHandle, mode: &Mode, language: Language) -> Option<Provider> {
+    match mode {
+        Mode::Plain => None,
+        Mode::Clean(clean) => Some(tidy(language, || {
+            on_this_mac(|| language_model::cleaner(app, *clean))
+        })),
+        Mode::Custom(mode) => choose(
+            mode,
+            |mode| on_this_mac(|| language_model::provider(app, mode)),
+            |mode| cloud::provider(app, mode),
+        ),
+    }
+}
+
+/// The model on this Mac, or what stands in for it in the tests.
+fn on_this_mac(model: impl FnOnce() -> Provider) -> Provider {
+    match format_file() {
         Some(file) => Provider::new(Place::Local, move |request| wait_for(file, request)),
-        None => language_model::provider(app),
-    };
-    choose(mode, local, || cloud::provider(app))
+        None => model(),
+    }
+}
+
+/// What applies the mode Clean. S1-mini makes wrong English of any other language.
+fn tidy(language: Language, model: impl FnOnce() -> Provider) -> Provider {
+    if language != Language::English {
+        return Provider::new(Place::Local, |_| {
+            bail!("Clean is only for English. Use another mode, or a speech model for English.")
+        });
+    }
+    Provider {
+        may_be_empty: true,
+        ..model()
+    }
 }
 
 /// The tests have providers of their own.
 pub fn choose(
     mode: &CustomMode,
-    local: impl FnOnce() -> Provider,
-    cloud: impl FnOnce() -> Provider,
+    local: impl FnOnce(CustomMode) -> Provider,
+    cloud: impl FnOnce(CustomMode) -> Provider,
 ) -> Option<Provider> {
     match mode.model {
         ModelChoice::Off => None,
-        ModelChoice::Local => Some(local()),
-        ModelChoice::Cloud => Some(cloud()),
+        ModelChoice::Local => Some(local(mode.clone())),
+        ModelChoice::Cloud => Some(cloud(mode.clone())),
     }
 }
 
@@ -107,7 +136,14 @@ impl LastTranscript {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::channel;
+
+    use rym::audio::Clip;
     use rym::context::Sources;
+    use rym::engine::{Engine, Stage};
+    use rym::format::Formatter;
+    use rym::mode::Clean;
+    use rym::paste::Delivery;
 
     use super::*;
 
@@ -126,11 +162,64 @@ mod tests {
         };
         let taken = |custom: &CustomMode| match mode(Mode::Custom(custom.clone())) {
             Mode::Custom(taken) => taken,
-            Mode::Plain => panic!("the mode is gone"),
+            other => panic!("{other:?} took its place"),
         };
         assert_eq!(taken(&custom).context, Sources::default());
         assert_eq!(taken(&custom).prompt, custom.prompt);
         custom.model = ModelChoice::Local;
         assert_eq!(taken(&custom), custom);
+    }
+
+    /// How a take in the mode Clean ends, and what was pasted.
+    fn clean(language: Language, answer: &'static str) -> (Event, Vec<String>) {
+        let formatter = Formatter {
+            mode: Box::new(|| Mode::Clean(Clean::default())),
+            provider: Box::new(move |_| {
+                let model = move || Provider::new(Place::Local, move |_| Ok(answer.into()));
+                Some(tidy(language, model))
+            }),
+            ..Default::default()
+        };
+        let clip = Clip::from_interleaved(&[0.0], 1, Clip::RATE).unwrap();
+        let (paste, pasted) = channel();
+        let aim = move || {
+            let paste = paste.clone();
+            move |text: &str| {
+                paste.send(text.to_owned())?;
+                Ok(Delivery::Confirmed)
+            }
+        };
+        let said = |_: &Clip| Ok("um".to_owned());
+        let (engine, events) = Engine::with_formatter(Box::new(clip), formatter, said, aim);
+        engine.start();
+        engine.stop();
+        let is_end = |event: &Event| {
+            matches!(
+                event,
+                Event::NoSpeech { .. } | Event::Delivered { .. } | Event::Failed { .. }
+            )
+        };
+        let end = events.iter().find(is_end).unwrap();
+        drop((engine, events));
+        (end, pasted.iter().collect())
+    }
+
+    #[test]
+    fn clean_runs_only_for_english_and_may_leave_out_everything() {
+        let (end, pasted) = clean(Language::English, "Text.");
+        assert!(matches!(end, Event::Delivered { .. }), "{end:?}");
+        assert_eq!(pasted, ["Text."]);
+
+        let (end, pasted) = clean(Language::English, "\n");
+        assert!(matches!(end, Event::NoSpeech { .. }), "{end:?}");
+        assert!(pasted.is_empty());
+
+        let (end, pasted) = clean(Language::Chinese, "Wrong.");
+        let Event::Failed { stage, error, .. } = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(stage, Stage::Formatting);
+        assert!(error.to_string().contains("only for English"));
+        assert!(pasted.is_empty());
     }
 }

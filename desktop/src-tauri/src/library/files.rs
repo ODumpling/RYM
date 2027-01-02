@@ -398,6 +398,20 @@ pub const CATALOG: &[Entry] = &[
         },
     },
     Entry {
+        purpose: Purpose::Cleanup,
+        title: "S1-mini",
+        maker: "Superwhisper",
+        only_language: Some(Language::English),
+        rating: None,
+        file: "downloads/s1-mini-q4_k_m.gguf",
+        page: "huggingface.co/superwhisper/s1-mini-GGUF",
+        remote: Remote {
+            url: "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/s1-mini-q4_k_m.gguf",
+            size: 484_219_808,
+            sha256: "3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634",
+        },
+    },
+    Entry {
         purpose: Purpose::Speakers,
         title: "Nemotron 3 Diarization",
         maker: "NVIDIA",
@@ -412,6 +426,19 @@ pub const CATALOG: &[Entry] = &[
         },
     },
 ];
+
+/// See [`super::fits`]. Only the content counts, not the name or the place.
+pub fn fits(catalog: &[Entry], purpose: Purpose, path: &Path) -> Result<bool> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    // The size first, because it takes a while to read a whole model.
+    let same_size = |entry: &&Entry| entry.purpose == Purpose::Cleanup && entry.remote.size == size;
+    let is_cleanup = match catalog.iter().find(same_size) {
+        Some(entry) => entry.remote.is_in(&mut file)?,
+        None => false,
+    };
+    Ok(is_cleanup == (purpose == Purpose::Cleanup))
+}
 
 /// A file that RYM downloaded, with the right content, so it can be downloaded again.
 pub struct Verified<'a> {
@@ -506,7 +533,13 @@ mod tests {
             sha256: "a18b869b2e81c0c529552a3c4fa5c92ed08b98a4e146aed778d71d27517f83ac",
         },
     };
-    const FAKES: &[Entry] = &[SPEECH];
+    const CLEANUP: Entry = Entry {
+        purpose: Purpose::Cleanup,
+        title: "Fake cleanup",
+        file: "cleanup.gguf",
+        ..SPEECH
+    };
+    const FAKES: &[Entry] = &[SPEECH, CLEANUP];
 
     /// An empty folder for models, inside one for the user's own files.
     fn folder(name: &str) -> (PathBuf, Files) {
@@ -573,6 +606,29 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), "full");
         assert_eq!(fs::read_to_string(&neighbour).unwrap(), "mine");
         assert!(files.entry(&neighbour).is_none());
+        fs::remove_dir_all(own).unwrap();
+    }
+
+    /// "full" is the content of the fake model for Clean.
+    #[test]
+    fn the_model_of_clean_fits_only_there_and_nothing_else_does() {
+        let (own, files) = folder("fits");
+        let download = files.path(&CLEANUP);
+        let copy = own.join("renamed.gguf");
+        for (path, content, is_cleanup) in [
+            (&download, "full", true),
+            (&copy, "full", true),
+            // Of the same size, and of another one in the place of the download.
+            (&copy, "mine", false),
+            (&download, "another model", false),
+        ] {
+            fs::write(path, content).unwrap();
+            let fits = |purpose| super::fits(FAKES, purpose, path).unwrap();
+            assert_eq!(fits(Purpose::Cleanup), is_cleanup, "{content}");
+            assert_eq!(fits(Purpose::Formatting), !is_cleanup, "{content}");
+        }
+        fs::remove_file(&copy).unwrap();
+        assert!(super::fits(FAKES, Purpose::Cleanup, &copy).is_err());
         fs::remove_dir_all(own).unwrap();
     }
 
