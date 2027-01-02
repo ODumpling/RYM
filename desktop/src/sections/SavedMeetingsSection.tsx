@@ -1,19 +1,52 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Info } from "../app/Info";
 import { saved, useArchive } from "../archive";
+import { useLive } from "../live";
 import { hasModel, useModels } from "../models";
 import { RequiredModel } from "./ModelsSection";
-import { computer } from "../system";
+import { computer, isMac } from "../system";
 
-/** What becomes of a meeting. */
+/** Mirrors `View` in src-tauri/src/calls.rs. */
+type Calls = { automatic: boolean; problem: string | null };
+
+/** How a meeting can start by itself, and what becomes of it. */
 export function SavedMeetingsSection() {
   const archive = useArchive();
   const models = useModels();
+  const calls = useLive<Calls>("calls");
   return (
     <section aria-labelledby="meeting-settings">
       <h2 id="meeting-settings">Meetings</h2>
       {archive && (
         <div className="group">
+          {calls && (
+            <div className="row">
+              <div>
+                <label htmlFor="record-calls">
+                  <strong>Record Teams and Slack calls automatically</strong>
+                </label>
+                <Info label="automatic recording">
+                  <p>
+                    RYM sees that Teams or Slack uses the microphone and plays sound at the same time. It starts
+                    a few seconds into the call, and misses what was said before.
+                  </p>
+                  <p>It does not recognize calls in a web browser.</p>
+                </Info>
+                <p id="record-calls-use">
+                  Meetings, calls and huddles in {isMac ? "their Mac apps" : "Slack and in teams-for-linux"}. The recording stops when the call ends. Ask
+                  the others before you record them: RYM does not tell them.
+                </p>
+                <div role="status">{calls.problem && <p>{calls.problem}</p>}</div>
+              </div>
+              <input
+                id="record-calls"
+                type="checkbox"
+                aria-describedby="record-calls-use"
+                checked={calls.automatic}
+                onChange={(event) => invoke("record_calls", { automatic: event.target.checked })}
+              />
+            </div>
+          )}
           <div className="row">
             <div>
               <label htmlFor="keep-audio">

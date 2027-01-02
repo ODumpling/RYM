@@ -14,5 +14,6 @@ cleanup+=("kill $!")
 until_ok grep -q ready "$work/player"
 PLAYER_LOG=$work/player cargo test --quiet --release --test quiet -- --ignored ||
   fail "the sound of other apps"
-cargo test --quiet --release --test devices -- --ignored --nocapture || fail "a meeting"
+cargo test --quiet --release --test devices -- --ignored --nocapture --test-threads=1 ||
+  fail "a meeting"
 echo PASS

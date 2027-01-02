@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rym::meeting::{Devices, Event, HostTime, Meeting, Track, Why};
+use rym::meeting::{self, Devices, Event, HostTime, Meeting, Track, Why};
 
 const TRACKS: [Track; 2] = [Track::Microphone, Track::System];
 
@@ -124,4 +124,44 @@ fn a_meeting_hears_the_microphone_and_what_plays() {
         ));
     }
     assert!(stopped >= 1);
+}
+
+#[test]
+#[ignore = "needs the sound server of scripts/linux-sound-test.sh"]
+fn the_system_says_which_app_has_a_call() {
+    let run = |program: &str, file: &str| {
+        let mut command = Command::new(program);
+        command.args([
+            "--raw",
+            "--property=application.process.binary=rym-test-call",
+        ]);
+        command.arg(file).spawn().unwrap()
+    };
+    let wait = |expected: Option<(bool, bool)>| {
+        for _ in 0..100 {
+            let now = meeting::audio_users().into_iter();
+            let now = now.filter(|user| user.app == "rym-test-call");
+            let both = now.fold(None, |both: Option<(bool, bool)>, user| {
+                let (input, output) = both.unwrap_or_default();
+                Some((input || user.input, output || user.output))
+            });
+            if both == expected {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        panic!("it does not become {expected:?}");
+    };
+    wait(None);
+    let mut speaker = run("paplay", "/dev/zero");
+    wait(Some((false, true)));
+    let mut microphone = run("parecord", "/dev/null");
+    wait(Some((true, true)));
+    speaker.kill().unwrap();
+    wait(Some((true, false)));
+    microphone.kill().unwrap();
+    wait(None);
+    for mut ended in [speaker, microphone] {
+        ended.wait().unwrap();
+    }
 }

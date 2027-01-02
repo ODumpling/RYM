@@ -28,13 +28,14 @@ use objc2_core_audio::{
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
     kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
+    kAudioProcessPropertyBundleID, kAudioProcessPropertyIsRunningInput,
     kAudioProcessPropertyIsRunningOutput, kAudioSubTapUIDKey,
 };
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 
 use crate::audio::InputDevice;
-use crate::meeting::{HostTime, Inputs, Opened, Sink, Track};
+use crate::meeting::{AudioUser, HostTime, Inputs, Opened, Sink, Track};
 
 /// The first sound of a microphone can be from when it last ran.
 const STALE_FRAMES: usize = 512;
@@ -233,12 +234,37 @@ impl Inputs for Devices {
     }
 
     fn is_playing(&mut self) -> bool {
-        let processes = list(SYSTEM, global(kAudioHardwarePropertyProcessObjectList));
-        processes.into_iter().any(|process| {
-            let runs = unsafe { get(process, kAudioProcessPropertyIsRunningOutput, 0u32) };
-            runs.is_ok_and(|runs| runs == 1)
-        })
+        processes()
+            .into_iter()
+            .any(|process| runs(process, kAudioProcessPropertyIsRunningOutput))
     }
+}
+
+fn processes() -> Vec<AudioObjectID> {
+    list(SYSTEM, global(kAudioHardwarePropertyProcessObjectList))
+}
+
+/// The property must be one of those that say whether a process uses an input or an output.
+fn runs(process: AudioObjectID, selector: AudioObjectPropertySelector) -> bool {
+    let runs = unsafe { get(process, selector, 0u32) };
+    runs.is_ok_and(|runs| runs == 1)
+}
+
+/// Needs no permission and hears nothing. Leaves out a process without a bundle.
+pub fn audio_users() -> Vec<AudioUser> {
+    let user = |process| {
+        let input = runs(process, kAudioProcessPropertyIsRunningInput);
+        let output = runs(process, kAudioProcessPropertyIsRunningOutput);
+        if !input && !output {
+            return None;
+        }
+        Some(AudioUser {
+            app: text(process, kAudioProcessPropertyBundleID).ok()?,
+            input,
+            output,
+        })
+    };
+    processes().into_iter().filter_map(user).collect()
 }
 
 impl Devices {

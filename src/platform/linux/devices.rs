@@ -2,7 +2,7 @@
 //!
 //! What all apps play comes from the monitor of the output, a source that hears what the output gets.
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::io::Read;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -13,12 +13,12 @@ use anyhow::{Context, Result, bail, ensure};
 use pulseaudio::protocol::stream::{BufferAttr, StreamFlags};
 use pulseaudio::protocol::{
     self, ChannelMap, Command, CreateRecordStreamReply, DEFAULT_SINK, DEFAULT_SOURCE, GetSinkInfo,
-    GetSourceInfo, Props, RecordStreamParams, SampleFormat, SampleSpec, SinkInfo,
-    SinkInputInfoList, SourceInfo,
+    GetSourceInfo, Prop, Props, RecordStreamParams, SampleFormat, SampleSpec, SinkInfo,
+    SinkInputInfoList, SourceInfo, SourceOutputInfoList,
 };
 
 use super::pulse::Pulse;
-use crate::meeting::{HostTime, Inputs, Opened, Sink, Track};
+use crate::meeting::{AudioUser, HostTime, Inputs, Opened, Sink, Track};
 
 /// The server turns the sound of every device into this. Most have it already.
 const RATE: u32 = 48_000;
@@ -67,6 +67,31 @@ impl Inputs for Devices {
         let played = || Pulse::connect()?.ask::<SinkInputInfoList>(Command::GetSinkInputInfoList);
         played().is_ok_and(|played| played.iter().any(|input| !input.corked))
     }
+}
+
+/// Hears nothing. Leaves out a paused stream, and one that does not say whose it is.
+pub fn audio_users() -> Vec<AudioUser> {
+    let streams = || -> Result<Vec<(Props, [bool; 2])>> {
+        let mut pulse = Pulse::connect()?;
+        let inputs: SourceOutputInfoList = pulse.ask(Command::GetSourceOutputInfoList)?;
+        let outputs: SinkInputInfoList = pulse.ask(Command::GetSinkInputInfoList)?;
+        let inputs = inputs.into_iter().filter(|stream| !stream.corked);
+        let outputs = outputs.into_iter().filter(|stream| !stream.corked);
+        let inputs = inputs.map(|stream| (stream.props, [true, false]));
+        Ok(inputs
+            .chain(outputs.map(|stream| (stream.props, [false, true])))
+            .collect())
+    };
+    let user = |(about, [input, output]): (Props, [bool; 2])| {
+        let program = CStr::from_bytes_with_nul(about.get(Prop::ApplicationProcessBinary)?).ok()?;
+        Some(AudioUser {
+            app: program.to_str().ok()?.to_owned(),
+            input,
+            output,
+        })
+    };
+    let streams = streams().unwrap_or_default();
+    streams.into_iter().filter_map(user).collect()
 }
 
 impl Devices {

@@ -26,6 +26,12 @@ pub use self::tray::finish_tray;
 /// RYM can replace its own bundle.
 pub const CAN_UPDATE: bool = true;
 
+/// The bundle identifiers of Teams and of Slack, whose calls RYM can record by itself.
+pub const CALL_APPS: [&[&str]; 2] = [
+    &["com.microsoft.teams2", "com.microsoft.teams"],
+    &["com.tinyspeck.slackmacgap"],
+];
+
 pub fn prepare(builder: Builder<Wry>) -> Builder<Wry> {
     // Without a window at launch, the activation would wait for the overlay and take the keyboard.
     builder.activate_ignoring_other_apps(false)

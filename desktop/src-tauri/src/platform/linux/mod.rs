@@ -22,6 +22,10 @@ pub mod sheet;
 /// A release for Linux has to be installed by hand.
 pub const CAN_UPDATE: bool = false;
 
+/// The programs of Teams and of Slack, whose calls RYM can record by itself. Microsoft has none for Linux,
+/// but others do.
+pub const CALL_APPS: [&[&str]; 2] = [&["teams-for-linux"], &["slack"]];
+
 pub fn prepare(builder: Builder<Wry>) -> Builder<Wry> {
     builder
 }
