@@ -47,6 +47,8 @@ enum Take {
 enum Notice {
     NotReady,
     NoSpeech,
+    /// The mode left out all that was said.
+    OnlyFiller,
     Unformatted,
     /// The text has usually arrived, because many apps do not show their text to others.
     Unconfirmed {
@@ -181,7 +183,13 @@ impl Takes {
                     self.end(*take, notice);
                 }
             }
-            Event::NoSpeech { take } => self.end(*take, Notice::NoSpeech),
+            Event::NoSpeech { take } => {
+                let notice = match self.0.get(take) {
+                    Some(Take::Formatting { .. }) => Notice::OnlyFiller,
+                    _ => Notice::NoSpeech,
+                };
+                self.end(*take, notice);
+            }
             Event::Delivered { take, delivery, .. } => {
                 let (text, unformatted) = self.take_text(*take);
                 let not_pasted = |reason: &str| Notice::NotPasted {
@@ -310,6 +318,10 @@ impl Takes {
                 "No speech heard",
                 "If you spoke, check the microphone in System Settings > Sound.",
             ),
+            Notice::OnlyFiller => (
+                "Nothing to paste",
+                "The mode found only filler words. Copy Last Transcript in the menu still has them.",
+            ),
             Notice::Unformatted => ("Pasted without the mode", UNFORMATTED),
             Notice::Unconfirmed {
                 unformatted: true, ..
@@ -391,14 +403,22 @@ impl Notice {
     fn text(&self) -> Option<&str> {
         match self {
             Self::Unconfirmed { text, .. } | Self::NotPasted { text, .. } => Some(text),
-            Self::NotReady | Self::NoSpeech | Self::Unformatted | Self::Failed { .. } => None,
+            Self::NotReady
+            | Self::NoSpeech
+            | Self::OnlyFiller
+            | Self::Unformatted
+            | Self::Failed { .. } => None,
         }
     }
 
     fn is_brief(&self) -> bool {
         matches!(
             self,
-            Self::NotReady | Self::NoSpeech | Self::Unformatted | Self::Unconfirmed { .. }
+            Self::NotReady
+                | Self::NoSpeech
+                | Self::OnlyFiller
+                | Self::Unformatted
+                | Self::Unconfirmed { .. }
         )
     }
 }
@@ -716,6 +736,12 @@ mod tests {
                 "Could not format",
                 Some("text 1"),
                 false,
+            ),
+            (
+                vec![formatting(1), Event::NoSpeech { take: TakeId(1) }],
+                "Nothing to paste",
+                None,
+                true,
             ),
             (
                 vec![failed(1, Stage::Formatting)],

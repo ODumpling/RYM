@@ -139,7 +139,8 @@ impl History {
                     let _ = writer.send(Change::Save(entry));
                 }
             }
-            Event::Cancelled { take } => {
+            // Nothing is left of it.
+            Event::Cancelled { take } | Event::NoSpeech { take } => {
                 takes
                     .delivering
                     .take_if(|(delivering, _)| delivering == take);
@@ -525,6 +526,8 @@ mod tests {
             None,
             Event::Cancelled { take: TakeId(4) },
         );
+        take(8, "um", "um", None, Event::NoSpeech { take: TakeId(8) });
+        assert!(data.history.takes.lock().unwrap().delivering.is_none());
 
         data.restart();
         let entries = data.history.shared.current().database.search("", 10);

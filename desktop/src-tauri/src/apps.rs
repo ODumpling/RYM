@@ -283,7 +283,7 @@ mod tests {
     use rym::paste::{Delivery, Skipped};
 
     use super::*;
-    use crate::modes::PLAIN;
+    use crate::modes::{CLEAN, PLAIN};
 
     const MAIL: &str = "com.apple.mail";
     const EDITOR: &str = "com.apple.TextEdit";
@@ -323,6 +323,7 @@ mod tests {
         modes::Current {
             selected: selected.into(),
             custom: custom.iter().map(mode).collect(),
+            ..Default::default()
         }
     }
 
@@ -346,6 +347,7 @@ mod tests {
             rule(MAIL, "email"),
             rule(EDITOR, PLAIN),
             rule("old", "deleted"),
+            rule("tidy", CLEAN),
             off,
         ];
         for (once, app, expected) in [
@@ -357,6 +359,8 @@ mod tests {
             (None, Some("off"), "notes"),
             (None, Some("old"), "notes"),
             (Some(PLAIN), Some(MAIL), "Plain"),
+            (None, Some("tidy"), "Clean"),
+            (Some(CLEAN), Some(MAIL), "Clean"),
             (Some("email"), None, "email"),
             (Some("deleted"), Some(MAIL), "email"),
             (Some("deleted"), Some("old"), "notes"),

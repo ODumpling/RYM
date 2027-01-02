@@ -149,6 +149,7 @@ fn main() -> Result<()> {
             modes::modes,
             modes::select_mode,
             modes::save_mode,
+            modes::save_clean,
             modes::duplicate_mode,
             modes::delete_mode,
             apps::apps,

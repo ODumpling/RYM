@@ -1,15 +1,16 @@
 //! Takes in a custom mode, with fake providers.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
 use rym::audio::Clip;
-use rym::context::{Place, Sources};
+use rym::context::{Excerpt, Place, Sources};
 use rym::engine::{Engine, Event};
 use rym::format::{Formatter, Provider, Request, TIMEOUT};
-use rym::mode::{CustomMode, Mode, ModelChoice};
+use rym::mode::{Clean, CustomMode, Mode, ModelChoice};
 use rym::paste::Delivery;
 
 const LIMIT: Duration = Duration::from_secs(5);
@@ -324,7 +325,7 @@ fn a_failed_provider_pastes_nothing_and_the_next_take_works() {
 #[test]
 fn a_provider_that_may_leave_out_everything_ends_the_take_without_a_failure() {
     let desk = Desk::new(|mode| {
-        assert_eq!(named(mode).name, "email");
+        assert_eq!(*mode, Mode::Clean(Clean::default()));
         let tidy = |request: &Request| {
             let only_filler = request.transcript == "text 1";
             Ok(if only_filler { " \n" } else { "Text." }.into())
@@ -334,6 +335,7 @@ fn a_provider_that_may_leave_out_everything_ends_the_take_without_a_failure() {
             ..Provider::new(Place::Local, tidy)
         })
     });
+    *desk.mode.lock().unwrap() = Mode::Clean(Clean::default());
     desk.dictate();
     desk.expect(&TAKE_1);
     desk.expect(&["1 no speech"]);
@@ -341,6 +343,32 @@ fn a_provider_that_may_leave_out_everything_ends_the_take_without_a_failure() {
     desk.expect(&TAKE_2);
     desk.expect(&["2 formatted Text.", "2 delivered"]);
     assert_eq!(desk.end(), ["Text."]);
+}
+
+#[test]
+fn clean_never_reads_the_selected_text_or_the_clipboard() {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let count = reads.clone();
+    let formatter = Formatter {
+        mode: Box::new(|| Mode::Clean(Clean::default())),
+        provider: Box::new(|_| {
+            Some(Provider::new(Place::Local, |request| {
+                Ok(format!(
+                    "{}{}",
+                    request.transcript,
+                    request.context.quoted()
+                ))
+            }))
+        }),
+        context: Arc::new(move |_| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Excerpt::new("other text".into())
+        }),
+        consent: Box::new(|_| panic!("asked for consent")),
+        ..Default::default()
+    };
+    assert_eq!(dictate(formatter).2, "github");
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
 }
 
 #[test]

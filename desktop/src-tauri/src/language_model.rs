@@ -17,11 +17,11 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, ensure};
 use rym::context::Place;
 use rym::format::{Provider, Request};
-use rym::mode::CustomMode;
+use rym::mode::{Clean, CustomMode};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use crate::formatting::Prompt;
+use crate::formatting::{Prompt, cleanup};
 use crate::library::{self, Asker, InUse, Memory, Purpose, name, publish};
 use crate::store::Store;
 use helper::{Failure, Helper};
@@ -209,7 +209,7 @@ pub fn unload(app: &AppHandle, slot: Slot) {
     publish(app);
 }
 
-/// Applies a mode with the chosen model, which it loads first if necessary.
+/// Applies a mode of the user with the chosen model, which it loads first if necessary.
 pub fn provider(app: &AppHandle, mode: CustomMode) -> Provider {
     let app = app.clone();
     Provider {
@@ -231,6 +231,27 @@ fn format(app: &AppHandle, mode: &CustomMode, request: &Request) -> Result<Strin
             request.time_left(),
             give_up,
         )
+    })
+}
+
+/// Applies the mode Clean with S1-mini, which it loads first if necessary.
+pub fn cleaner(app: &AppHandle, clean: Clean) -> Provider {
+    let app = app.clone();
+    Provider {
+        timeout: TIMEOUT,
+        ..Provider::new(Place::Local, move |request| tidy(&app, &clean, request))
+    }
+}
+
+fn tidy(app: &AppHandle, clean: &Clean, request: &Request) -> Result<String> {
+    let cancelled = || request.is_cancelled();
+    with_helper(app, Slot::Cleanup, Need::Take(&cancelled), |attempt| {
+        let Attempt { helper, give_up } = attempt;
+        cleanup::tidy(clean, &request.transcript, |message| {
+            let budget = helper::budget(message.len());
+            let messages = helper::messages(cleanup::TASK, Vec::new(), message);
+            helper.generate(messages, budget, request.time_left(), give_up)
+        })
     })
 }
 
