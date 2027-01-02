@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef } from "react";
+import { type Service, services } from "../cloud";
 import { useLive } from "../live";
 import { Recording } from "./Recording";
 
@@ -14,7 +15,7 @@ type View =
   | { state: "hidden" | "pasting" }
   | { state: "recording"; context: string[]; preview: Preview }
   | { state: "transcribing"; context: string[] }
-  | { state: "formatting"; remote: boolean; context: string[] }
+  | { state: "formatting"; service: Service | null; context: string[] }
   | Notice;
 
 type Preview = { stable: string; provisional: string };
@@ -65,7 +66,10 @@ function Content({ take, view, mode, keys }: Shown) {
     case "formatting":
       return (
         <>
-          <Busy text={view.remote ? "Formatting at Anthropic…" : "Formatting…"} hint="Esc to cancel" />
+          <Busy
+            text={view.service ? `Formatting at ${services[view.service].name}…` : "Formatting…"}
+            hint="Esc to cancel"
+          />
           <Context lines={view.context} />
         </>
       );

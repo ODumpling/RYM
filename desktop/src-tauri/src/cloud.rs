@@ -1,10 +1,13 @@
-//! Lets Claude, the service of Anthropic, apply a mode. Only for a mode whose user chose that, and with
-//! the user's own API key.
+//! Lets a service on the internet apply a mode. Only for a mode whose user chose that service, and
+//! with the user's own API key for it.
 //!
-//! "Anthropic" in README.md says what is sent. Never log a request, a reply or the key.
+//! "Cloud models" in README.md says what is sent. Never log a request, a reply or a key.
 
+mod anthropic;
+mod google;
 mod http;
 mod key;
+mod openai;
 mod sheet;
 #[cfg(test)]
 mod tests;
@@ -14,12 +17,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use rym::context::{self, Place};
 use rym::format::Provider;
-use rym::mode::CustomMode;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use rym::mode::{CustomMode, Service};
+use serde::Serialize;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -28,36 +31,78 @@ use crate::modes::Modes;
 use http::{Failure, Reply};
 use key::{Item, Key};
 
-/// Emitted to every window with the new [`View`].
+/// Emitted to every window with the new [`View`] of each service.
 const EVENT: &str = "cloud";
 
-const URL: &str = "https://api.anthropic.com";
-const VERSION: &str = "2026-10-21";
-const MODEL: &str = "claude-haiku-5-5";
-const MODEL_NAME: &str = "Claude Haiku 5.5";
-
-/// The most that Claude may write, with its thinking. Far more than a dictation needs.
+/// The most that a model may write, with its thinking. Far more than a dictation needs.
 const MAX_TOKENS: u32 = 16_000;
+
+/// How the keys of each service start, apart from older ones of OpenAI, whose start is too short.
+const KEYS: [(Service, &str); 5] = [
+    (Service::Anthropic, "sk-ant-"),
+    (Service::OpenAi, "sk-proj-"),
+    (Service::OpenAi, "sk-svcacct-"),
+    (Service::Google, "AIzaSy"),
+    (Service::Google, "AQ.Ab8"),
+];
 
 /// How long the check of a key may take.
 const CHECK: Duration = Duration::from_secs(15);
 
-/// The service, or what stands in for it in the tests.
-#[derive(Clone)]
-struct Service {
-    url: String,
+/// What differs between the services. Each has one in its own file.
+struct Api {
+    name: &'static str,
+    /// The name of the model for the user.
+    model: &'static str,
+    url: &'static str,
+    /// The path that writes a text, and the one that only tells whether the model is there.
+    write: &'static str,
+    check: &'static str,
     /// The name of the item in the keychain.
     item: &'static str,
+    /// Where the user manages the account, and the address to make a key.
+    console: &'static str,
+    keys: &'static str,
+    placeholder: &'static str,
+    /// What can help if the service refuses a request.
+    advice: &'static str,
+    headers: fn(&str) -> Vec<(&'static str, String)>,
+    /// The whole body of a request.
+    message: fn(&Prompt) -> Value,
+    /// The text in a successful reply.
+    written: fn(&Value) -> Result<String, Problem>,
+    /// What the `error` in a reply tells, if the status alone would say something else.
+    problem: fn(&Value) -> Option<Problem>,
 }
 
-impl Service {
-    /// The tests set `RYM_CLOUD_URL` to a server on this Mac. It gets the key of another item, so the
-    /// user's own key goes only to Anthropic, whatever the variable says.
-    fn new(url: Option<&str>) -> Result<Self> {
+fn api(service: Service) -> &'static Api {
+    match service {
+        Service::Anthropic => &anthropic::API,
+        Service::OpenAi => &openai::API,
+        Service::Google => &google::API,
+    }
+}
+
+/// A service, or what stands in for it in the tests.
+struct Endpoint {
+    service: Service,
+    api: &'static Api,
+    url: String,
+    /// The name of the item in the keychain.
+    item: String,
+}
+
+impl Endpoint {
+    /// The tests set `RYM_CLOUD_URL` to a server on this Mac, for all services. It gets the keys of
+    /// other items, so the user's own keys go only to their services, whatever the variable says.
+    fn new(service: Service, url: Option<&str>) -> Result<Self> {
+        let api = api(service);
         let Some(url) = url else {
             return Ok(Self {
-                url: URL.into(),
-                item: "io.github.odumpling.rym.anthropic",
+                service,
+                api,
+                url: api.url.into(),
+                item: api.item.into(),
             });
         };
         let port = url.strip_prefix("http://127.0.0.1:");
@@ -66,66 +111,83 @@ impl Service {
             "RYM_CLOUD_URL must be http://127.0.0.1 with a port."
         );
         Ok(Self {
+            service,
+            api,
             url: url.into(),
-            item: "io.github.odumpling.rym.anthropic-test",
+            item: format!("{}-test", api.item),
         })
     }
 
-    fn current() -> Result<Self> {
+    fn current(service: Service) -> Result<Self> {
         let url = std::env::var_os("RYM_CLOUD_URL");
-        Self::new(url.map(|url| url.to_string_lossy().into_owned()).as_deref())
+        let url = url.map(|url| url.to_string_lossy().into_owned());
+        Self::new(service, url.as_deref())
     }
 
-    /// Whether the service may get this key. The stand-in must not get a real one.
+    /// Whether it may get this key. The stand-in must not get a real one, and no service one of
+    /// another.
     fn takes(&self, key: &Key) -> bool {
-        self.url == URL || key.expose().starts_with("test-")
+        let key = key.expose();
+        if self.url != self.api.url {
+            return key.starts_with("test-");
+        }
+        let mut others = KEYS.iter().filter(|(service, _)| *service != self.service);
+        !others.any(|(_, start)| key.starts_with(start))
     }
 
     /// Reads the key each time, so that one that was removed is not used again.
     fn key(&self) -> Result<Key> {
-        let key = Item(self.item).read()?.filter(|key| self.takes(key));
-        key.context("RYM has no API key for Anthropic. Add one in Settings.")
+        let key = Item(&self.item).read()?.filter(|key| self.takes(key));
+        let name = self.api.name;
+        key.with_context(|| format!("RYM has no API key for {name}. Add one in Settings."))
     }
 }
 
-/// Has Claude apply the mode of a take.
-pub fn provider(app: &AppHandle, mode: CustomMode) -> Provider {
+fn has_key(service: Service) -> bool {
+    Endpoint::current(service).is_ok_and(|endpoint| Item(&endpoint.item).exists())
+}
+
+/// Has the service apply the mode of a take.
+pub fn provider(app: &AppHandle, service: Service, mode: CustomMode) -> Provider {
     let app = app.clone();
     provider_with(
+        service,
         mode,
-        || {
-            let service = Service::current()?;
-            let key = service.key()?;
-            Ok((service.url, key))
+        move || {
+            let endpoint = Endpoint::current(service)?;
+            let key = endpoint.key()?;
+            Ok((endpoint.url, key))
         },
         move |mode, context| {
             // Nobody can change the mode while RYM looks for the key.
             let modes = app.state::<Modes>();
             let modes = modes.current();
-            modes.may_send(mode, context)
-                && Service::current().is_ok_and(|service| Item(service.item).exists())
+            modes.may_send(service, mode, context) && has_key(service)
         },
     )
 }
 
 /// `may_send` is asked last, because the user can change the mode or remove the key at any time.
 fn provider_with(
+    service: Service,
     mode: CustomMode,
     access: impl FnOnce() -> Result<(String, Key)> + Send + 'static,
     may_send: impl FnOnce(&CustomMode, &context::Context) -> bool + Send + 'static,
 ) -> Provider {
-    Provider::new(Place::Remote, move |request| {
+    Provider::new(Place::Remote(service), move |request| {
+        let api = api(service);
         let (url, key) = access()?;
         let prompt = Prompt::new(&mode, &request.transcript, &request.context);
-        let body = message(&prompt);
+        let body = (api.message)(&prompt).to_string();
         // The user can have copied one to add it to RYM.
         ensure!(
-            !body.contains(key.expose()) && !body.contains("sk-ant-"),
+            !body.contains(key.expose()) && !KEYS.iter().any(|(_, start)| body.contains(start)),
             "An API key is in the text for this mode, so RYM sent nothing."
         );
         let mut allowed = true;
         let reply = send(
-            &format!("{url}/v1/messages"),
+            api,
+            &format!("{url}{}", api.write),
             &key,
             Some(body.into_bytes()),
             request.time_left(),
@@ -139,66 +201,37 @@ fn provider_with(
             allowed,
             "You changed what this mode may send, or removed the API key, so RYM sent nothing."
         );
-        written(&reply?.body)
+        let text = reply.and_then(|reply| {
+            let reply = serde_json::from_slice(&reply.body).or(Err(Problem::Unexpected))?;
+            (api.written)(&reply)
+        });
+        text.map_err(|problem| problem.of(api))
     })
 }
 
-/// The whole body of a request.
-fn message(prompt: &Prompt) -> String {
-    let user = |text: &str| json!({"role": "user", "content": text});
-    let assistant = |text: &str| json!({"role": "assistant", "content": text});
-    let mut messages = Vec::new();
-    for (request, answer) in &prompt.examples {
-        messages.extend([user(request), assistant(answer)]);
-    }
-    messages.push(user(&prompt.request));
-    let body = json!({
-        "model": MODEL,
-        "max_tokens": MAX_TOKENS,
-        // A person waits, and an edit needs little thought.
-        "output_config": {"effort": "low"},
-        "system": prompt.task,
-        "messages": messages,
-    });
-    body.to_string()
+/// Each part of the conversation, with `other` as the role of the model.
+fn turns(prompt: &Prompt, other: &str, turn: impl Fn(&str, &str) -> Value) -> Vec<Value> {
+    let examples = prompt.examples.iter();
+    let examples =
+        examples.flat_map(|(request, answer)| [turn("user", request), turn(other, answer)]);
+    let last = turn("user", &prompt.request);
+    examples.chain([last]).collect()
 }
 
-/// The text in a successful reply.
-fn written(body: &[u8]) -> Result<String> {
-    #[derive(Deserialize)]
-    struct Message {
-        content: Vec<Block>,
-        stop_reason: Option<String>,
-    }
-    #[derive(Deserialize)]
-    struct Block {
-        r#type: String,
-        #[serde(default)]
-        text: String,
-    }
-    // The error of `serde_json` can quote the reply.
-    let Ok(message) = serde_json::from_slice::<Message>(body) else {
-        bail!(UNEXPECTED);
-    };
-    match message.stop_reason.as_deref() {
-        Some("end_turn") => {}
-        Some("refusal") => bail!("Claude declined to write this text."),
-        Some("max_tokens" | "model_context_window_exceeded") => {
-            bail!("The text is too long for Claude.")
-        }
-        _ => bail!(UNEXPECTED),
-    }
-    let text = message.content.into_iter();
-    let text = text.filter(|block| block.r#type == "text");
-    Ok(text.map(|block| block.text).collect())
+/// A turn for the services that want it like this.
+fn turn(role: &str, text: &str) -> Value {
+    json!({"role": role, "content": text})
 }
 
-const UNEXPECTED: &str = "Anthropic sent an answer that RYM does not understand.";
+fn parts(reply: &Value) -> Result<&Vec<Value>, Problem> {
+    reply.as_array().ok_or(Problem::Unexpected)
+}
 
 /// Whether the service accepts the key. Sends no text of the user.
-fn check(url: &str, key: &Key, cancelled: impl Fn() -> bool) -> Result<(), Problem> {
+fn check(api: &Api, url: &str, key: &Key, cancelled: impl Fn() -> bool) -> Result<(), Problem> {
     send(
-        &format!("{url}/v1/models/{MODEL}"),
+        api,
+        &format!("{url}{}", api.check),
         key,
         None,
         CHECK,
@@ -210,6 +243,7 @@ fn check(url: &str, key: &Key, cancelled: impl Fn() -> bool) -> Result<(), Probl
 
 /// Makes one attempt, because a second one could cost the user twice.
 fn send(
+    api: &Api,
     url: &str,
     key: &Key,
     json: Option<Vec<u8>>,
@@ -217,31 +251,29 @@ fn send(
     may_send: impl FnOnce() -> bool,
     cancelled: impl Fn() -> bool,
 ) -> Result<Reply, Problem> {
-    let authorization = format!("Bearer {}", key.expose());
-    let headers = [
-        ("Authorization", authorization.as_str()),
-        ("anthropic-version", VERSION),
-    ];
+    let headers = (api.headers)(key.expose());
     let reply = http::send(url, &headers, json, patience, may_send, cancelled)?;
     if reply.status == 200 {
         return Ok(reply);
     }
-    Err(Problem::of(&reply))
+    let body: Value = serde_json::from_slice(&reply.body).unwrap_or_default();
+    Err((api.problem)(&body["error"]).unwrap_or(Problem::with(reply.status)))
 }
 
-/// Why there is no answer. Nothing of what Anthropic wrote is in it, because that can quote the text.
+/// Why there is no answer. Nothing of what the service wrote is in it, because that can quote the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Problem {
     Connection(Failure),
     Refused,
     WrongKey,
-    Payment,
+    Billing,
     NotAllowed,
     NoModel,
     TooLong,
     TooMany,
-    SpendLimit,
+    NoCredit,
     Trouble,
+    Declined,
     Unexpected,
 }
 
@@ -252,65 +284,76 @@ impl From<Failure> for Problem {
 }
 
 impl Problem {
-    fn of(reply: &Reply) -> Self {
-        match reply.status {
+    fn with(status: isize) -> Self {
+        match status {
             400 => Self::Refused,
             401 => Self::WrongKey,
-            402 => Self::Payment,
+            402 => Self::Billing,
             403 => Self::NotAllowed,
             404 => Self::NoModel,
             413 => Self::TooLong,
-            429 if is_spend_limit(&reply.body) => Self::SpendLimit,
             429 => Self::TooMany,
             500..600 => Self::Trouble,
             _ => Self::Unexpected,
         }
     }
-}
 
-/// Both this and too many requests at once have the status 429.
-fn is_spend_limit(body: &[u8]) -> bool {
-    let body: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
-    body["error"]["details"]["error_code"] == "enforced_spend_limit_reached"
-}
-
-impl std::error::Error for Problem {}
-
-impl std::fmt::Display for Problem {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let text = match self {
-            Self::Connection(Failure::Cancelled) => "The request to Anthropic was cancelled.",
-            Self::Connection(Failure::TimedOut) => "Anthropic took too long to answer.",
+    /// What to tell the user about this problem of a service.
+    fn of(self, api: &Api) -> anyhow::Error {
+        let Api {
+            name,
+            model,
+            console,
+            advice,
+            ..
+        } = api;
+        match self {
+            Self::Connection(Failure::Cancelled) => {
+                anyhow!("The request to {name} was cancelled.")
+            }
+            Self::Connection(Failure::TimedOut) => anyhow!("{name} took too long to answer."),
             Self::Connection(Failure::Unreachable) => {
-                "RYM cannot reach Anthropic. Check your internet connection."
+                anyhow!("RYM cannot reach {name}. Check your internet connection.")
             }
             Self::Connection(Failure::Insecure) => {
-                "RYM cannot make a secure connection to Anthropic."
+                anyhow!("RYM cannot make a secure connection to {name}.")
             }
-            Self::Connection(Failure::Broken) => "The connection to Anthropic broke.",
-            Self::Refused => {
-                "Anthropic refused the request. In the Claude Console, check that your API key is \
-                 for one workspace, and check your spend limit."
+            Self::Connection(Failure::Broken) => anyhow!("The connection to {name} broke."),
+            Self::Refused => anyhow!("{name} refused the request.{advice}"),
+            Self::WrongKey => anyhow!("{name} does not accept your API key."),
+            Self::Billing => anyhow!("{name} has a problem with your billing. Check {console}."),
+            Self::NotAllowed => anyhow!(
+                "Your API key does not have permission for this request, or {name} does not serve \
+                 your country."
+            ),
+            Self::NoModel => anyhow!("Your API key does not have access to {model}."),
+            Self::TooLong => anyhow!("The text is too long for {model}."),
+            Self::TooMany => {
+                anyhow!("{name} gets too many requests from you. Try again in a minute.")
             }
-            Self::WrongKey => "Anthropic does not accept your API key.",
-            Self::Payment => "Anthropic has a problem with your payment. Check the Claude Console.",
-            Self::NotAllowed => "Your API key does not have permission for this request.",
-            Self::NoModel => {
-                return write!(f, "Your API key does not have access to {MODEL_NAME}.");
-            }
-            Self::TooLong => "The text is too long for Claude.",
-            Self::TooMany => "Anthropic gets too many requests from you. Try again in a minute.",
-            Self::SpendLimit => "Your Anthropic account has reached its spend limit.",
-            Self::Trouble => "Anthropic has a problem at the moment. Try again later.",
-            Self::Unexpected => UNEXPECTED,
-        };
-        f.write_str(text)
+            Self::NoCredit => anyhow!(
+                "Your {name} account has no credit left, or has reached its spend limit. Check \
+                 {console}."
+            ),
+            Self::Trouble => anyhow!("{name} has a problem at the moment. Try again later."),
+            Self::Declined => anyhow!("{model} declined to write this text."),
+            Self::Unexpected => anyhow!("{name} sent an answer that RYM does not understand."),
+        }
     }
 }
 
-/// What Settings knows about the key.
+/// What Settings knows about the key of each service.
 #[derive(Default)]
-pub struct Cloud {
+pub struct Cloud([Account; Service::ALL.len()]);
+
+impl Cloud {
+    fn of(&self, service: Service) -> &Account {
+        &self.0[service as usize]
+    }
+}
+
+#[derive(Default)]
+struct Account {
     /// Counts what the user did with the key. A check that is not the last thing changes nothing.
     turn: AtomicU64,
     /// Whoever changes the key in the keychain has it.
@@ -326,6 +369,7 @@ struct Status {
 
 #[derive(Clone, Serialize)]
 pub struct View {
+    service: Service,
     #[serde(rename = "hasKey")]
     has_key: bool,
     model: &'static str,
@@ -334,25 +378,26 @@ pub struct View {
 }
 
 #[tauri::command]
-pub fn cloud(app: AppHandle) -> View {
+pub fn cloud(app: AppHandle) -> Vec<View> {
     view(&app)
 }
 
-/// Asks for a key, and keeps it unless Anthropic says that it is wrong.
+/// Asks for a key, and keeps it unless the service says that it is wrong.
 #[tauri::command]
-pub fn enter_cloud_key(window: WebviewWindow) {
+pub fn enter_cloud_key(window: WebviewWindow, service: Service) {
     let app = window.app_handle().clone();
-    let asked = sheet::ask(&window, move |typed| {
+    let asked = sheet::ask(&window, api(service), move |typed| {
         let Some(key) = Key::parse(&typed) else {
-            begin(&app, false);
-            return finish(&app, None, "That is not an API key.".into());
+            begin(&app, service, false);
+            return finish(&app, service, None, "That is not an API key.".into());
         };
-        let turn = begin(&app, true);
+        let turn = begin(&app, service, true);
         let app = app.clone();
         thread::spawn(move || {
-            let note = replace(&app, turn, &key);
+            let note = replace(&app, service, turn, &key);
             finish(
                 &app,
+                service,
                 Some(turn),
                 note.unwrap_or_else(|error| error.to_string()),
             );
@@ -363,55 +408,65 @@ pub fn enter_cloud_key(window: WebviewWindow) {
     }
 }
 
-fn replace(app: &AppHandle, turn: u64, key: &Key) -> Result<String> {
+fn replace(app: &AppHandle, service: Service, turn: u64, key: &Key) -> Result<String> {
     let cloud = app.state::<Cloud>();
-    let outdated = || cloud.turn.load(Ordering::SeqCst) != turn;
-    let service = Service::current()?;
+    let account = cloud.of(service);
+    let outdated = || account.turn.load(Ordering::SeqCst) != turn;
+    let endpoint = Endpoint::current(service)?;
+    let Endpoint { api, url, item, .. } = &endpoint;
     ensure!(
-        service.takes(key),
-        "With RYM_CLOUD_URL, RYM takes only a key that starts with test-."
+        endpoint.takes(key),
+        if *url == api.url {
+            "This is an API key for another service, so RYM did not use it."
+        } else {
+            "With RYM_CLOUD_URL, RYM takes only a key that starts with test-."
+        }
     );
-    let checked = check(&service.url, key, outdated);
-    if matches!(checked, Err(Problem::WrongKey | Problem::NotAllowed)) {
-        bail!("Anthropic does not accept this API key, so RYM did not save it.");
+    let checked = check(api, url, key, outdated);
+    if let Err(problem @ (Problem::WrongKey | Problem::NotAllowed)) = checked {
+        bail!("{} RYM did not save the key.", problem.of(api));
     }
-    let _writing = cloud.writing.lock().unwrap();
+    let _writing = account.writing.lock().unwrap();
     if !outdated() {
-        Item(service.item).save(key)?;
+        Item(item).save(key)?;
     }
     Ok(match checked {
         Ok(()) => WORKS.into(),
-        Err(problem) => format!("RYM saved the API key but could not check it. {problem}"),
+        Err(problem) => {
+            let problem = problem.of(api);
+            format!("RYM saved the API key but could not check it. {problem}")
+        }
     })
 }
 
 const WORKS: &str = "The API key works.";
 
 #[tauri::command]
-pub fn check_cloud_key(app: AppHandle) {
-    let turn = begin(&app, true);
+pub fn check_cloud_key(app: AppHandle, service: Service) {
+    let turn = begin(&app, service, true);
     thread::spawn(move || {
         let cloud = app.state::<Cloud>();
-        let outdated = || cloud.turn.load(Ordering::SeqCst) != turn;
-        let checked = Service::current().and_then(|service| {
-            let key = service.key()?;
-            Ok(check(&service.url, &key, outdated)?)
+        let outdated = || cloud.of(service).turn.load(Ordering::SeqCst) != turn;
+        let checked = Endpoint::current(service).and_then(|endpoint| {
+            let (api, key) = (endpoint.api, endpoint.key()?);
+            check(api, &endpoint.url, &key, outdated).map_err(|problem| problem.of(api))
         });
         let note = checked.map_or_else(|error| error.to_string(), |()| WORKS.into());
-        finish(&app, Some(turn), note);
+        finish(&app, service, Some(turn), note);
     });
 }
 
 /// Removes the key, if the user confirms it.
 #[tauri::command]
-pub fn remove_cloud_key(window: WebviewWindow) {
+pub fn remove_cloud_key(window: WebviewWindow, service: Service) {
     let app = window.app_handle().clone();
+    let Api { name, console, .. } = api(service);
     app.dialog()
-        .message(
-            "Modes that use Anthropic stop working until you add another key. To make this key \
-             useless everywhere, also delete it in the Claude Console.",
-        )
-        .title("Remove the API key from this Mac?")
+        .message(format!(
+            "Modes that use {name} stop working until you add another key. To make this key \
+             useless everywhere, also delete it in {console}."
+        ))
+        .title(format!("Remove the API key for {name} from this Mac?"))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Remove Key".into(),
@@ -422,32 +477,35 @@ pub fn remove_cloud_key(window: WebviewWindow) {
             if !confirmed {
                 return;
             }
-            let turn = begin(&app, false);
+            let turn = begin(&app, service, false);
             thread::spawn(move || {
                 let cloud = app.state::<Cloud>();
-                let writing = cloud.writing.lock().unwrap();
-                let removed = Service::current().and_then(|service| Item(service.item).delete());
+                let writing = cloud.of(service).writing.lock().unwrap();
+                let removed =
+                    Endpoint::current(service).and_then(|endpoint| Item(&endpoint.item).delete());
                 drop(writing);
                 let note = removed.map_or_else(|error| error.to_string(), |()| "Removed.".into());
-                finish(&app, Some(turn), note);
+                finish(&app, service, Some(turn), note);
             });
         });
 }
 
 /// Ends the check before it.
-fn begin(app: &AppHandle, checking: bool) -> u64 {
+fn begin(app: &AppHandle, service: Service, checking: bool) -> u64 {
     let cloud = app.state::<Cloud>();
-    let turn = cloud.turn.fetch_add(1, Ordering::SeqCst) + 1;
+    let account = cloud.of(service);
+    let turn = account.turn.fetch_add(1, Ordering::SeqCst) + 1;
     let note = None;
-    *cloud.status.lock().unwrap() = Status { checking, note };
+    *account.status.lock().unwrap() = Status { checking, note };
     publish(app);
     turn
 }
 
-fn finish(app: &AppHandle, turn: Option<u64>, note: String) {
+fn finish(app: &AppHandle, service: Service, turn: Option<u64>, note: String) {
     let cloud = app.state::<Cloud>();
-    let mut status = cloud.status.lock().unwrap();
-    if turn.is_none_or(|turn| turn == cloud.turn.load(Ordering::SeqCst)) {
+    let account = cloud.of(service);
+    let mut status = account.status.lock().unwrap();
+    if turn.is_none_or(|turn| turn == account.turn.load(Ordering::SeqCst)) {
         *status = Status {
             checking: false,
             note: Some(note),
@@ -457,12 +515,15 @@ fn finish(app: &AppHandle, turn: Option<u64>, note: String) {
     publish(app);
 }
 
-fn view(app: &AppHandle) -> View {
-    View {
-        has_key: Service::current().is_ok_and(|service| Item(service.item).exists()),
-        model: MODEL_NAME,
-        status: app.state::<Cloud>().status.lock().unwrap().clone(),
-    }
+fn view(app: &AppHandle) -> Vec<View> {
+    let cloud = app.state::<Cloud>();
+    let view = |service| View {
+        service,
+        has_key: has_key(service),
+        model: api(service).model,
+        status: cloud.of(service).status.lock().unwrap().clone(),
+    };
+    Service::ALL.map(view).into()
 }
 
 /// Shows the state at the time the main thread gets to it, so the last change always wins.
