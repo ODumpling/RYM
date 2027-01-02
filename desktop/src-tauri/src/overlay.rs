@@ -158,8 +158,15 @@ pub fn overlay_copy(app: AppHandle, take: u64) {
         None => return,
     };
     match copied {
-        Ok(()) => overlay_dismiss(app, take),
-        Err(error) => eprintln!("{error:#}"),
+        Ok(()) => {
+            // Otherwise it only disappears, which VoiceOver does not tell.
+            panel::announce("Copied.");
+            overlay_dismiss(app, take);
+        }
+        Err(error) => {
+            panel::announce("RYM could not copy the text.");
+            eprintln!("{error:#}");
+        }
     }
 }
 

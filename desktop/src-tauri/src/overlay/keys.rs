@@ -61,7 +61,7 @@ impl Keys {
     }
 
     /// Takes the keys of `view` and gives back all others. Returns those that work: another app can
-    /// have one already. Call it on the main thread.
+    /// have reserved one. Call it on the main thread.
     pub fn follow(&mut self, view: &View) -> Vec<Key> {
         let mut keys = keys_of(view);
         for key in &self.registered {
