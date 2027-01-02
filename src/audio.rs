@@ -1,17 +1,28 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 pub use cpal::default_host;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{DeviceId, ErrorKind};
-use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
+use serde::{Deserialize, Serialize};
 
-pub use crate::meeting::core_audio::{InputDevice, default_input_name, inputs, watch_inputs};
+use crate::platform::audio::buffer_size;
+pub use crate::platform::audio::{
+    default_input_name, ensure_microphone_access, inputs, watch_inputs,
+};
+
+/// An input that the user can choose.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputDevice {
+    /// It stays the same when the input is connected again. On a Mac, the UID of Core Audio.
+    pub id: String,
+    pub name: String,
+}
 
 /// Mono samples at [`Clip::RATE`].
 #[derive(Clone, Debug)]
@@ -342,11 +353,14 @@ fn input(host: &cpal::Host, chosen: Option<String>) -> Result<(cpal::Device, cpa
 }
 
 fn with_format(device: cpal::Device) -> Result<(cpal::Device, cpal::StreamConfig)> {
-    let config = device
-        .default_input_config()
-        .context("cannot read the input device's format")?
-        .config();
+    let config = format(&device).context("cannot read the input device's format")?;
     Ok((device, config))
+}
+
+fn format(device: &cpal::Device) -> Result<cpal::StreamConfig, cpal::Error> {
+    let mut config = device.default_input_config()?.config();
+    config.buffer_size = buffer_size(device, config.sample_rate);
+    Ok(config)
 }
 
 /// Each start of the built-in microphone first delivers this much sound from when it last ran, which
@@ -439,8 +453,8 @@ impl Input {
         {
             bail!("the microphone stopped during the take; try again");
         }
-        let now = self.device.default_input_config();
-        if now.context("the microphone was disconnected")?.config() != self.config {
+        let now = format(&self.device);
+        if now.context("the microphone was disconnected")? != self.config {
             bail!("the microphone changed its format; try again");
         }
         // Dropping a stream that did not pause closes it.
@@ -495,31 +509,4 @@ impl Drop for Take {
             let _ = input.stop(&self.ready);
         }
     }
-}
-
-/// Core Audio records silence, not an error, when access is missing, so ask up front.
-pub fn ensure_microphone_access() -> Result<()> {
-    let audio = unsafe { AVMediaTypeAudio }.context("AVFoundation is unavailable")?;
-    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) };
-    let granted = match status {
-        AVAuthorizationStatus::Authorized => true,
-        AVAuthorizationStatus::NotDetermined => {
-            eprintln!("waiting for microphone permission");
-            let (tx, rx) = mpsc::channel();
-            let reply = block2::RcBlock::new(move |granted: objc2::runtime::Bool| {
-                let _ = tx.send(granted.as_bool());
-            });
-            unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &reply) };
-            rx.recv_timeout(Duration::from_secs(120))
-                .context("no answer to the microphone prompt")?
-        }
-        _ => false,
-    };
-    if !granted {
-        bail!(
-            "microphone access is denied; allow the app that launched rym in \
-             System Settings > Privacy & Security > Microphone, then restart it"
-        );
-    }
-    Ok(())
 }

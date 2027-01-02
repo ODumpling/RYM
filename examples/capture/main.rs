@@ -1,10 +1,17 @@
-//! Measures and checks the real microphone. `scripts/capture.sh` runs everything.
+//! Measures and checks the real microphone. `scripts/capture.sh` runs everything. Only for a Mac.
+#![cfg_attr(not(target_os = "macos"), allow(unused))]
 
+#[cfg(target_os = "macos")]
 mod change;
+#[cfg(target_os = "macos")]
 mod core_audio;
+#[cfg(target_os = "macos")]
 mod first_word;
+#[cfg(target_os = "macos")]
 mod speaker;
+#[cfg(target_os = "macos")]
 mod startup;
+#[cfg(target_os = "macos")]
 mod timed;
 
 use anyhow::Result;
@@ -32,6 +39,10 @@ enum Check {
     Change,
 }
 
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
 fn main() -> Result<()> {
     let check = Check::parse();
     rym::audio::ensure_microphone_access()?;

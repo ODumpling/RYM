@@ -744,6 +744,8 @@ mod tests {
         engine.0.send(Command::Key(event, Instant::now())).unwrap();
     }
 
+    /// Linux hides no release.
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_hold_ends_even_if_its_release_is_never_seen() {
         let (engine, events) = engine("F13", Duration::ZERO);
@@ -755,9 +757,9 @@ mod tests {
 
     #[test]
     fn a_short_tap_delivers_nothing() {
-        let (engine, events) = engine("Right Option", Duration::ZERO);
-        press(&engine, "Right Option", Instant::now());
-        release(&engine, "Right Option");
+        let (engine, events) = engine("Right Shift", Duration::ZERO);
+        press(&engine, "Right Shift", Instant::now());
+        release(&engine, "Right Shift");
         assert!(matches!(next(&events), Event::Recording { .. }));
         assert!(matches!(next(&events), Event::Cancelled { .. }));
         drop(engine);
@@ -778,8 +780,8 @@ mod tests {
     /// In a test the key always looks up.
     #[test]
     fn a_modifier_key_that_looks_up_ends_a_hold_only_after_a_pause_of_the_listener() {
-        let (engine, events) = engine("Right Option", Duration::ZERO);
-        press(&engine, "Right Option", Instant::now());
+        let (engine, events) = engine("Right Shift", Duration::ZERO);
+        press(&engine, "Right Shift", Instant::now());
         assert!(matches!(next(&events), Event::Recording { .. }));
         assert!(events.recv_timeout(HOLD_CHECK * 4).is_err());
         let missed = Command::Key(KeyEvent::Missed, Instant::now());
@@ -789,17 +791,17 @@ mod tests {
 
     #[test]
     fn a_pick_ends_the_take_and_keeps_its_keys_from_dictating() {
-        let (engine, events) = engine("Right Option", Duration::ZERO);
-        press(&engine, "Right Option", Instant::now());
+        let (engine, events) = engine("Right Shift", Duration::ZERO);
+        press(&engine, "Right Shift", Instant::now());
         let picks = engine.pick_key();
-        release(&engine, "Right Option");
+        release(&engine, "Right Shift");
         engine
             .0
             .send(Command::Key(KeyEvent::Other, Instant::now()))
             .unwrap();
-        press(&engine, "Right Option", Instant::now());
-        release(&engine, "Right Option");
-        let key = "Right Option".parse().unwrap();
+        press(&engine, "Right Shift", Instant::now());
+        release(&engine, "Right Shift");
+        let key = "Right Shift".parse().unwrap();
         assert_eq!(
             picks.iter().collect::<Vec<_>>(),
             [Pick::Unusable, Pick::Key(key)]
@@ -808,7 +810,7 @@ mod tests {
         let picks = engine.pick_key();
         engine.cancel_pick();
         assert_eq!(picks.iter().count(), 0);
-        press(&engine, "Right Option", Instant::now());
+        press(&engine, "Right Shift", Instant::now());
         engine.cancel();
         drop(engine);
         let takes = events.iter().map(|event| match event {

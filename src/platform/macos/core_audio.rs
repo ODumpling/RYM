@@ -31,9 +31,9 @@ use objc2_core_audio::{
 };
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
-use serde::{Deserialize, Serialize};
 
-use super::{HostTime, Inputs, Opened, Sink, Track};
+use crate::audio::InputDevice;
+use crate::meeting::{HostTime, Inputs, Opened, Sink, Track};
 
 /// The first sound of a microphone can be from when it last ran.
 const STALE_FRAMES: usize = 512;
@@ -61,8 +61,8 @@ struct Timebase {
     denominator: u32,
 }
 
-pub fn now() -> HostTime {
-    from_ticks(unsafe { mach_absolute_time() })
+pub fn nanos() -> u64 {
+    from_ticks(unsafe { mach_absolute_time() }).0
 }
 
 fn from_ticks(ticks: u64) -> HostTime {
@@ -74,14 +74,6 @@ fn from_ticks(ticks: u64) -> HostTime {
     });
     let nanos = u128::from(ticks) * u128::from(base.numerator) / u128::from(base.denominator);
     HostTime(nanos as u64)
-}
-
-/// An input that the user can choose.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InputDevice {
-    /// The UID of Core Audio. It stays the same when the input is connected again.
-    pub id: String,
-    pub name: String,
 }
 
 /// The connected inputs. This starts none of them.

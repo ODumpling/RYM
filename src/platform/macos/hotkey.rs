@@ -12,8 +12,9 @@ use core_graphics::event::{
 };
 use core_graphics::event_source::CGEventSourceStateID;
 
-use crate::run_loop;
-use crate::shortcut::{FN_DOWN, KEYS, Key, KeyEvent};
+use crate::platform::keys::{FN_DOWN, KEYS};
+use crate::platform::run_loop;
+use crate::shortcut::{Key, KeyEvent};
 
 const SESSION: CGEventSourceStateID = CGEventSourceStateID::CombinedSessionState;
 

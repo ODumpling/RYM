@@ -10,7 +10,7 @@ use objc2_core_foundation::{
 
 use crate::context::Unavailable;
 use crate::paste::Skipped;
-use crate::run_loop::on_main_thread;
+use crate::platform::run_loop::on_main_thread;
 
 /// Limits each question to an app that does not respond.
 const ANSWER_TIMEOUT: f32 = 0.25;

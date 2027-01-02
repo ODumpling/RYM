@@ -1,11 +1,17 @@
 use std::cell::Cell;
+use std::ffi::c_void;
+use std::panic::resume_unwind;
 use std::sync::mpsc::channel;
+use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use block2::{Block, RcBlock};
 use core_foundation::base::TCFType;
-use core_foundation::runloop::{CFRunLoop, CFRunLoopMode, CFRunLoopRef, kCFRunLoopCommonModes};
+use core_foundation::runloop::{
+    CFRunLoop, CFRunLoopMode, CFRunLoopRef, CFRunLoopTimer, CFRunLoopTimerRef,
+    kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
+};
 use objc2::MainThreadMarker;
 
 use crate::engine::caught;
@@ -47,4 +53,25 @@ pub fn on_main_thread<T: Send + 'static>(
     });
     rx.recv_timeout(MAIN_THREAD_TIMEOUT)
         .context("the main thread is busy")?
+}
+
+/// Runs `work` while the engine can use the main thread. Call it there.
+pub fn serve<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    /// However the work ends.
+    struct Stop;
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            perform(&CFRunLoop::get_main(), || CFRunLoop::get_current().stop());
+        }
+    }
+    let working = thread::spawn(move || {
+        let _stop = Stop;
+        work()
+    });
+    // A run loop returns at once when it has nothing to wait for, so give it a timer that never fires.
+    extern "C" fn ignore(_: CFRunLoopTimerRef, _: *mut c_void) {}
+    let never = CFRunLoopTimer::new(f64::MAX, 0.0, 0, 0, ignore, std::ptr::null_mut());
+    CFRunLoop::get_current().add_timer(&never, unsafe { kCFRunLoopDefaultMode });
+    CFRunLoop::run_current();
+    working.join().unwrap_or_else(|panic| resume_unwind(panic))
 }

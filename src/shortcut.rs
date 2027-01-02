@@ -3,8 +3,8 @@
 use std::fmt;
 
 use anyhow::{Context, Error, Result, ensure};
-use core_graphics::event::{CGKeyCode, KeyCode};
 
+use crate::platform::keys::{HOLD, KEYS};
 use crate::session::Input;
 
 /// A key that can be a shortcut. RYM only listens, so the app in front gets the key too. That rules
@@ -13,45 +13,22 @@ use crate::session::Input;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
     name: &'static str,
-    pub(crate) code: CGKeyCode,
-    /// The event flag that is set while a modifier key is down. `None` for a function key.
+    /// What the system calls it.
+    pub(crate) code: u16,
+    /// A bit of its own for a modifier key. On a Mac, it is the event flag that is set while the key is
+    /// down. `None` for a function key.
     pub(crate) flag: Option<u64>,
 }
 
-const fn modifier(name: &'static str, code: CGKeyCode, flag: u64) -> Key {
+pub(crate) const fn modifier(name: &'static str, code: u16, flag: u64) -> Key {
     let flag = Some(flag);
     Key { name, code, flag }
 }
 
-const fn function(name: &'static str, code: CGKeyCode) -> Key {
+pub(crate) const fn function(name: &'static str, code: u16) -> Key {
     let flag = None;
     Key { name, code, flag }
 }
-
-pub(crate) const FN_DOWN: u64 = 0x80_0000;
-
-/// The flags are `NX_DEVICE…KEYMASK`, because the general ones do not tell left from right.
-pub(crate) const KEYS: [Key; 17] = [
-    modifier("Left Control", KeyCode::CONTROL, 0x1),
-    modifier("Left Shift", KeyCode::SHIFT, 0x2),
-    modifier("Right Shift", KeyCode::RIGHT_SHIFT, 0x4),
-    modifier("Left Command", KeyCode::COMMAND, 0x8),
-    modifier("Right Command", KeyCode::RIGHT_COMMAND, 0x10),
-    modifier("Left Option", KeyCode::OPTION, 0x20),
-    modifier("Right Option", KeyCode::RIGHT_OPTION, 0x40),
-    modifier("Right Control", KeyCode::RIGHT_CONTROL, 0x2000),
-    modifier("Fn", KeyCode::FUNCTION, FN_DOWN),
-    function("F13", KeyCode::F13),
-    function("F14", KeyCode::F14),
-    function("F15", KeyCode::F15),
-    function("F16", KeyCode::F16),
-    function("F17", KeyCode::F17),
-    function("F18", KeyCode::F18),
-    function("F19", KeyCode::F19),
-    function("F20", KeyCode::F20),
-];
-
-const RIGHT_OPTION: Key = KEYS[6];
 
 impl fmt::Display for Key {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -79,7 +56,7 @@ pub struct Shortcuts {
 impl Default for Shortcuts {
     fn default() -> Self {
         Self {
-            hold: RIGHT_OPTION,
+            hold: HOLD,
             toggle: None,
         }
     }
@@ -131,7 +108,7 @@ pub enum KeyEvent {
     Escape,
     /// Any other key that cannot be a shortcut went down.
     Other,
-    /// macOS paused the listener, so it may have missed any of the above.
+    /// The listener was interrupted, so it may have missed any of the above.
     Missed,
 }
 
