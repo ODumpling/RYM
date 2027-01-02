@@ -41,7 +41,7 @@ func testModes(_ wav: URL, _ expected: String) throws {
     }
 
     try rym.start()
-    try expect("Plain", ["Plain"], "at first")
+    try expect("Plain", ["Plain", "Clean"], "at first")
     try app.openPage("Dictate")
     try app.click("New Mode")
     try app.fill(kAXTextFieldRole, "Name", "Q&A email")
@@ -75,13 +75,13 @@ func testModes(_ wav: URL, _ expected: String) throws {
         let mode = (saved?["custom"] as? [[String: Any]])?.first
         return mode?["context"] as? [String: String] == ["selected_text": "local", "clipboard": "off"]
     }
-    try expect("Plain", ["Plain", "Q&A email"], "after creating one")
+    try expect("Plain", ["Plain", "Clean", "Q&A email"], "after creating one")
     try app.click("Duplicate")
-    try expect("Plain", ["Plain", "Q&A email", "Q&A email Copy"], "after duplicating it")
+    try expect("Plain", ["Plain", "Clean", "Q&A email", "Q&A email Copy"], "after duplicating it")
 
     try app.openMenu()
     try app.press("Q&A email in the menu") { items().first { title($0) == "Q&A email" } }
-    let names = ["Plain", "Q&A email", "Q&A email Copy"]
+    let names = ["Plain", "Clean", "Q&A email", "Q&A email Copy"]
     try expect("Q&A email", names, "after switching in the menu")
     try waitFor("Settings to show the switch") {
         app.inSettings(kAXRadioButtonRole, "Q&A email")
@@ -106,17 +106,17 @@ func testModes(_ wav: URL, _ expected: String) throws {
     }
     try app.fill(kAXTextFieldRole, "Name", "Letter")
     try app.click("Save")
-    try expect("Letter", ["Plain", "Letter", "Q&A email Copy"], "after renaming it")
+    try expect("Letter", ["Plain", "Clean", "Letter", "Q&A email Copy"], "after renaming it")
     print("PASS a taken name is refused; the active mode stays active under its new name")
 
     try app.click("Delete…")
     try app.click("Cancel")
-    try expect("Letter", ["Plain", "Letter", "Q&A email Copy"], "after a cancelled delete")
+    try expect("Letter", ["Plain", "Clean", "Letter", "Q&A email Copy"], "after a cancelled delete")
     try app.click("Delete…")
     try app.click("Delete Mode")
-    try expect("Plain", ["Plain", "Q&A email Copy"], "after deleting the active mode")
+    try expect("Plain", ["Plain", "Clean", "Q&A email Copy"], "after deleting the active mode")
     try restart()
-    try expect("Plain", ["Plain", "Q&A email Copy"], "after that and a restart")
+    try expect("Plain", ["Plain", "Clean", "Q&A email Copy"], "after that and a restart")
     try dictate()
     print("PASS deleting the active mode returns to Plain, also after a restart")
     try rym.quit()

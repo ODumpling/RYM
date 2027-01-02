@@ -17,10 +17,13 @@ for argument in "$@"; do
 done
 CC
 cp "$tools/cc" "$tools/ar"
-# The build script of llama.cpp wants to find at least one library.
+# The build script of llama.cpp wants to find at least one library, and that of transcribe.cpp its list.
 cat > "$tools/cmake" <<'CMAKE'
 #!/bin/bash
-[ "$1" != --build ] || { mkdir -p "$2/../lib" && : > "$2/../lib/libllama.a"; }
+[ "$1" = --build ] || exit 0
+mkdir -p "$2/../lib"
+: > "$2/../lib/libllama.a"
+echo '{}' > "$2/../lib/transcribe-link.json"
 CMAKE
 # A Mac has no ALSA to ask for.
 printf '#!/bin/bash\n[ "$1" != --modversion ] || echo 1.2.0\n' > "$tools/pkg-config"

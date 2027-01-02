@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::platform::audio::buffer_size;
 pub use crate::platform::audio::{
-    default_input_name, ensure_microphone_access, inputs, watch_inputs,
+    default_input_name, ensure_microphone_access, inputs, mute_output, watch_inputs,
 };
 
 /// An input that the user can choose.

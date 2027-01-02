@@ -31,7 +31,7 @@ jobs:
       - run: cargo test --release -p rym -p rym-mcp --lib --bins
       - run: >
           cargo test --release -p rym --test archive --test audio --test clipboard --test context
-          --test engine --test format --test live --test microphone --test review
+          --test engine --test format --test live --test microphone --test quiet --test review
           --test session --test shortcut --test speech --test summary --test summary_kept
       - run: cargo test --release -p rym-mcp --tests
 
@@ -42,12 +42,14 @@ jobs:
       - run: rustup update stable && rustup default stable
       - run: >
           sudo apt-get update && sudo apt-get install --yes --no-install-recommends
-          libasound2-dev libclang-dev sway foot wl-clipboard wtype jq xwayland
+          libasound2-dev libclang-dev libdbus-1-dev sway foot wl-clipboard wtype jq xwayland
           python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0
+          pipewire pipewire-pulse wireplumber pulseaudio-utils dbus-daemon
       - run: cargo test --release -p rym -p rym-mcp --lib --bins
       - run: >
           cargo test --release -p rym --test archive --test audio --test context
-          --test engine --test format --test live --test meeting --test microphone --test review
+          --test engine --test format --test live --test meeting --test microphone --test quiet --test review
           --test session --test shortcut --test speech --test summary --test summary_kept
       - run: cargo test --release -p rym-mcp --tests
       - run: scripts/linux-test.sh
+      - run: scripts/linux-sound-test.sh

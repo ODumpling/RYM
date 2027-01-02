@@ -9,14 +9,15 @@ use std::time::Duration;
 
 use anyhow::{Error, Result, anyhow, ensure};
 use rym::audio::Clip;
-use rym::transcribe::{self, Transcriber};
+use rym::transcribe::{self, Language};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::dictation;
 use crate::library::{self, Asker, Failure, InUse, Memory, Purpose, name, publish};
-use crate::preview;
+use crate::speech::{self, Speech};
 use crate::store::Store;
+use crate::{preview, process};
 
 /// The name of the settings file.
 const SETTINGS: &str = "model";
@@ -26,7 +27,7 @@ pub struct Model {
     state: Mutex<Current>,
     /// Signals the end of `Activity::Loading` and `Activity::Unloading`.
     settled: Condvar,
-    transcriber: Mutex<Option<Transcriber>>,
+    transcriber: Mutex<Option<Speech>>,
     /// How many wait for `transcriber`, without previews.
     waiting: AtomicUsize,
 }
@@ -96,7 +97,7 @@ impl Model {
     }
 
     /// Waits for the take that is being transcribed. Nobody uses a model during `meanwhile`.
-    fn replace(&self, new: Option<Transcriber>, meanwhile: impl FnOnce()) {
+    fn replace(&self, new: Option<Speech>, meanwhile: impl FnOnce()) {
         let mut transcriber = self.transcriber();
         meanwhile();
         let old = std::mem::replace(&mut *transcriber, new);
@@ -104,7 +105,7 @@ impl Model {
         drop(old);
     }
 
-    fn transcriber(&self) -> MutexGuard<'_, Option<Transcriber>> {
+    fn transcriber(&self) -> MutexGuard<'_, Option<Speech>> {
         let _waiting = Waiting::new(&self.waiting);
         // A panic in an earlier take does not make the model unusable.
         let transcriber = self.transcriber.lock();
@@ -117,7 +118,7 @@ impl Model {
     pub fn preview<T>(
         &self,
         ended: &dyn Fn() -> bool,
-        mut ask: impl FnMut(&mut Transcriber, &dyn Fn() -> bool) -> T,
+        mut ask: impl FnMut(&mut Speech, &dyn Fn() -> bool) -> T,
     ) -> Option<T> {
         while !ended() {
             let gave_way = Cell::new(false);
@@ -139,7 +140,7 @@ impl Model {
         None
     }
 
-    fn try_lock(&self) -> Option<MutexGuard<'_, Option<Transcriber>>> {
+    fn try_lock(&self) -> Option<MutexGuard<'_, Option<Speech>>> {
         match self.transcriber.try_lock() {
             Ok(transcriber) => Some(transcriber),
             Err(TryLockError::Poisoned(error)) => Some(error.into_inner()),
@@ -152,21 +153,22 @@ impl Model {
     }
 
     /// Changes the model that is loaded, if there is one. Waits for the take that is being transcribed.
-    pub fn adjust(&self, change: impl FnOnce(&mut Transcriber)) {
+    pub fn adjust(&self, change: impl FnOnce(&mut Speech)) {
         if let Some(transcriber) = &mut *self.transcriber() {
             change(transcriber);
         }
     }
 }
 
-/// Transcribes with the model that is in use at that time, and loads it first if necessary.
-pub fn transcribe(app: &AppHandle, clip: &Clip) -> Result<String> {
+/// Transcribes with the model that is in use at that time, and loads it first if necessary. Also returns
+/// the language of that model, because the user can change to another one right after this.
+pub fn transcribe(app: &AppHandle, clip: &Clip) -> Result<(String, Language)> {
     let model = app.state::<Model>();
     // Also while the model loads, so that this take comes before the preview tries it out.
     let _waiting = Waiting::new(&model.waiting);
     loop {
         if let Some(transcriber) = &mut *model.transcriber() {
-            return transcriber.transcribe(clip);
+            return Ok((transcriber.transcribe(clip)?, transcriber.language()));
         }
         if !open(app)? {
             let current = model.current();
@@ -199,11 +201,11 @@ pub fn open(app: &AppHandle) -> Result<bool> {
         chosen
     };
     publish(app);
-    let mut opened = load(&chosen);
+    let mut opened = load(app, &chosen);
     let mut path = chosen.clone();
     let mut message = opened.as_ref().err().cloned();
     if opened.is_err() && chosen != default && default.is_file() {
-        opened = load(&default);
+        opened = load(app, &default);
         path = default;
     }
     let opened = opened.ok();
@@ -274,7 +276,7 @@ pub fn unload(app: &AppHandle) {
 /// Loads the model at `path` and uses it from then on. The previous model stays in use and stays
 /// the choice until that has worked. Call it during `Activity::Loading`.
 fn adopt(app: &AppHandle, path: PathBuf) {
-    let (new, message) = match load(&path) {
+    let (new, message) = match load(app, &path) {
         Ok(new) => {
             let message = choose(app, &path).err().map(|error| {
                 format!("RYM uses this model until you quit, but cannot remember it: {error:#}.")
@@ -290,7 +292,7 @@ fn adopt(app: &AppHandle, path: PathBuf) {
 }
 
 /// Ends `Activity::Loading`. Returns whether a model is loaded.
-fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<Failure>) -> bool {
+fn finish(app: &AppHandle, new: Option<(Speech, PathBuf)>, failure: Option<Failure>) -> bool {
     let model = app.state::<Model>();
     let path = new.map(|(transcriber, path)| {
         model.replace(Some(transcriber), || preview::forget_speed(app));
@@ -310,10 +312,11 @@ fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<
 }
 
 /// Returns what to tell the user if it fails.
-fn load(path: &Path) -> Result<Transcriber, String> {
+fn load(app: &AppHandle, path: &Path) -> Result<Speech, String> {
     let loaded = (|| {
         ensure!(path.exists(), "the file is missing");
-        Transcriber::load(path)
+        let helper = process::program("rym-speech-model")?;
+        Speech::load(&helper, path, library::language(app, path))
     })();
     loaded.map_err(|error| {
         eprintln!("{error:#}");
@@ -323,7 +326,7 @@ fn load(path: &Path) -> Result<Transcriber, String> {
 
 /// Returns what to tell the user if the file cannot be a speech model.
 pub fn check(path: &Path) -> Result<(), String> {
-    transcribe::check(path).map_err(|error| explain(path, &error))
+    speech::check(path).map_err(|error| explain(path, &error))
 }
 
 fn explain(path: &Path, error: &Error) -> String {

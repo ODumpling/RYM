@@ -7,6 +7,8 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 
 use anyhow::{Context, Result, ensure};
 
+use crate::gguf;
+
 const MAGIC: u32 = 0x67676d6c; // "ggml"
 
 /// The encoder sizes that whisper.cpp knows.
@@ -45,6 +47,12 @@ const ENCODINGS: [Encoding; 12] = [
     encoding(14, 14, 256, 210), // q6_k
 ];
 
+/// How many values a block of a tensor has in this encoding of ggml, and how many bytes.
+pub fn block(tensor: u32) -> Option<(usize, usize)> {
+    let known = ENCODINGS.iter().find(|known| known.tensor == tensor)?;
+    Some((known.block as usize, known.block_bytes as usize))
+}
+
 /// Fails unless the file has every part that its header promises, and nothing after them. It does
 /// not read the weights, so it cannot tell that some of them changed.
 pub fn check(file: impl Read + Seek) -> Result<()> {
@@ -52,10 +60,12 @@ pub fn check(file: impl Read + Seek) -> Result<()> {
     let size = file.seek(SeekFrom::End(0))?;
     file.rewind()?;
     let mut file = Reader(file);
+    let magic = file.u32().ok();
     ensure!(
-        file.u32().is_ok_and(|magic| magic == MAGIC),
-        "the file is not a whisper.cpp model"
+        magic != Some(u32::from_le_bytes(*gguf::MAGIC)),
+        "the file is a GGUF model, and this needs a whisper.cpp model"
     );
+    ensure!(magic == Some(MAGIC), "the file is not a whisper.cpp model");
     file.model(size)
         .context("the file is incomplete, damaged or not supported")
 }

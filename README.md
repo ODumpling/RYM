@@ -70,7 +70,19 @@ The private key is `~/.tauri/rym_updater.key`, or the file in `RYM_UPDATER_KEY`.
 In the app, open Settings, then Models, then Model library. It lists the models that we picked, with the size, and how fast and accurate each one is:
 
 - The download button gets a model from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Start with Whisper large-v3-turbo (`ggml-large-v3-turbo-q5_0.bin`, 574 MB), the default.
-- Add File… uses a whisper.cpp model that you already have, from where it is. This works offline.
+- Add File… uses a model that you already have, from where it is: one for whisper.cpp, or Parakeet TDT or Cohere Transcribe as a GGUF file. This works offline.
+
+Parakeet and Cohere Transcribe are not Whisper models:
+
+| Model | Size | License |
+| --- | --- | --- |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf) | 740 MB | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Cohere Transcribe 2.0](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf) | 1.40 GB | Apache 2.0 |
+| [Cohere Transcribe (03-2026)](https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf) | 1.56 GB | Apache 2.0 |
+
+- [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is by NVIDIA, and Cohere Transcribe is by Cohere. The downloads are their models, converted to GGUF and made smaller by the authors of [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
+- Cohere Transcribe (03-2026) does not say when each word was said. In a [meeting](#meetings), a stretch of speech is then one line, with the time of its start.
+- They run in a process of their own, `rym-speech-model`, which macOS denies the network, the microphone and changes to your files. If it ends in the middle of a dictation, RYM starts it again and transcribes once more.
 
 RYM loads and tests a new model before it lets go of the old one. If the file is missing or does not load, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed.
 
@@ -93,32 +105,39 @@ curl -L --fail --create-dirs \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
 ```
 
-`rym` takes any whisper.cpp model with `--model PATH`. It does not use the choice made in the app. On an M3 Pro, for a 4.8 s clip:
+`rym` takes any whisper.cpp model with `--model PATH`, but not Parakeet or Cohere Transcribe. It does not use the choice made in the app. On an M3 Pro, for a 4.8 s clip:
 
 | Model | Median of 9 | Range | Fixture text exact |
 | --- | --- | --- | --- |
 | large-v3-turbo-q5_0 (default) | 668 ms | 665–670 ms | 9/9 |
 | small.en | 190 ms | 188–191 ms | 0/9 |
 | base.en | 68 ms | 68–69 ms | 0/9 |
+| Parakeet TDT 0.6B v3, in the app | 73 ms | 72–76 ms | 9/9 |
+| Cohere Transcribe 2.0, in the app | 165 ms | 162–169 ms | 9/9 |
+| Cohere Transcribe (03-2026), in the app | 188 ms | 187–195 ms | 9/9 |
 
 ### Get a language model
 
 A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. The model library in Settings has two ways:
 
-- Download one of the models that we picked. They are under the Apache 2.0 license, except the Llama models, which are under [the license of Meta](https://www.llama.com/license/). Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
+- Download one of the models that we picked. They are under the Apache 2.0 license, except DeepSeek R1, which is under the MIT license, and the Llama models, which are under [the license of Meta](https://www.llama.com/license/). GPT-OSS and DeepSeek R1 answer without their reasoning, so that none of it is in your text. Without it, they make more mistakes. Mistral 7B is old, and often adds remarks to a dictation or does what it says. Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
 - Add File… uses another chat model in the GGUF format that you already have, from where it is.
+
+The mode [Clean](#clean) has a model of its own, [S1-mini](https://huggingface.co/superwhisper/s1-mini-GGUF) by Superwhisper (484 MB). It follows no instructions, so your own modes and meeting summaries cannot use it, and Clean uses no other model. RYM checks that by the content of the file. S1-mini is under the Apache 2.0 license, with the added term that it keeps the name "S1-mini" by "Superwhisper".
 
 What happens then:
 
 - RYM loads the model when you choose it, choose Load, or dictate in a mode that uses it. The first dictation takes some seconds longer then. RYM says so if the file is damaged, is not a chat model, or needs more memory than this Mac has for models.
-- The model stays in memory until you choose Unload or quit RYM. While it waits, it does not slow down speech recognition.
-- It runs in a process of its own, `rym-language-model`, which macOS denies the network, the microphone and changes to your files.
+- The model stays in memory until you choose Unload or quit RYM. S1-mini and the other model can both be there. While they wait, they do not slow down speech recognition.
+- Each model runs in a process of its own, `rym-language-model`, which macOS denies the network, the microphone and changes to your files.
 
 ## Run the app
 
 RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu opens the window, the [meetings](#meetings) and the [saved dictations](#history), starts a meeting, copies the last transcript, and pauses dictation. It also switches the microphone, the [speech model](#get-a-model) and the [mode](#modes).
 
 RYM records from the input that macOS uses, unless you choose another microphone in the menu. While that one is not connected, RYM uses the input of macOS again.
+
+While you dictate, RYM pauses what plays in an app that the media keys control, such as Spotify or a video in a browser, and lets it play on when the recording ends. It also mutes the output of the Mac meanwhile, for sound that cannot pause, such as a call. What you had paused or muted yourself stays so.
 
 The window has four pages: Home with the status and the [saved dictations](#history), Dictate with the [modes](#modes), Meetings, and [Vocabulary](#vocabulary). Settings opens over the page, from the sidebar or with Command-Comma.
 
@@ -138,7 +157,7 @@ The window has four pages: Home with the status and the [saved dictations](#hist
 
 ### Modes
 
-A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words without a language model. Under Dictate you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
+A mode is a writing style, such as notes or a polite email. Two are built in and cannot be deleted: Plain pastes your words without a language model, and [Clean](#clean) tidies them. Under Dictate you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
 Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "Anthropic", RYM [sends it over the internet](#anthropic). With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead.
 
@@ -146,7 +165,18 @@ Each mode says which language model rewrites your words. With "On this Mac", it 
 - A mode can have extra text to work with: the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.
 - A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives. Only what may go to [Anthropic](#anthropic) follows your last change.
 - If you delete the default mode, RYM goes back to Plain.
-- They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain only and keeps a copy as `modes.json.unreadable`.
+- They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain and Clean only and keeps a copy as `modes.json.unreadable`.
+
+#### Clean
+
+Clean removes filler words and repetitions, and fixes punctuation and capitals. It always uses [S1-mini by Superwhisper](#get-a-language-model), on this Mac. Under Dictate, its row offers the download.
+
+- It has three settings in place of instructions: the styling from casual to formal, the structure as prose or lists, and the context, which is general or email. They are in `modes.json` too.
+- It gets your words, with your vocabulary, and nothing else. It never reads the selected text or the clipboard.
+- If you say only filler words, such as "um", RYM pastes nothing. That is no failure, and the overlay says so. Copy Last Transcript still has what you said, but the [history](#history) does not.
+- It is for English only. With a [speech model](#get-a-model) from the library for another language, RYM pastes nothing and offers the transcript.
+- It tidies a long dictation in parts of about 3000 characters. In a very uniform list, S1-mini can add lines that nobody said.
+- If you had a mode of your own that was named Clean, it is now Clean 2.
 
 ### Anthropic
 
@@ -173,7 +203,7 @@ RYM can use another mode in some apps, such as one for email in Mail and Plain i
 
 - For each dictation, RYM takes the mode that you chose for it alone, or else the one for the app, or else the default.
 - To choose a mode for one dictation, use Next Dictation in the menu. Automatic takes that back. A recording that you cancel, or that fails, does not use it up. One without speech does. RYM forgets it when it quits.
-- If you have modes of your own, the menu bar shows the one for the app in front, before you speak. While you record, the overlay shows the one that this dictation has.
+- If you use Clean or have modes of your own, the menu bar shows the one for the app in front, before you speak. While you record, the overlay shows the one that this dictation has.
 - What counts is the app that has the keyboard when the recording starts. For a panel over another app, such as Spotlight, that is the app of the panel, and only the overlay shows its mode.
 - RYM knows an app by its bundle identifier, and does not look into its windows for this. An app without one gets the default mode.
 - If you delete the mode of an app, that app gets the default mode until you choose another.
@@ -257,7 +287,7 @@ An agent on your Mac, such as Claude Code, can read a summary, or lines of a tra
 
 ### History
 
-RYM saves no dictation unless you turn on "Save dictations", at Home or under Dictation in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If your vocabulary or a mode changed the text, it also saves what RYM heard. It does not save cancelled dictations, and never the audio. At Home you can search, copy and delete them.
+RYM saves no dictation unless you turn on "Save dictations", at Home or under Dictation in Settings. Then it saves the text and time of each finished dictation, even if the paste failed. If your vocabulary or a mode changed the text, it also saves what RYM heard. It does not save cancelled dictations, or those of only filler words in the mode Clean, and never the audio. At Home you can search, copy and delete them.
 
 - They are in `~/Library/Application Support/rym/history.sqlite3`, which RYM does not encrypt. Only your macOS account can read it.
 - If you turn it off, RYM saves nothing new. What it saved stays until you delete it.
@@ -332,14 +362,15 @@ If RYM still says "Not allowed" after you allowed it, macOS may remember an earl
 ```sh
 cd desktop
 cargo build -p rym-desktop --bin rym-language-model  # only for language models
+cargo build -p rym-desktop --bin rym-speech-model    # only for Parakeet and Cohere Transcribe
 cargo build -p rym-desktop --bin rym-mcp             # only for sharing with an agent
 npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side, with the programs for language models and for agents in `src/bin`, and `desktop/src` is the main window with its pages and Settings, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the programs for language models, for speech models other than Whisper and for agents in `src/bin`, and `desktop/src` is the main window with its pages and Settings, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. Set `RYM_CLOUD_URL` to a server on your Mac as a stand-in for Anthropic.
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, also in the mode Clean, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. Set `RYM_CLOUD_URL` to a server on your Mac as a stand-in for Anthropic.
 
 ## Tests
 
@@ -356,7 +387,19 @@ cargo test --release -p rym-desktop --test language_model -- --ignored --test-th
 cargo test --release -p rym-desktop --test summary -- --ignored --test-threads=1 --nocapture
 ```
 
-The second one writes summaries of two invented meetings and says what it found and what is wrong.
+The test of the mode Clean in the first one, and one in the app itself, need S1-mini instead, as `s1-mini-q4_k_m.gguf` in the same folder or at the path in `RYM_CLEANUP_MODEL`:
+
+```sh
+cargo test --release -p rym-desktop --bin rym-desktop -- --ignored s1_mini
+```
+
+The one of `summary` writes summaries of two invented meetings and says what it found and what is wrong.
+
+Those of Parakeet and Cohere Transcribe need the three files of the library, under their own names in `~/.cache/rym-test-models` or in the folder in `RYM_SPEECH_MODELS`:
+
+```sh
+cargo test --release -p rym-desktop --test speech_model -- --ignored --test-threads=1
+```
 
 The same goes for the test of who speaks when, `cargo test --release --test speakers -- --ignored`. It needs the speaker model in the same folder or at the path in `RYM_SPEAKER_MODEL`.
 
@@ -428,12 +471,16 @@ It also needs the speaker model and the language model. It presses keys and play
 
 ## Known limits
 
-- English only.
+- English only, except with Whisper large-v3-turbo Chinese from the library, which is for Mandarin. English words in between can go missing, and numbers can come out as characters. Meeting summaries are made for English only. A Chinese model of your own still transcribes as English.
 - RYM needs about a second after it opens, and 8 to 12 s the first time. A dictation key that you press while the menu bar item still says "Starting…" records nothing. The app says so at the bottom of the screen, as soon as it has checked its permissions. `rym run` does not.
 - RYM finds a cut-off model file, but not one whose weights changed. Only the download has a checksum to compare.
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound.
-- Clips over 30 s take longer: a 40 s clip took 1.7 s.
+- Clips over 30 s take longer: a 40 s clip took 1.7 s. Parakeet and Cohere Transcribe get a long clip in parts of up to 25 s, cut at pauses, because Cohere Transcribe (03-2026) skipped words in a clip of a minute.
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
+- RYM pauses only the one app that the media keys control. If several play, the others go on, muted.
+- macOS cannot mute some outputs, such as most displays. What RYM cannot pause is heard there while you dictate.
+- If RYM crashes or is killed during a recording, the Mac stays muted and paused until you change that.
+- macOS has no public way to pause other apps, so RYM uses a private one, which an update of macOS can break. RYM then only mutes.
 - While a password field has focus, macOS hides every key but the modifier keys from `rym`. A hold still ends when you release the key. A hands-free recording with one of F13 to F20 goes on until you press the key outside the field, or choose Pause.
 - In a meeting without headphones, your microphone also hears the others from the loudspeakers, so their words are on both tracks.
 - If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app is missing, or more if another app plays as well.

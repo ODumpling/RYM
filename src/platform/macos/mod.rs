@@ -9,6 +9,7 @@ mod keyboard;
 pub mod keys;
 pub mod matrix;
 pub mod paste;
+pub mod quiet;
 pub mod run_loop;
 pub mod target;
 pub mod typing;

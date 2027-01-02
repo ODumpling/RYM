@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 
-pub use super::core_audio::{default_input_name, inputs, watch_inputs};
+pub use super::core_audio::{default_input_name, inputs, mute_output, watch_inputs};
 
 /// How much sound comes at a time. Core Audio picks about 11 ms.
 pub fn buffer_size(_: &cpal::Device, _: u32) -> cpal::BufferSize {

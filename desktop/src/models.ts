@@ -1,16 +1,19 @@
 import { useLive } from "./live";
 
 /** These mirror src-tauri/src/library.rs. */
-export type Purpose = "speech" | "formatting" | "speakers";
+export type Purpose = "speech" | "formatting" | "cleanup" | "speakers";
 export type Model = {
   /** Identifies it within its purpose. */
   path: string;
   title: string;
   /** `null` for the user's own file. */
   maker: string | null;
-  englishOnly: boolean;
+  /** `null` if it is for more than one. */
+  onlyLanguage: "en" | "zh" | null;
   /** Each is 1 to 5. */
   rating: { speed: number; accuracy: number } | null;
+  /** What the user should know before the download. */
+  note: string | null;
   place: string;
   size: number | null;
   source: "download" | "file";

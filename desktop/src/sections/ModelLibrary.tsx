@@ -110,7 +110,8 @@ function AddFile({ groups }: { groups: Group[] }) {
 }
 
 function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; busy: boolean }) {
-  const { path, title, maker, usable, usage, rating, size, received, removal } = model;
+  const { path, title, maker, onlyLanguage, usable, usage, rating, size, received, removal } =
+    model;
   const { title: kind, type, icon } = purposes[purpose];
   const [open, setOpen] = useState(false);
   const [refusal, setRefusal] = useState<string>();
@@ -155,7 +156,7 @@ function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; bu
             <span>{title}</span>
             <Chevron />
           </button>
-          {model.englishOnly && <span className="badge">EN</span>}
+          {onlyLanguage && <span className="badge">{onlyLanguage.toUpperCase()}</span>}
           <span role="status">
             {use && <span className="badge">{usage === "loading" ? use : "In use"}</span>}
           </span>
@@ -200,7 +201,8 @@ function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; bu
       {open && (
         <div className="details">
           <div>
-            <p>{list(maker, kind, model.englishOnly && "English only")}</p>
+            <p>{list(maker, kind, onlyLanguage && `${languages[onlyLanguage]} only`)}</p>
+            {model.note && <p>{model.note}</p>}
             {model.installed && <p>{facts(model)}</p>}
             {(model.installed || !model.download) && <p>{model.place}</p>}
             {use && <p>{use}</p>}
@@ -219,6 +221,8 @@ function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; bu
     </div>
   );
 }
+
+const languages = { en: "English", zh: "Chinese" };
 
 const list = (...parts: (string | false | null)[]) => parts.filter(Boolean).join(" · ");
 

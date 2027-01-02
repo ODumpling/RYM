@@ -417,6 +417,15 @@ form .actions button {
   align-items: center;
 }
 
+/* Lines up with the text of the choice. */
+.below-choice {
+  margin-left: 26px;
+}
+
+.below-choice > p {
+  margin-top: 8px;
+}
+
 .word > span {
   display: flex;
   flex-wrap: wrap;

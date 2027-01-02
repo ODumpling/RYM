@@ -8,6 +8,8 @@ pub mod hotkey;
 pub mod keys;
 pub mod matrix;
 pub mod paste;
+pub(crate) mod pulse;
+pub mod quiet;
 pub mod run_loop;
 pub mod target;
 pub(crate) mod wayland;

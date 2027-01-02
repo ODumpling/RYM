@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager};
 
 use super::helper;
 use super::protocol::{Message, Problem};
-use super::{Attempt, Explained, Need, with_helper};
+use super::{Attempt, Explained, Need, Slot, with_helper};
 use crate::dictation::Dictation;
 
 /// For one step, on a Mac many times slower than an M3 Pro. The user can cancel earlier.
@@ -34,7 +34,7 @@ impl Local<'_> {
             dictates,
         };
         loop {
-            let error = match with_helper(self.app, need, &work) {
+            let error = match with_helper(self.app, Slot::Formatting, need, &work) {
                 Ok(answer) => return Ok(answer),
                 Err(_) if cancelled() => return Err(Failure::Cancelled),
                 Err(error) => error,

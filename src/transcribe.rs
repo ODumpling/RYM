@@ -16,6 +16,10 @@ const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
 const MIN_SAMPLES: usize = Clip::RATE as usize * 11 / 10;
 
+/// The Chinese model loses, repeats or invents sentences in a clip of more than 30 s, because it rarely
+/// writes the timestamps that whisper.cpp needs to go on after that. Fast speech loses them earlier.
+const LONGEST_CHINESE: usize = Clip::RATE as usize * 15;
+
 /// Some models invent words for noise, but doubt then that anybody speaks. In our tests, the
 /// doubt was at least 0.44 for noise, and at most 0.13 for soft, noisy and compressed speech.
 const NO_SPEECH: f32 = 0.4;
@@ -36,7 +40,35 @@ fn failed(model: &Path) -> String {
     format!("cannot load model {}", model.display())
 }
 
+/// What somebody speaks. Whisper writes its text in the same language.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Language {
+    #[default]
+    English,
+    Chinese,
+}
+
+impl Language {
+    /// As Whisper names it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Chinese => "zh",
+        }
+    }
+
+    /// More than fast speech has. Whisper often needs two tokens for a Chinese character, and fast
+    /// speech from `say` had up to 15 in a second.
+    fn tokens_per_second(self) -> i32 {
+        match self {
+            Self::English => 7,
+            Self::Chinese => 16,
+        }
+    }
+}
+
 pub struct Transcriber {
+    language: Language,
     context: WhisperContext,
     state: WhisperState,
     /// Made for the first live text. With flash attention, whisper.cpp also reads what an earlier pass
@@ -55,6 +87,7 @@ pub enum Reading {
 }
 
 impl Transcriber {
+    /// For English. See [`with_language`](Self::with_language).
     pub fn load(model: &Path) -> Result<Self> {
         if !model.is_file() {
             let name = model.file_name().unwrap_or_default().to_string_lossy();
@@ -72,6 +105,7 @@ impl Transcriber {
             WhisperContext::new_with_params(model, params).with_context(|| failed(model))?;
         let state = context.create_state().with_context(|| failed(model))?;
         let mut transcriber = Self {
+            language: Language::default(),
             context,
             state,
             live: None,
@@ -80,12 +114,25 @@ impl Transcriber {
         Ok(transcriber)
     }
 
+    pub fn with_language(self, language: Language) -> Self {
+        Self { language, ..self }
+    }
+
+    /// What it writes.
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
     /// Returns an empty string when the clip holds no speech.
     pub fn transcribe(&mut self, clip: &Clip) -> Result<String> {
-        if !has_speech(clip) {
+        if !has_speech(clip.samples()) {
             return Ok(String::new());
         }
-        let text = self.infer(clip.samples())?;
+        let samples = clip.samples();
+        let text = match self.language {
+            Language::Chinese => self.infer_in_parts(samples)?,
+            Language::English => self.infer(samples)?,
+        };
         if text.contains(char::is_alphanumeric) {
             Ok(text)
         } else {
@@ -124,7 +171,7 @@ impl Transcriber {
         ensure!(!stop(), "stopped");
         let samples = padded(samples);
         let seconds = samples.len() as i32 / Clip::RATE as i32 + 1;
-        let mut params = params();
+        let mut params = params(self.language);
         // The encoder has 50 positions for a second. In steps of 256, whisper.cpp needs no padding,
         // which would hold what an earlier pass left there.
         let must_be_sure = reading != Reading::Provisional && self.repeats_itself();
@@ -137,7 +184,7 @@ impl Transcriber {
             params.set_audio_ctx(positions);
         }
         // Nobody speaks that fast, so this ends a repetition.
-        params.set_max_tokens(12 + seconds * 7);
+        params.set_max_tokens(12 + seconds * self.language.tokens_per_second());
         if reading == Reading::Provisional {
             // No second try at a doubtful text.
             params.set_temperature_inc(0.0);
@@ -190,8 +237,18 @@ impl Transcriber {
         self.context.model_n_text_layer() < self.context.model_n_audio_layer()
     }
 
+    /// The text has no spaces between the parts, as in Chinese.
+    fn infer_in_parts(&mut self, samples: &[f32]) -> Result<String> {
+        let mut text = String::new();
+        let parts = parts(samples, LONGEST_CHINESE);
+        for part in parts.into_iter().filter(|part| has_speech(part)) {
+            text.push_str(&self.infer(part)?);
+        }
+        Ok(text)
+    }
+
     fn infer(&mut self, samples: &[f32]) -> Result<String> {
-        self.state.full(params(), &padded(samples))?;
+        self.state.full(params(self.language), &padded(samples))?;
 
         let mut text = String::new();
         for segment in self.state.as_iter() {
@@ -201,9 +258,9 @@ impl Transcriber {
     }
 }
 
-fn params() -> FullParams<'static, 'static> {
+fn params(language: Language) -> FullParams<'static, 'static> {
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    params.set_language(Some("en"));
+    params.set_language(Some(language.code()));
     params.set_no_context(true);
     params.set_suppress_nst(true);
     params.set_print_progress(false);
@@ -216,15 +273,42 @@ fn padded(samples: &[f32]) -> Vec<f32> {
     samples
 }
 
-/// Whisper invents "Thank you." for silence, and its no-speech score does not catch it on every
-/// model. Speech rises well above its own background for longer than a click or a thump does.
-fn has_speech(clip: &Clip) -> bool {
+/// Cuts a clip that is longer than `longest` into parts of about the same length, each time where it is
+/// quietest. None is longer than that, and none is short, because a model invents words for a noise that
+/// has no speech next to it.
+pub fn parts(samples: &[f32], longest: usize) -> Vec<&[f32]> {
+    const STEP: usize = Clip::RATE as usize / 100;
+    const PAUSE: usize = 20 * STEP;
+    /// How far a cut can be from the even one.
+    const REACH: usize = Clip::RATE as usize * 3 / 2;
+
+    if samples.len() <= longest {
+        return vec![samples];
+    }
+    let count = samples.len().div_ceil(longest - 2 * REACH);
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for number in 1..count {
+        let even = samples.len() * number / count;
+        let power = |at: &usize| samples[*at..at + PAUSE].iter().map(|s| s * s).sum::<f32>();
+        let pauses = (even - REACH..even + REACH - PAUSE).step_by(STEP);
+        let quietest = pauses.min_by(|a, b| power(a).total_cmp(&power(b)));
+        let end = quietest.map_or(even, |at| at + PAUSE / 2);
+        parts.push(&samples[start..end]);
+        start = end;
+    }
+    parts.push(&samples[start..]);
+    parts
+}
+
+/// Whether there can be words. Whisper invents "Thank you." for silence, and its no-speech score does not
+/// catch it on every model. Speech rises well above its own background for longer than a click or a thump does.
+pub fn has_speech(samples: &[f32]) -> bool {
     const FRAME: usize = Clip::RATE as usize * 30 / 1000;
     const RISE: f32 = 10.0; // power ratio, 10 dB
     const MIN_LOUD_FRAMES: usize = 6;
 
-    let mut power: Vec<f32> = clip
-        .samples()
+    let mut power: Vec<f32> = samples
         .chunks(FRAME)
         .map(|frame| frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32)
         .filter(|&power| power > 0.0)
@@ -234,4 +318,28 @@ fn has_speech(clip: &Clip) -> bool {
         return false;
     };
     power.iter().filter(|&&p| p > background * RISE).count() >= MIN_LOUD_FRAMES
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cuts_long_clips_in_pauses_and_loses_nothing() {
+        let second = Clip::RATE as usize;
+        for seconds in [16, 24, 25, 60, 601] {
+            let mut samples = vec![0.5; seconds * second + 7];
+            // A pause of 0.3 s in each second.
+            for pause in samples.chunks_mut(second) {
+                let end = pause.len().min(second * 3 / 10);
+                pause[..end].fill(0.0);
+            }
+            let parts = parts(&samples, LONGEST_CHINESE);
+            assert_eq!(parts.concat(), samples);
+            for part in &parts {
+                assert!((4 * second..=LONGEST_CHINESE).contains(&part.len()));
+            }
+            assert!(parts[1..].iter().all(|part| part[0] == 0.0));
+        }
+    }
 }

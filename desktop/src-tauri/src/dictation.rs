@@ -15,6 +15,8 @@ use rym::context;
 use rym::engine::{Engine, Event};
 use rym::format::Formatter;
 use rym::paste;
+use rym::quiet::quiet;
+use rym::transcribe::Language;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -252,17 +254,25 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<(Receiver<Even
         None => {
             let handle = app.clone();
             let chosen = move || microphone::chosen(&handle);
-            Box::new(Microphone::choosing(audio::default_host(), chosen))
+            Box::new(quiet(Microphone::choosing(audio::default_host(), chosen)))
         }
     };
-    let handle = app.clone();
-    let transcribe = move |clip: &Clip| model::transcribe(&handle, clip);
+    // Of the last transcript, which is the one that a provider is for.
+    let language = Arc::new(Mutex::new(Language::default()));
+    let (handle, heard) = (app.clone(), language.clone());
+    let transcribe = move |clip: &Clip| {
+        let (text, language) = model::transcribe(&handle, clip)?;
+        *heard.lock().unwrap() = language;
+        Ok(text)
+    };
     let vocabulary = app.clone();
     let (providers, modes) = (app.clone(), app.clone());
     let formatter = Formatter {
         mode: Box::new(Picker(app.clone())),
         correct: Box::new(move |text| vocabulary.state::<Vocabulary>().apply(text)),
-        provider: Box::new(move |mode| formatting::provider(&providers, mode)),
+        provider: Box::new(move |mode| {
+            formatting::provider(&providers, mode, *language.lock().unwrap())
+        }),
         context: Arc::new(context::read),
         consent: Box::new(move |mode| modes.state::<Modes>().access(&mode.id)),
     };

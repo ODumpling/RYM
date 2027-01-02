@@ -3,7 +3,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use rym::audio::Clip;
-use rym::transcribe::{Reading, Transcriber};
+use rym::transcribe::{Language, Reading, Transcriber};
 
 const EXPECTED: &str = include_str!("fixtures/meeting.txt");
 
@@ -191,4 +191,46 @@ fn a_long_reading_does_not_depend_on_those_before_it() {
     for words in ["good morning", "moved to thursday"] {
         assert_eq!(text.matches(words).count(), 2, "{text}");
     }
+}
+
+/// Needs the Chinese model, in `~/.cache/rym-test-models` or at `RYM_CHINESE_MODEL`:
+/// `cargo test --release --test transcribe -- --ignored`.
+#[test]
+#[ignore = "needs the Chinese model"]
+fn long_or_fast_chinese_keeps_every_word() {
+    const LONG: &str = "上个星期我和同事一起去杭州出差，参观了三家工厂，也见了几位重要的客户。第一家工厂主要生产\
+         电子产品，规模很大，管理也很规范。第二家工厂正在扩建，预计明年春天可以投入使用。第三家工厂虽然不大，\
+         但是产品质量非常好，价格也比较合理。回来以后我写了一份报告，把这次出差的情况向经理做了详细的说明。\
+         经理看完以后很满意，希望我们尽快和对方签订合同，争取在年底之前完成第一批订单。";
+    const FAST: &str = "人工智能正在改变我们的生活方式，从语音识别到自动驾驶，越来越多的技术进入了普通家庭。专家\
+         认为，未来十年内，医疗、教育和交通等领域都将发生巨大的变化。";
+    let model = std::env::var_os("RYM_CHINESE_MODEL").map_or_else(
+        || {
+            let home = std::env::home_dir().unwrap();
+            home.join(".cache/rym-test-models/ggml-belle-large-v3-turbo-zh-q5_0.bin")
+        },
+        PathBuf::from,
+    );
+    let mut transcriber = Transcriber::load(&model)
+        .unwrap()
+        .with_language(Language::Chinese);
+    let words = |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).collect() };
+
+    let clip = say_chinese("230", LONG);
+    assert!(clip.seconds() > 30.0);
+    assert_eq!(words(&transcriber.transcribe(&clip).unwrap()), words(LONG));
+
+    let clip = say_chinese("400", FAST);
+    let segments = transcriber.read(clip.samples(), Reading::Stable, &|| false);
+    let text: String = segments.unwrap().into_iter().map(|one| one.text).collect();
+    assert_eq!(words(&text), words(FAST));
+}
+
+fn say_chinese(rate: &str, text: &str) -> Clip {
+    let wav = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("chinese-{rate}.wav"));
+    let mut say = Command::new("say");
+    say.args(["-v", "Tingting", "-r", rate, "--file-format=WAVE"]);
+    say.args(["--data-format=LEI16@16000", "-o"]).arg(&wav);
+    assert!(say.arg(text).status().unwrap().success());
+    Clip::from_wav(&wav).unwrap()
 }

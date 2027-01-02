@@ -1,10 +1,10 @@
-//! The modes in the menu bar and in Settings: the built-in one and the user's own.
+//! The modes in the menu bar and in Settings: the built-in ones and the user's own.
 
 use std::sync::{Mutex, MutexGuard};
 
 use objc2_foundation::NSUUID;
 use rym::context::{Access, Context, Place, Sources};
-use rym::mode::{CustomMode, Example, Mode, ModelChoice};
+use rym::mode::{Clean, CustomMode, Example, Mode, ModelChoice};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -15,9 +15,12 @@ use crate::store::Store;
 /// The name of the settings file, and of the event with the new [`Current`] for every window.
 const NAME: &str = "modes";
 
-/// The ID of the built-in mode. It is always there.
 pub const PLAIN: &str = "plain";
 pub const PLAIN_NAME: &str = "Plain";
+pub const CLEAN: &str = "clean";
+pub const CLEAN_NAME: &str = "Clean";
+/// The ID and the name of each built-in mode. They are always there.
+pub const BUILT_IN: [(&str, &str); 2] = [(PLAIN, PLAIN_NAME), (CLEAN, CLEAN_NAME)];
 
 pub struct Modes {
     store: Store,
@@ -29,6 +32,8 @@ pub struct Modes {
 #[serde(default)]
 pub struct Current {
     pub selected: String,
+    /// The settings of the built-in mode Clean.
+    pub clean: Clean,
     pub custom: Vec<CustomMode>,
 }
 
@@ -48,6 +53,7 @@ impl Default for Current {
     fn default() -> Self {
         Self {
             selected: PLAIN.into(),
+            clean: Clean::default(),
             custom: Vec::new(),
         }
     }
@@ -60,19 +66,20 @@ impl Current {
 
     /// `None` if the user deleted it.
     pub fn mode(&self, id: &str) -> Option<Mode> {
-        if id == PLAIN {
-            return Some(Mode::Plain);
+        match id {
+            PLAIN => Some(Mode::Plain),
+            CLEAN => Some(Mode::Clean(self.clean)),
+            id => self.find(id).cloned().map(Mode::Custom),
         }
-        self.find(id).cloned().map(Mode::Custom)
     }
 
     pub fn default_mode(&self) -> Mode {
         self.mode(&self.selected).unwrap_or_default()
     }
 
-    /// The name to show for the mode of a take, or `None` while Plain is the only mode.
+    /// The name to show for the mode of a take, or `None` for Plain if the user has no modes of their own.
     pub fn label<'a>(&self, mode: &'a Mode) -> Option<&'a str> {
-        (!self.custom.is_empty()).then_some(name(mode))
+        (*mode != Mode::Plain || !self.custom.is_empty()).then_some(name(mode))
     }
 
     /// What the mode may read at this moment. Nothing, if it was deleted.
@@ -100,7 +107,9 @@ impl Current {
             .custom
             .iter()
             .filter(|mode| Some(mode.id.as_str()) != except);
-        name == PLAIN_NAME.to_lowercase() || others.any(|mode| mode.name.to_lowercase() == name)
+        let mut built_in = BUILT_IN.iter();
+        built_in.any(|(_, built_in)| built_in.to_lowercase() == name)
+            || others.any(|mode| mode.name.to_lowercase() == name)
     }
 
     /// The name, with a number if a mode already has it.
@@ -114,24 +123,25 @@ impl Current {
 
     /// Makes a file that was edited by hand usable, without losing a mode.
     fn repaired(self) -> Self {
-        let mut repaired = Self::default();
+        let mut repaired = Self {
+            clean: self.clean,
+            ..Self::default()
+        };
         for mut mode in self.custom {
-            if mode.id.is_empty() || mode.id == PLAIN || repaired.find(&mode.id).is_some() {
+            if mode.id.is_empty() || repaired.mode(&mode.id).is_some() {
                 mode.id = new_id();
             }
             let name = mode.name.trim();
             mode.name = repaired.free_name(if name.is_empty() { "Untitled" } else { name });
             repaired.custom.push(mode);
         }
-        if repaired.find(&self.selected).is_some() {
-            repaired.selected = self.selected;
-        }
+        repaired.select(&self.selected);
         repaired
     }
 
     fn select(&mut self, id: &str) {
         // The menu can offer a mode that was just deleted.
-        if id == PLAIN || self.find(id).is_some() {
+        if self.mode(id).is_some() {
             self.selected = id.into();
         }
     }
@@ -213,6 +223,7 @@ impl Current {
 pub fn name(mode: &Mode) -> &str {
     match mode {
         Mode::Plain => PLAIN_NAME,
+        Mode::Clean(_) => CLEAN_NAME,
         Mode::Custom(mode) => &mode.name,
     }
 }
@@ -318,6 +329,11 @@ pub fn save_mode(app: AppHandle, draft: Draft) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn save_clean(app: AppHandle, clean: Clean) {
+    change_or_tell(&app, |current| current.clean = clean);
+}
+
+#[tauri::command]
 pub fn duplicate_mode(app: AppHandle, id: &str) {
     change_or_tell(&app, |current| current.duplicate(id));
 }
@@ -364,6 +380,7 @@ mod tests {
     use rym::audio::Clip;
     use rym::engine::{Engine, Event};
     use rym::format::Formatter;
+    use rym::mode::{Structure, Styling, TextKind};
     use rym::paste::Delivery;
     use serde_json::{Value, json};
 
@@ -538,6 +555,7 @@ mod tests {
         for refused in [
             draft(" "),
             draft("plain"),
+            draft(" clean"),
             draft(" EMAIL"),
             edit(&notes, "email"),
             edit("gone", "Other"),
@@ -614,6 +632,56 @@ mod tests {
         let prompts: Vec<_> = repaired.custom.iter().map(|m| m.prompt.as_str()).collect();
         assert_eq!(prompts, ["1", "2", "3", "4"]);
         assert_eq!(*data.load().current(), repaired);
+    }
+
+    #[test]
+    fn a_mode_of_the_user_that_was_named_clean_is_kept_next_to_the_built_in_one() {
+        let data = Data::with(
+            "modes-clean-name",
+            json!({
+                "selected": "a",
+                "custom": [
+                    {"id": "a", "name": "Clean", "prompt": "1"},
+                    {"id": "clean", "name": "Tidy", "prompt": "2"},
+                ],
+            }),
+        );
+        let modes = data.load();
+        assert_eq!(names(&modes), ["Clean 2", "Tidy"]);
+        let current = modes.current().clone();
+        let Mode::Custom(selected) = current.default_mode() else {
+            panic!("the built-in mode took its place");
+        };
+        assert_eq!((&*selected.id, &*selected.prompt), ("a", "1"));
+        assert_ne!(current.custom[1].id, CLEAN);
+        assert_eq!(current.mode(CLEAN), Some(Mode::Clean(Clean::default())));
+    }
+
+    #[test]
+    fn clean_keeps_its_settings_and_shows_its_name_without_other_modes() {
+        let data = Data::new("modes-clean");
+        let modes = data.load();
+        let clean = Clean {
+            styling: Styling::SemiCasual,
+            structure: Structure::Lists,
+            context: TextKind::Email,
+        };
+        change(&modes, |current| current.select(CLEAN));
+        change(&modes, |current| current.clean = clean);
+        let modes = data.load();
+        let current = modes.current();
+        assert_eq!(current.default_mode(), Mode::Clean(clean));
+        assert_eq!(current.label(&Mode::Clean(clean)), Some("Clean"));
+        assert_eq!(current.label(&Mode::Plain), None);
+        drop(current);
+        create(&modes, "Email");
+        assert_eq!(modes.current().label(&Mode::Plain), Some("Plain"));
+
+        // What the window reads and writes.
+        let saved = fs::read_to_string(data.0.join("modes.json")).unwrap();
+        let saved: Value = serde_json::from_str(&saved).unwrap();
+        let expected = json!({"styling": "semiCasual", "structure": "lists", "context": "email"});
+        assert_eq!(saved["clean"], expected);
     }
 
     #[test]
@@ -694,8 +762,8 @@ mod tests {
             })
             .take(3)
             .map(|mode| match mode {
-                Mode::Plain => PLAIN_NAME.into(),
                 Mode::Custom(mode) => mode.prompt,
+                other => name(&other).into(),
             })
             .collect();
         assert_eq!(used, ["Write it as Email.", "Write it as Letter.", "Plain"]);

@@ -41,18 +41,7 @@ no_keys() { ! grep -q rym-test-keyboard /sys/class/input/event*/device/name; }
 cleanup+=("exec 3>&-")
 CONTROL=97 ESCAPE=1
 
-# A microphone that hears what is played.
-setsid dbus-run-session -- bash -c 'pipewire & sleep 0.3; wireplumber & pipewire-pulse & wait' \
-  > "$work/pipewire.log" 2>&1 &
-cleanup+=("kill -- -$!")
-until_ok pactl info
-pactl load-module module-null-sink sink_name=room > /dev/null
-# They fail until the session manager runs.
-until_ok pactl set-default-sink room
-pactl load-module module-remap-source master=room.monitor source_name=microphone > /dev/null
-until_ok pactl set-default-source microphone
-is_default() { pactl get-default-source | grep -qx microphone; }
-until_ok is_default
+. "$here/sound.sh"
 speak() { paplay "$fixture" 3>&-; }
 
 plug_in

@@ -335,11 +335,10 @@ pub fn show_modes(app: &AppHandle, new: ModeMenu) {
     let item = |id: &str, name: &str, checked| check_item(app, id, name, checked);
     let fill = |menu: &Submenu<Wry>, prefix: &str, checked: Option<&str>| {
         let custom = modes.custom.iter().map(|mode| (&*mode.id, &*mode.name));
-        std::iter::once((modes::PLAIN, modes::PLAIN_NAME))
-            .chain(custom)
-            .try_for_each(|(id, name)| {
-                menu.append(&item(&format!("{prefix}{id}"), name, checked == Some(id))?)
-            })
+        let mut all = modes::BUILT_IN.into_iter().chain(custom);
+        all.try_for_each(|(id, name)| {
+            menu.append(&item(&format!("{prefix}{id}"), name, checked == Some(id))?)
+        })
     };
     let show = || {
         clear(&tray.once)?;

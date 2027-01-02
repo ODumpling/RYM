@@ -7,6 +7,7 @@ use anyhow::Result;
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{BufferSize, HostId};
 
+pub use super::pulse::mute_output;
 use crate::audio::InputDevice;
 
 /// Linux asks nobody. A sandbox that does, does so when RYM opens the microphone.
