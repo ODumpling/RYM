@@ -47,7 +47,9 @@ quit_app() {
   gone() { ! kill -0 "$rym"; }
   until_ok gone
   wait "$rym" || fail "did not quit cleanly"
-  ! pgrep -f "^$programs/rym-" > /dev/null || fail "a helper still runs"
+  # A helper notices within 0.1 s.
+  no_helpers() { ! pgrep -f "^$programs/rym-"; }
+  until_ok no_helpers
 }
 windows() { swaymsg -t get_tree | jq -r '.. | select(.app_id? == "rym-desktop") | .name'; }
 has_window() { windows | grep -qx "$1"; }
