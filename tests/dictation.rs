@@ -1,5 +1,6 @@
 //! Whole takes, from a recording to an app, with the default model. Nothing here needs a desktop:
 //! the clipboard is a private one, and the app is a function that reads it.
+#![cfg(target_os = "macos")]
 
 use std::path::Path;
 use std::sync::mpsc::channel;

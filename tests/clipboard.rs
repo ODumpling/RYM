@@ -1,3 +1,5 @@
+#![cfg(target_os = "macos")]
+
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;

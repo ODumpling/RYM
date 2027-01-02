@@ -1,6 +1,6 @@
 # <img src="assets/logo.png" width="360" alt="RYM: Run Your Mouth">
 
-Offline dictation for macOS. Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Speech recognition is always on the Mac, and audio never leaves it. Text leaves it only if you add a key for [Anthropic, OpenAI or Google](#cloud-models) and choose that service for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
+Offline dictation for macOS, and [in a terminal on Linux](#linux). Hold Right Option, or a key you choose, speak, release. The text is pasted into the focused app. Speech recognition is always on your computer, and audio never leaves it. Text leaves it only if you add a key for [Anthropic, OpenAI or Google](#cloud-models) and choose that service for a mode, or if you [share](#share-with-an-agent) a part of a meeting with an agent.
 
 Created in [T3 Code](https://t3.codes).
 
@@ -350,6 +350,24 @@ The text goes to the field that had focus when the hold began. If the focus has 
 
 `type` waits 5 s, so that you can click into the field. `--layout` is the Windows keyboard layout of the remote computer, `gb` or `us`. Line breaks become spaces. A key, a click or another app in front stops it. RYM cannot see whether the text arrived, or whether the field is for a password.
 
+## Linux
+
+The [command-line tool](#run-in-a-terminal) works on Linux with Wayland. The app does not run there yet.
+
+It needs a desktop with the protocols of wlroots, such as Hyprland or Sway. It was tested on Sway, with GTK 3 and 4, Chromium, foot and an X11 app. On GNOME, KDE and X11, `rym transcribe` works, and `rym run` says what is missing.
+
+1. Install Rust, `cmake`, `clang`, `pkg-config` and the headers of ALSA (`alsa-lib` on Arch, `libasound2-dev` on Ubuntu). Then run `cargo build --release`.
+2. Put a model in `~/.local/share/rym/models`. Without `--model`, `rym` uses `ggml-large-v3-turbo-q5_0.bin`, which is slow without a GPU, and RYM does not use one on Linux yet. On an Intel i5-6500T with 4 cores, a 4.8 s clip took about 50 s with it and 2.4 s with `ggml-base.en.bin`.
+3. Allow yourself to read the keyboard with `sudo usermod -aG input $USER`, then log out and in. Wayland tells an app nothing about keys outside its windows, so RYM reads them from the kernel. Every program that you run can then do that too, and see what you type.
+4. Hold Right Control to dictate: `target/release/rym run --model ~/.local/share/rym/models/ggml-base.en.bin`.
+
+What is different from a Mac:
+
+- RYM knows the window that has the focus, but not the field. It pastes nothing if the window changed, but it cannot tell a password field.
+- A paste counts as confirmed once an app has taken the text from the clipboard.
+- An X11 app that runs on Wayland gets the text beside the selected text, not in its place.
+- `rym type` is missing.
+
 ## Permissions
 
 macOS grants these to `RYM.app`, or to the app that launches `rym`, such as your terminal.
@@ -470,6 +488,10 @@ RYM_JOURNEY=~/hour scripts/desktop-test.sh journey
 ```
 
 It also needs the speaker model and the language model. It presses keys and plays sound, so leave the Mac alone meanwhile.
+
+### On Linux
+
+`scripts/linux-test.sh` pastes into real apps, and `scripts/linux-dictation-test.sh` makes whole dictations with a virtual keyboard and microphone. Both use a desktop of their own without a screen, and leave yours alone. `scripts/check-systems.sh` checks that the code still compiles for macOS and Linux, on either of them.
 
 ## Known limits
 

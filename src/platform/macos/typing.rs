@@ -9,8 +9,8 @@ use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation, CGEventTyp
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::target::{self, Target};
-use crate::{keyboard, paste, run_loop};
+use super::{keyboard, paste, run_loop};
+use crate::platform::target::{self, Target};
 
 /// Only what the user does. Events that an app posts do not count.
 const HARDWARE: CGEventSourceStateID = CGEventSourceStateID::HIDSystemState;

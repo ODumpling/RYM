@@ -161,6 +161,7 @@ fn quitting_during_a_take_lets_the_app_play_on() {
 
 /// Run it with `cargo test --test quiet -- --ignored`.
 #[test]
+#[cfg(target_os = "macos")]
 #[ignore = "mutes this Mac for a moment, and needs an unmuted output that can be muted"]
 fn mutes_the_output_of_this_mac() {
     let started = std::time::Instant::now();
@@ -170,4 +171,55 @@ fn mutes_the_output_of_this_mac() {
     assert!(mute_output().unwrap().is_none());
     drop(muted);
     assert!(mute_output().unwrap().is_some());
+}
+
+/// `scripts/linux-sound-test.sh` runs it, next to an app that plays and logs its commands.
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "mutes this computer for a moment, and needs the app in the script"]
+fn a_take_pauses_what_plays_and_mutes_the_output() {
+    use std::{env, fs, process::Command, thread, time::Duration};
+
+    // PipeWire answers before others see the change.
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("waited too long for {what}");
+    };
+    let is_muted = || {
+        let mute = Command::new("pactl")
+            .args(["get-sink-mute", "@DEFAULT_SINK@"])
+            .env("LC_ALL", "C")
+            .output();
+        mute.unwrap().stdout == b"Mute: yes\n"
+    };
+    let muted = |expected| wait("the mute", &|| is_muted() == expected);
+    let commands = |expected: &str| {
+        let log = || fs::read_to_string(env::var("PLAYER_LOG").unwrap()).unwrap();
+        wait(expected, &|| log() == expected);
+    };
+    let input = Input {
+        log: Log::default(),
+        unplugged: false,
+    };
+    let mut source = rym::quiet::quiet(input);
+
+    let take = source.open().unwrap();
+    muted(true);
+    commands("ready\nPause\n");
+    drop(take);
+    muted(false);
+    commands("ready\nPause\nPlay\n");
+
+    // What the user muted stays muted.
+    let by_user = mute_output().unwrap();
+    muted(true);
+    drop(source.open().unwrap());
+    muted(true);
+    drop(by_user);
+    muted(false);
 }

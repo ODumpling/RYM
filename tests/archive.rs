@@ -2,8 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -12,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use rym::archive::{
-    Archive, Content, Ended, Gap, Heard, MeetingId, Read, Record, Recorder, Room, SegmentId, State,
-    Step, Transcript,
+    Archive, Content, Ended, Gap, Heard, MeetingId, Read, Record, Recorder, SegmentId, State, Step,
+    Transcript,
 };
 use rym::live;
 use rym::meeting::{Buffer, Event, HostTime, Track, Why};
@@ -510,74 +509,6 @@ fn what_cannot_be_read_is_shown_and_can_be_deleted() {
     assert_eq!(folder.files(), [folder.0.join("meetings")]);
 }
 
-/// Runs a tool of macOS.
-fn run(tool: &str, args: &[&str]) {
-    let ran = Command::new(tool).args(args).output().unwrap();
-    assert!(ran.status.success(), "{tool} {args:?}: {ran:?}");
-}
-
-/// A disk image at this path.
-struct Attached(String);
-
-impl Drop for Attached {
-    fn drop(&mut self) {
-        run("hdiutil", &["detach", "-force", &self.0]);
-    }
-}
-
-#[test]
-fn a_full_disk_keeps_what_was_saved() {
-    let folder = Folder::new("disk");
-    fs::create_dir_all(&folder.0).unwrap();
-    let path = |name: &str| folder.0.join(name).to_str().unwrap().to_owned();
-    let (image, disk) = (path("disk.dmg"), path("disk"));
-    run(
-        "hdiutil",
-        &[
-            "create", "-size", "24m", "-fs", "HFS+", "-volname", "rym", &image,
-        ],
-    );
-    run(
-        "hdiutil",
-        &["attach", "-nobrowse", "-mountpoint", &disk, &image],
-    );
-    let _attached = Attached(disk.clone());
-    let archive = Archive::new(PathBuf::from(&disk).join("meetings"));
-    assert_eq!(archive.room().unwrap(), Room::Full);
-
-    let other = PathBuf::from(&disk).join("other");
-    let mut recorder = Recorder::new(archive.create().unwrap(), START);
-    record(&mut recorder, 0..600, Duration::ZERO);
-    let mut filler = File::create(&other).unwrap();
-    while filler.write_all(&[1; 16_384]).is_ok() {}
-    let mut buffers = 600..100_000;
-    let error = buffers.find_map(|buffer| {
-        let first = buffer * BUFFER;
-        let mut both = TRACKS.iter();
-        both.find_map(|track| recorder.on(&audio(*track, first, seconds(first))).err())
-    });
-    assert!(error.is_some(), "the disk did not get full");
-    // Whether the end can still be saved or not, nothing before it is lost.
-    let ended = recorder.end(START + seconds(buffers.start * BUFFER), Ended::Disk);
-    println!("the end on a full disk: {:?}", ended.map(|_| "saved"));
-    assert_eq!(archive.list().unwrap().len(), 1);
-    let _ = archive.recover();
-
-    assert!(filler.metadata().unwrap().len() > 10_000_000);
-    drop(filler);
-    fs::remove_file(other).unwrap();
-    archive.recover().unwrap();
-    let meeting = archive.list().unwrap().remove(0);
-    assert!(meeting.length >= Duration::from_secs(60), "{meeting:?}");
-    let record = archive.open(meeting.id).unwrap();
-    record.resume().unwrap();
-    let (record, step) = transcribe(record, &mut read);
-    assert_eq!(step, Step::Finished);
-    check_words(&record);
-    drop(record);
-    archive.delete(meeting.id).unwrap();
-}
-
 /// What the process does that `kill` ends: a meeting of 100 s, as fast as the disk takes it, or the
 /// rest of one that was interrupted.
 #[test]
@@ -694,4 +625,83 @@ fn nothing_is_lost_or_twice_when_the_process_is_killed_at_any_moment() {
         }
     }
     println!("{killed} kills within {whole:.1?}, by the state they left: {ended_in:?}");
+}
+
+/// Makes the disk with a tool of macOS.
+#[cfg(target_os = "macos")]
+mod on_a_small_disk {
+    use std::fs::File;
+    use std::io::Write;
+
+    use rym::archive::Room;
+
+    use super::*;
+
+    /// Runs a tool of macOS.
+    fn run(tool: &str, args: &[&str]) {
+        let ran = Command::new(tool).args(args).output().unwrap();
+        assert!(ran.status.success(), "{tool} {args:?}: {ran:?}");
+    }
+
+    /// A disk image at this path.
+    struct Attached(String);
+
+    impl Drop for Attached {
+        fn drop(&mut self) {
+            run("hdiutil", &["detach", "-force", &self.0]);
+        }
+    }
+
+    #[test]
+    fn a_full_disk_keeps_what_was_saved() {
+        let folder = Folder::new("disk");
+        fs::create_dir_all(&folder.0).unwrap();
+        let path = |name: &str| folder.0.join(name).to_str().unwrap().to_owned();
+        let (image, disk) = (path("disk.dmg"), path("disk"));
+        run(
+            "hdiutil",
+            &[
+                "create", "-size", "24m", "-fs", "HFS+", "-volname", "rym", &image,
+            ],
+        );
+        run(
+            "hdiutil",
+            &["attach", "-nobrowse", "-mountpoint", &disk, &image],
+        );
+        let _attached = Attached(disk.clone());
+        let archive = Archive::new(PathBuf::from(&disk).join("meetings"));
+        assert_eq!(archive.room().unwrap(), Room::Full);
+
+        let other = PathBuf::from(&disk).join("other");
+        let mut recorder = Recorder::new(archive.create().unwrap(), START);
+        record(&mut recorder, 0..600, Duration::ZERO);
+        let mut filler = File::create(&other).unwrap();
+        while filler.write_all(&[1; 16_384]).is_ok() {}
+        let mut buffers = 600..100_000;
+        let error = buffers.find_map(|buffer| {
+            let first = buffer * BUFFER;
+            let mut both = TRACKS.iter();
+            both.find_map(|track| recorder.on(&audio(*track, first, seconds(first))).err())
+        });
+        assert!(error.is_some(), "the disk did not get full");
+        // Whether the end can still be saved or not, nothing before it is lost.
+        let ended = recorder.end(START + seconds(buffers.start * BUFFER), Ended::Disk);
+        println!("the end on a full disk: {:?}", ended.map(|_| "saved"));
+        assert_eq!(archive.list().unwrap().len(), 1);
+        let _ = archive.recover();
+
+        assert!(filler.metadata().unwrap().len() > 10_000_000);
+        drop(filler);
+        fs::remove_file(other).unwrap();
+        archive.recover().unwrap();
+        let meeting = archive.list().unwrap().remove(0);
+        assert!(meeting.length >= Duration::from_secs(60), "{meeting:?}");
+        let record = archive.open(meeting.id).unwrap();
+        record.resume().unwrap();
+        let (record, step) = transcribe(record, &mut read);
+        assert_eq!(step, Step::Finished);
+        check_words(&record);
+        drop(record);
+        archive.delete(meeting.id).unwrap();
+    }
 }

@@ -3,7 +3,6 @@
 //! A control thread owns the inputs and turns their sound into [`Event`]s. It opens an input only
 //! while that track records, so macOS shows its indicator for exactly that time.
 
-pub(crate) mod core_audio;
 mod queue;
 mod stuck;
 mod timeline;
@@ -18,22 +17,23 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-pub use self::core_audio::{AudioUser, CoreAudio, ask_for_system_audio, audio_users};
 pub use self::queue::Events;
 use self::queue::Queue;
 use self::stuck::{Verdict, Watch};
 use self::timeline::{Piece, Timeline};
 use crate::audio::Clip;
 use crate::engine::caught;
+#[cfg(target_os = "macos")]
+pub use crate::platform::core_audio::{AudioUser, CoreAudio, ask_for_system_audio, audio_users};
 
-/// Nanoseconds on the clock that Core Audio stamps every device with, `mach_absolute_time`. It
-/// starts with the Mac, and stands still while the Mac sleeps.
+/// Nanoseconds on the clock that the system stamps the sound of every device with. It starts with the
+/// computer, and stands still while that sleeps. On a Mac, it is `mach_absolute_time`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HostTime(pub u64);
 
 impl HostTime {
     pub fn now() -> Self {
-        core_audio::now()
+        HostTime(crate::platform::nanos())
     }
 }
 

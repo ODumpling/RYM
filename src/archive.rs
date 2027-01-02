@@ -272,7 +272,10 @@ impl Archive {
             }
             disk.assume_init()
         };
-        Ok(Room::of(u64::from(disk.f_bavail) * disk.f_frsize))
+        // It has 32 bits on a Mac.
+        #[allow(clippy::useless_conversion)]
+        let free = u64::from(disk.f_bavail);
+        Ok(Room::of(free * disk.f_frsize))
     }
 
     fn path(&self, id: MeetingId) -> PathBuf {

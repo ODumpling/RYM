@@ -15,18 +15,28 @@ version.workspace = true
 license.workspace = true
 publish.workspace = true
 edition = "2024"
-description = "Offline push-to-talk dictation for macOS"
+description = "Offline push-to-talk dictation"
 
 [dependencies]
 anyhow = "1"
-block2 = "0.6"
 clap = { version = "4", features = ["derive"] }
-core-foundation = "0.10"
-core-graphics = { version = "0.25", features = ["elcapitan"] }
 cpal = "0.18"
 ctrlc = { version = "3.5", features = ["termination"] }
 hound = "3.5"
 libc = "0.2"
+realfft = "3"
+rubato = "5"
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+unicode-normalization = "0.1"
+whisper-rs = "0.16"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+core-foundation = "0.10"
+core-graphics = { version = "0.25", features = ["elcapitan"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
 objc2-application-services = { version = "0.3", default-features = false, features = ["std", "libc", "HIServices", "AXError", "AXUIElement", "AXValue", "AXValueConstants"] }
@@ -35,14 +45,17 @@ objc2-core-audio = { version = "0.3", default-features = false, features = ["std
 objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSObject", "NSString", "NSUUID", "NSValue"] }
-realfft = "3"
-rubato = "5"
-rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.11"
-unicode-normalization = "0.1"
 whisper-rs = { version = "0.16", features = ["metal"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
+dbus = "0.9"
+evdev = "0.13"
+matrixmultiply = "0.3"
+pulseaudio = "0.3"
+wayland-client = "0.31"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [dev-dependencies]
 cpal = { version = "0.18", features = ["custom"] }
