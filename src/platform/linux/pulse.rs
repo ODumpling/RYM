@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use pulseaudio::protocol::{
-    self, AuthParams, AuthReply, Command, CommandReply, GetSinkInfo, MAX_VERSION, Prop, Props,
-    SetClientNameReply, SetDeviceMuteParams, SinkInfo,
+    self, AuthParams, AuthReply, Command, CommandReply, DEFAULT_SINK, GetSinkInfo, MAX_VERSION,
+    Prop, Props, SetClientNameReply, SetDeviceMuteParams, SinkInfo,
 };
 
 /// A connection that asks one thing at a time.
@@ -54,6 +54,12 @@ impl Pulse {
         Ok(())
     }
 
+    /// The connection and its version, to wait for what comes without a question.
+    pub fn into_parts(self) -> Result<(BufReader<UnixStream>, u16)> {
+        self.socket.get_ref().set_read_timeout(None)?;
+        Ok((self.socket, self.version))
+    }
+
     fn mute(&mut self, output: &CStr, mute: bool) -> Result<()> {
         self.tell(Command::SetSinkMute(SetDeviceMuteParams {
             device_index: None,
@@ -71,7 +77,7 @@ pub fn mute_output() -> Result<Option<Muted>> {
     let mut pulse = Pulse::connect()?;
     let output: SinkInfo = pulse.ask(Command::GetSinkInfo(GetSinkInfo {
         index: None,
-        name: Some(c"@DEFAULT_SINK@".to_owned()),
+        name: Some(DEFAULT_SINK.to_owned()),
     }))?;
     if output.muted {
         return Ok(None);

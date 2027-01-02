@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail};
 use dispatch2::MainThreadBound;
 use objc2::MainThreadMarker;
 use rym::archive::{Ended, Room};
-use rym::meeting::{self, CoreAudio, Event, Events, Track};
+use rym::meeting::{self, Devices, Event, Events, Track};
 use serde::Serialize;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -307,7 +307,7 @@ fn open(app: &AppHandle) -> Result<Option<(Events, Recording)>> {
     }
     let recording = archive::record(app)?;
     let handle = app.clone();
-    let inputs = CoreAudio {
+    let inputs = Devices {
         microphone: Box::new(move || microphone::chosen(&handle)),
     };
     let (meeting, events) = meeting::Meeting::start(Box::new(inputs), tracks);

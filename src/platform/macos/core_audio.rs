@@ -176,13 +176,13 @@ fn set_mute(device: AudioObjectID, muted: bool) -> Result<()> {
 
 /// A microphone and a tap of all apps. macOS must allow both, or they record silence. It asks the
 /// user when the tap is first opened, and blocks that call until the answer.
-pub struct CoreAudio {
+pub struct Devices {
     /// Returns the ID of an [`InputDevice`]. The meeting changes over when this does. The default input
     /// stands in while that one is not connected.
     pub microphone: Box<dyn Fn() -> Option<String> + Send>,
 }
 
-impl Inputs for CoreAudio {
+impl Inputs for Devices {
     fn current(&mut self, track: Track) -> Option<u64> {
         match track {
             Track::Microphone => {
@@ -241,7 +241,7 @@ impl Inputs for CoreAudio {
     }
 }
 
-impl CoreAudio {
+impl Devices {
     fn microphone(&self) -> Option<AudioObjectID> {
         let chosen = (self.microphone)().and_then(|id| find(&id));
         chosen.or_else(default_input)
