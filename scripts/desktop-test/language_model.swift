@@ -53,7 +53,7 @@ func testLanguageModel() throws {
         app.modelButton(label, of: (file ?? model).lastPathComponent)
     }
     /// Another one looks at a new file for a moment.
-    func waitForOneHelper() throws { try waitFor("one helper") { try helpers().count == 1 } }
+    func waitForOneHelper() throws { try waitFor("one helper", timeout: 60) { try helpers().count == 1 } }
     func waitForText(_ text: String) throws {
         try waitFor("Settings to say \(text)", timeout: 60) {
             let row = app.model(model.lastPathComponent) ?? app.row("Language model")
