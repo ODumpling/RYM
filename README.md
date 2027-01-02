@@ -105,7 +105,7 @@ curl -L --fail --create-dirs \
 
 A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. The model library in Settings has two ways:
 
-- Download one of the models that we picked. They are under the Apache 2.0 license, except the Llama models, which are under [the license of Meta](https://www.llama.com/license/). Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
+- Download one of the models that we picked. They are under the Apache 2.0 license, except DeepSeek R1, which is under the MIT license, and the Llama models, which are under [the license of Meta](https://www.llama.com/license/). GPT-OSS and DeepSeek R1 answer without their reasoning, so that none of it is in your text. Without it, they make more mistakes. Mistral 7B is old, and often adds remarks to a dictation or does what it says. Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
 - Add File… uses another chat model in the GGUF format that you already have, from where it is.
 
 What happens then:
@@ -406,7 +406,7 @@ It also needs the speaker model and the language model. It presses keys and play
 
 ## Known limits
 
-- English only.
+- English only, except with Whisper large-v3-turbo Chinese from the library, which is for Mandarin. English words in between can go missing, and numbers can come out as characters. Meeting summaries are made for English only. A Chinese model of your own still transcribes as English.
 - RYM needs about a second after it opens, and 8 to 12 s the first time. A dictation key that you press while the menu bar item still says "Starting…" records nothing. The app says so at the bottom of the screen, as soon as it has checked its permissions. `rym run` does not.
 - RYM finds a cut-off model file, but not one whose weights changed. Only the download has a checksum to compare.
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound.

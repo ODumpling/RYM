@@ -18,6 +18,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Result, ensure};
 use rym::mode::ModelChoice;
+use rym::transcribe::Language;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -256,7 +257,8 @@ struct ModelView {
     title: String,
     /// `None` for the user's own file.
     maker: Option<&'static str>,
-    english_only: bool,
+    /// The code of the only language that it is for, such as `en`.
+    only_language: Option<&'static str>,
     rating: Option<Rating>,
     /// Where it is, or will be.
     place: String,
@@ -680,7 +682,7 @@ fn describe(
     ModelView {
         title: entry.map_or_else(|| name(&path), |entry| entry.title.into()),
         maker: entry.map(|entry| entry.maker),
-        english_only: entry.is_some_and(|entry| entry.english_only),
+        only_language: entry.and_then(|entry| entry.only_language.map(Language::code)),
         rating: entry.and_then(|entry| entry.rating),
         place: display(&path),
         size: file
@@ -771,6 +773,14 @@ fn speech_menu(groups: &[Group]) -> SpeechMenu {
     }
 }
 
+/// The language to transcribe with the model at `path`.
+pub fn language(app: &AppHandle, path: &Path) -> Language {
+    let entry = app.state::<Library>().files.entry(path);
+    entry
+        .and_then(|entry| entry.only_language)
+        .unwrap_or_default()
+}
+
 pub fn name(path: &Path) -> String {
     path.file_name()
         .unwrap_or_default()
@@ -796,7 +806,7 @@ mod tests {
             path: title.into(),
             title: title.into(),
             maker: None,
-            english_only: false,
+            only_language: None,
             rating: None,
             place: String::new(),
             size: None,

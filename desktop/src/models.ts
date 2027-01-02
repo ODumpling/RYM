@@ -8,7 +8,8 @@ export type Model = {
   title: string;
   /** `null` for the user's own file. */
   maker: string | null;
-  englishOnly: boolean;
+  /** `null` if it is for more than one. */
+  onlyLanguage: "en" | "zh" | null;
   /** Each is 1 to 5. */
   rating: { speed: number; accuracy: number } | null;
   place: string;
