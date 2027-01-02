@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSAccessibilityPostNotificationWithUserInfo, NSApplication, NSAutoresizingMaskOptions,
     NSBackingStoreType, NSColor, NSEvent, NSFloatingWindowLevel, NSPanel, NSScreen,
     NSStatusWindowLevel, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
-    NSWindowStyleMask,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSPointInRect, NSRect, NSSize, NSString};
 use tauri::WebviewWindow;
@@ -148,6 +148,10 @@ impl Panel {
 
 pub fn mouse() -> NSPoint {
     NSEvent::mouseLocation()
+}
+
+pub fn voice_over() -> bool {
+    NSWorkspace::sharedWorkspace().isVoiceOverEnabled()
 }
 
 /// Asks VoiceOver to say `text`, also while another app is in front.

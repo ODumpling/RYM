@@ -4,7 +4,10 @@ import { useLive } from "../live";
 import { Recording } from "./Recording";
 
 /** Mirrors `Shown` in src-tauri/src/overlay.rs. */
-type Shown = { id: number; take: number | null; view: View; mode: string | null };
+type Shown = { id: number; take: number | null; view: View; mode: string | null; keys: Key[] };
+
+/** Mirrors `Key` in src-tauri/src/overlay/keys.rs. */
+type Key = "copy" | "dismiss";
 
 /** Mirrors `View` in src-tauri/src/overlay/takes.rs. */
 type View =
@@ -40,7 +43,7 @@ export function Overlay() {
   );
 }
 
-function Content({ take, view, mode }: Shown) {
+function Content({ take, view, mode, keys }: Shown) {
   switch (view.state) {
     case "hidden":
       return null;
@@ -76,12 +79,36 @@ function Content({ take, view, mode }: Shown) {
             <p>{view.detail}</p>
           </div>
           <div className="actions">
-            {view.canCopy && <button onClick={() => invoke("overlay_copy", { take })}>Copy</button>}
-            <button onClick={() => invoke("overlay_dismiss", { take })}>Dismiss</button>
+            {view.canCopy && (
+              <Button
+                name="Copy"
+                letter={keys.includes("copy") && "C"}
+                press={() => invoke("overlay_copy", { take })}
+              />
+            )}
+            <Button
+              name="Dismiss"
+              letter={keys.includes("dismiss") && "D"}
+              press={() => invoke("overlay_dismiss", { take })}
+            />
           </div>
         </div>
       );
   }
+}
+
+/** With the `letter` that presses it from any app, if that works. */
+function Button({ name, letter, press }: { name: string; letter: string | false; press: () => void }) {
+  return (
+    <button
+      aria-label={name}
+      aria-keyshortcuts={letter ? `Control+Shift+Meta+${letter}` : undefined}
+      onClick={press}
+    >
+      {name}
+      {letter && <kbd>⌃⇧⌘{letter}</kbd>}
+    </button>
+  );
 }
 
 /** Only the last lines have room. The first words move out at the top. */

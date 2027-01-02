@@ -168,6 +168,12 @@ button {
   font: inherit;
 }
 
+kbd {
+  display: block;
+  color: var(--secondary);
+  font: 11px/1.2 -apple-system, system-ui, sans-serif;
+}
+
 button:active {
   filter: brightness(0.9);
 }
