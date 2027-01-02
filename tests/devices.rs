@@ -129,11 +129,12 @@ fn a_meeting_hears_the_microphone_and_what_plays() {
 #[test]
 #[ignore = "needs the sound server of scripts/linux-sound-test.sh"]
 fn the_system_says_which_app_has_a_call() {
-    let run = |program: &str, file: &str| {
+    let run = |program: &str, device: &str, file: &str| {
         let mut command = Command::new(program);
         command.args([
             "--raw",
             "--property=application.process.binary=rym-test-call",
+            &format!("--device={device}"),
         ]);
         command.arg(file).spawn().unwrap()
     };
@@ -153,9 +154,9 @@ fn the_system_says_which_app_has_a_call() {
         panic!("it does not become {expected:?}");
     };
     wait(None);
-    let mut speaker = run("paplay", "/dev/zero");
+    let mut speaker = run("paplay", "room", "/dev/zero");
     wait(Some((false, true)));
-    let mut microphone = run("parecord", "/dev/null");
+    let mut microphone = run("parecord", "room.monitor", "/dev/null");
     wait(Some((true, true)));
     speaker.kill().unwrap();
     wait(Some((true, false)));

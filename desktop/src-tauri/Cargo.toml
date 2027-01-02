@@ -60,6 +60,7 @@ security-framework = { version = "3", default-features = false }
 # The versions of `gtk`, `reqwest` and `rustls` are those that Tauri and its updater use.
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus-secret-service = { version = "4", features = ["crypto-rust"] }
+ctrlc = { version = "3.5", features = ["termination"] }
 gtk = "0.19"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }

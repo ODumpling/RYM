@@ -15,7 +15,7 @@ if [ -z "${APP:-}" ]; then
   (cd desktop && npm run --silent tauri -- build --no-bundle)
   APP=$PWD/target/release
 fi
-app=$(realpath "$APP")
+programs=$(realpath "$APP")
 
 . "$here/desktop.sh"
 swaymsg output HEADLESS-1 resolution 1280x900 > /dev/null
@@ -34,7 +34,7 @@ until_ok has_tray
 
 start_app() {
   : > "$work/icons"
-  "$app/rym-desktop" > "$work/log" 2>&1 3>&- &
+  "$programs/rym-desktop" > "$work/log" 2>&1 3>&- &
   rym=$!
   cleanup+=("kill $rym")
   until_ok test -s "$work/icons"
@@ -47,7 +47,7 @@ quit_app() {
   gone() { ! kill -0 "$rym"; }
   until_ok gone
   wait "$rym" || fail "did not quit cleanly"
-  ! pgrep -f "^$app/rym-" > /dev/null || fail "a helper still runs"
+  ! pgrep -f "^$programs/rym-" > /dev/null || fail "a helper still runs"
 }
 windows() { swaymsg -t get_tree | jq -r '.. | select(.app_id? == "rym-desktop") | .name'; }
 has_window() { windows | grep -qx "$1"; }
@@ -72,7 +72,7 @@ echo "ok: the first start shows the window, and an icon with a menu"
 
 swaymsg '[app_id=rym-desktop] kill' > /dev/null
 until_ok no_windows
-"$app/rym-desktop" 2> /dev/null 3>&-
+"$programs/rym-desktop" 2> /dev/null 3>&-
 until_ok has_window RYM
 echo "ok: RYM goes on without its window, and a second start shows it again"
 quit_app
@@ -86,6 +86,7 @@ start_app
 until_ok logged ready 1
 no_windows || fail "shows a window although nothing is missing"
 open python3 "$here/field.py" 4 empty 3>&-
+wl-copy "copied before" 3>&-
 sleep 0.5; below "$work/empty.ppm"
 press $CONTROL
 paplay "$fixture" 3>&- & speech=$!
@@ -99,6 +100,12 @@ heard() { [[ $(title) == *"updated budget to Sarah"* ]]; }
 until_ok heard
 until_ok no_panel
 echo "ok: dictates into another app, and shows the overlay meanwhile"
+has_copied() { [[ $(wl-paste --no-newline) == $1 ]]; }
+until_ok has_copied "copied before"
+click "Copy Last Transcript"
+until_ok has_copied "*updated budget to Sarah*"
+no_windows || fail "the clipboard opened a window"
+echo "ok: gives the clipboard back, and copies the transcript"
 
 click "Start Meeting"
 until_ok offers "Stop Meeting"
@@ -106,6 +113,12 @@ until_ok panel
 ready || fail "the window of the meeting took the focus"
 paplay "$fixture" 3>&-
 picture meeting
+read -r left top width _ < <(panel)
+# At its heading. `below` starts at 600.
+python3 "$here/drag.py" 1280 900 $((left + width / 2)) $((top + 600 + 20)) -300 0 3>&-
+has_moved() { local now; read -r now _ < <(panel) && [ $((left - now)) -ge 295 ] && [ $((left - now)) -le 305 ]; }
+until_ok has_moved
+echo "ok: the window of the meeting moves with the mouse"
 click "Stop Meeting"
 until_ok no_panel
 text() {
@@ -123,4 +136,13 @@ sleep 1; picture meetings
 echo "ok: records a meeting and transcribes it: $(text | tail -n 1)"
 
 quit_app
+start_app
+until_ok logged ready 1
+is_muted() { pactl get-sink-mute room | grep -q yes; }
+press $CONTROL
+until_ok is_muted
+kill "$rym"; wait "$rym" || true
+release $CONTROL
+! is_muted || fail "the sound is still muted"
+echo "ok: the end of the session ends RYM, and a dictation with its mute"
 echo PASS

@@ -7,7 +7,6 @@ use anyhow::{Result, ensure};
 
 #[cfg_attr(target_os = "linux", path = "sandbox/linux.rs")]
 #[cfg_attr(target_os = "macos", path = "sandbox/macos.rs")]
-#[cfg_attr(windows, path = "sandbox/windows.rs")]
 mod system;
 
 /// Denies the network, other programs, and writing files. Call it before there are other threads. Fails

@@ -65,9 +65,11 @@ use crate::updates::Updates;
 use crate::vocabulary::Vocabulary;
 
 fn main() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    rym::paste::hold_clipboard();
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(permissions::ARGUMENT) {
-        return permissions::answer(args.next());
+        return permissions::answer(args);
     }
     let Some(_lock) = claim_instance()? else {
         eprintln!("RYM is already running");

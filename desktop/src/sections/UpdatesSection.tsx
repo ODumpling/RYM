@@ -5,7 +5,6 @@ import { formatSize } from "../models";
 /** Mirrors `View` in src-tauri/src/updates.rs. */
 export type Updates = {
   version: string;
-  /** Whether RYM can look for a new version and install it. */
   canUpdate: boolean;
   automatic: boolean;
   work:

@@ -349,44 +349,54 @@ mod tests {
         }
     }
 
-    /// Mail, TextEdit, and something without an ID, with the reason for that.
+    struct Installed {
+        mail: PathBuf,
+        editor: PathBuf,
+        refused: PathBuf,
+        problem: &'static str,
+    }
+
     #[cfg(target_os = "macos")]
-    fn installed(data: &Path) -> ([PathBuf; 2], PathBuf, &'static str) {
+    fn installed(data: &Path) -> Installed {
         let nameless = data.join("Nameless.app");
         fs::create_dir(&nameless).unwrap();
-        (
-            ["Mail", "TextEdit"].map(|name| format!("/System/Applications/{name}.app").into()),
-            nameless,
-            "Nameless has no bundle identifier, so RYM cannot recognize it.",
-        )
+        Installed {
+            mail: "/System/Applications/Mail.app".into(),
+            editor: "/System/Applications/TextEdit.app".into(),
+            refused: nameless,
+            problem: "Nameless has no bundle identifier, so RYM cannot recognize it.",
+        }
     }
 
     #[cfg(target_os = "linux")]
-    fn installed(data: &Path) -> ([PathBuf; 2], PathBuf, &'static str) {
-        let apps = [(MAIL, "Mail"), (EDITOR, "TextEdit")].map(|(id, name)| {
+    fn installed(data: &Path) -> Installed {
+        let [mail, editor] = [(MAIL, "Mail"), (EDITOR, "TextEdit")].map(|(id, name)| {
             let path = data.join(format!("{id}.desktop"));
             fs::write(&path, format!("[Desktop Entry]\nName={name}\n")).unwrap();
             path
         });
-        (
-            apps,
-            data.join("Gone.desktop"),
-            "RYM cannot read the file of Gone: No such file or directory (os error 2).",
-        )
+        Installed {
+            mail,
+            editor,
+            refused: data.join("Gone.desktop"),
+            problem: "RYM cannot read the file of Gone: No such file or directory (os error 2).",
+        }
     }
 
     #[test]
     fn rules_are_made_from_installed_apps_and_survive_a_restart() {
         let data = Data::new("apps-rules");
-        let ([mail, editor], nameless, problem) = installed(&data.0);
+        let Installed {
+            mail,
+            editor,
+            refused,
+            problem,
+        } = installed(&data.0);
         let apps = data.load();
         assert_eq!(*apps.rules(), []);
         apps.change(|rules| add(rules, &mail, "email")).unwrap();
         apps.change(|rules| add(rules, &editor, PLAIN)).unwrap();
-        for (path, problem) in [
-            (&mail, "Mail is already in the list."),
-            (&nameless, problem),
-        ] {
+        for (path, problem) in [(&mail, "Mail is already in the list."), (&refused, problem)] {
             let refused = apps.change(|rules| add(rules, path, PLAIN));
             assert_eq!(refused.unwrap_err(), problem);
         }

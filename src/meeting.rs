@@ -23,7 +23,9 @@ use self::stuck::{Verdict, Watch};
 use self::timeline::{Piece, Timeline};
 use crate::audio::Clip;
 use crate::engine::caught;
-pub use crate::platform::devices::{Devices, ask_for_system_audio, audio_users};
+#[cfg(target_os = "macos")]
+pub use crate::platform::devices::ask_for_system_audio;
+pub use crate::platform::devices::{Devices, audio_users};
 
 /// An app that uses sound now, or a part of one.
 #[derive(Clone, Debug, PartialEq, Eq)]

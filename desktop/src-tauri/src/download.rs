@@ -349,7 +349,7 @@ pub mod tests {
         }
     }
 
-    /// Only root can make one.
+    /// Mounting a disk needs root.
     #[cfg(target_os = "linux")]
     impl Disk {
         fn new() -> Self {

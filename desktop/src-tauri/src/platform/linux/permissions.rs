@@ -19,7 +19,7 @@ pub fn access(permission: Permission) -> Access {
         Permission::Accessibility if paste::ensure_access().is_ok() => Access::Allowed,
         Permission::Accessibility => Access::Denied,
         Permission::InputMonitoring if hotkey::ensure_access().is_ok() => Access::Allowed,
-        // The user is in the group already. That counts once they log in again.
+        // A process gets its groups at login.
         Permission::InputMonitoring if is_in_group() => Access::Denied,
         Permission::InputMonitoring => Access::NotAsked,
     }
@@ -42,7 +42,7 @@ pub fn request(permission: Permission) {
         .status();
 }
 
-/// There are no settings to open. The window says what to do.
+/// Linux has no settings for this.
 pub fn open(_: Permission) -> io::Result<()> {
     Ok(())
 }

@@ -10,7 +10,10 @@ type Grant = { permission: Permission; access: "allowed" | "denied" | "notAsked"
 /** At Home while something is missing, and in Settings. */
 export function PermissionsSection() {
   const heading = useId();
-  const grants = (useLive<Grant[]>("permissions") ?? []).filter(({ permission }) => about[permission]);
+  const grants = (useLive<Grant[]>("permissions") ?? []).flatMap((grant) => {
+    const about = (isMac ? onMac : onLinux)[grant.permission];
+    return about ? [{ ...grant, about }] : [];
+  });
   // Meetings go on without the system audio.
   const missing = grants.filter(
     ({ permission, access }) => permission !== "systemAudio" && access !== "allowed",
@@ -64,15 +67,16 @@ const onMac: Record<Permission, About> = {
   },
 };
 
-/** Linux lets every program record. What the others mean there is in src-tauri/src/platform/linux. */
+/** Linux lets every program record, so the other two are missing. */
 const onLinux: Partial<Record<Permission, About>> = {
   inputMonitoring: {
     name: "Keyboard",
     purpose:
       "To notice the dictation key while you use other apps, and to press the keys that paste. Linux " +
       "allows this to members of the group “input”. Every program that you run can then see what you " +
-      "type, not only RYM. RYM does not keep it.",
-    denied: "You are in the group now. Log out and in again, so that it counts.",
+      "type, not only RYM. RYM does not keep it. If no window asks for your password, run “sudo usermod " +
+      "-aG input $USER” in a terminal.",
+    denied: "You are in the group now. Restart the computer, so that it counts.",
   },
   accessibility: {
     name: "Desktop",
@@ -83,11 +87,9 @@ const onLinux: Partial<Record<Permission, About>> = {
   },
 };
 
-const about: Partial<Record<Permission, About>> = isMac ? onMac : onLinux;
-
 /** `waits`: macOS cannot ask for this one yet. */
-function Row({ permission, access, waits }: Grant & { waits: boolean }) {
-  const { name, purpose, denied } = about[permission]!;
+function Row({ permission, access, about, waits }: Grant & { about: About; waits: boolean }) {
+  const { name, purpose, denied } = about;
   const button = (label: string, command: string) => (
     <button aria-label={`${label} (${name})`} onClick={() => invoke(command, { permission })}>
       {label}

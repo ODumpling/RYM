@@ -3662,6 +3662,7 @@ dependencies = [
  "anyhow",
  "block2",
  "core-foundation",
+ "ctrlc",
  "dbus-secret-service",
  "dispatch2",
  "gtk",

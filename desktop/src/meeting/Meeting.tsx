@@ -3,6 +3,7 @@ import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useR
 import { saved, useArchive } from "../archive";
 import { type Source, useMeeting } from "../meeting";
 import { clock, loudness } from "../sound";
+import { isMac } from "../system";
 
 /** Mirrors `Sound` in src-tauri/src/meeting.rs. */
 type Sound = { seconds: number; microphone: number; system: number };
@@ -39,7 +40,7 @@ export function Meeting() {
   const paused = meeting!.stage === "paused";
   const [microphone, system] = sources;
   return (
-    <div className="box meeting" ref={box} onPointerDown={hold} onPointerMove={drag}>
+    <div className="box meeting" ref={box} onPointerDown={hold} onPointerMove={drag} onPointerUp={drop}>
       <header>
         <span className="dot" data-on={!paused || undefined} aria-hidden="true" />
         <h1 role="status">{paused ? "Meeting paused" : "Recording a meeting"}</h1>
@@ -88,15 +89,27 @@ function Row({ source, peak }: { source: Source; peak: number }) {
   );
 }
 
+/** Where on the window the mouse took it. */
+const grip = { x: 0, y: 0 };
+
 function hold(event: PointerEvent<HTMLDivElement>) {
   if (!(event.target as Element).closest("button")) {
     event.currentTarget.setPointerCapture(event.pointerId);
+    grip.x = event.clientX;
+    grip.y = event.clientY;
   }
 }
 
 /** Moves the window with the mouse, because it has no title bar. */
 function drag(event: PointerEvent<HTMLDivElement>) {
-  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+  if (isMac && event.currentTarget.hasPointerCapture(event.pointerId)) {
     void invoke("meeting_shifted", { right: event.movementX, down: event.movementY });
+  }
+}
+
+/** While a window moves, Wayland desktops disagree on where the mouse is on it. So there it moves at the end. */
+function drop(event: PointerEvent<HTMLDivElement>) {
+  if (!isMac && event.currentTarget.hasPointerCapture(event.pointerId)) {
+    void invoke("meeting_shifted", { right: event.clientX - grip.x, down: event.clientY - grip.y });
   }
 }

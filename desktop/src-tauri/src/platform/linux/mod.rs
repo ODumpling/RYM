@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use tauri::image::Image;
 use tauri::tray::TrayIcon;
-use tauri::{App, AppHandle, Builder, Manager, RunEvent, Theme, WebviewWindow, Wry};
+use tauri::{App, Builder, RunEvent, WebviewWindow, Wry};
 
 pub mod files;
 pub mod front;
@@ -30,9 +30,15 @@ pub fn prepare(builder: Builder<Wry>) -> Builder<Wry> {
     builder
 }
 
-pub fn launched(_: &mut App) {}
+/// Ends RYM in the usual way when the session ends, so that it unmutes what it muted.
+pub fn launched(app: &mut App) {
+    let app = app.handle().clone();
+    if let Err(error) = ctrlc::set_handler(move || app.exit(0)) {
+        eprintln!("cannot notice the end of the session: {error}");
+    }
+}
 
-/// Whether the user opened the app that runs already. See [`on_second_launch`] instead.
+/// Never on Linux, where a second launch connects to the socket.
 pub fn is_reopen(_: &RunEvent) -> bool {
     false
 }
@@ -49,7 +55,7 @@ pub fn wake(data_dir: &Path) -> io::Result<()> {
 /// Calls back each time that the user opens the app again. Only for the app that has the lock.
 pub fn on_second_launch(data_dir: &Path, opened: impl Fn() + Send + 'static) -> Result<()> {
     let path = socket(data_dir);
-    // An app that did not end well left it there.
+    // It stays on the disk after RYM quits, and then `bind` fails.
     let _ = std::fs::remove_file(&path);
     let launches = UnixListener::bind(path).context("cannot notice a second launch")?;
     thread::spawn(move || {
@@ -59,8 +65,11 @@ pub fn on_second_launch(data_dir: &Path, opened: impl Fn() + Send + 'static) -> 
     Ok(())
 }
 
-/// Brings a window to the front.
 pub fn show(window: &WebviewWindow) -> Result<()> {
+    // Hyprland does not bring a window to the workspace in use, but it puts a new one there.
+    if window.is_visible()? && !window.is_focused()? {
+        window.hide()?;
+    }
     window.show()?;
     window.set_focus()?;
     Ok(())
@@ -83,17 +92,14 @@ pub fn finish_tray(_: &TrayIcon) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Linux does not color the icon to fit the panel that it is on, so this does. `icon` is black.
-pub fn set_tray_icon(app: &AppHandle, tray: &TrayIcon, icon: Image<'static>) -> tauri::Result<()> {
-    let mut windows = app.webview_windows().into_values();
-    let theme = windows.next().and_then(|window| window.theme().ok());
-    if theme == Some(Theme::Light) {
-        return tray.set_icon(Some(icon));
-    }
-    let mut pixels = icon.rgba().to_vec();
+/// Linux does not color the icon to fit the panel that it is on, nor say what color that has. This gray
+/// can be seen on a dark one and on a light one.
+pub fn set_tray_icon(tray: &TrayIcon, black_icon: Image<'static>) -> tauri::Result<()> {
+    const GRAY: u8 = 128;
+    let mut pixels = black_icon.rgba().to_vec();
     for [red, green, blue, _] in pixels.as_chunks_mut().0 {
-        (*red, *green, *blue) = (!*red, !*green, !*blue);
+        (*red, *green, *blue) = (GRAY, GRAY, GRAY);
     }
-    let icon = Image::new_owned(pixels, icon.width(), icon.height());
+    let icon = Image::new_owned(pixels, black_icon.width(), black_icon.height());
     tray.set_icon(Some(icon))
 }

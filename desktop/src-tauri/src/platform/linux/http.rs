@@ -10,20 +10,17 @@ use tauri::async_runtime::{self, JoinHandle};
 
 use crate::cloud::http::{Failure, Reply};
 
-/// Dropping it closes the connection.
 pub struct Request {
-    ready: Option<Ready>,
-    running: Option<JoinHandle<()>>,
-}
-
-struct Ready {
     client: Client,
     request: reqwest::Request,
     done: Sender<Result<Reply, Failure>>,
 }
 
+/// Dropping it closes the connection.
+pub struct Running(JoinHandle<()>);
+
 impl Request {
-    /// A `POST` with the JSON, or a `GET` without one. Nothing is sent before `start`.
+    /// Nothing is sent before `start`.
     pub fn new(
         url: &str,
         headers: &[(&str, &str)],
@@ -31,8 +28,8 @@ impl Request {
         patience: Duration,
         done: Sender<Result<Reply, Failure>>,
     ) -> Option<Self> {
-        // The updater has the same one, and only the first counts.
-        #[expect(deprecated)]
+        // `reqwest` has none of its own here. From the second request on, one is installed already.
+        #[expect(deprecated, reason = "the updater of Tauri uses it too")]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .user_agent("RYM")
@@ -54,42 +51,29 @@ impl Request {
             request.header(*name, *value)
         });
         Some(Self {
-            ready: Some(Ready {
-                client,
-                request: request.build().ok()?,
-                done,
-            }),
-            running: None,
+            client,
+            request: request.build().ok()?,
+            done,
         })
     }
 
-    pub fn start(&mut self) {
-        let Some(Ready {
-            client,
-            request,
-            done,
-        }) = self.ready.take()
-        else {
-            return;
-        };
-        self.running = Some(async_runtime::spawn(async move {
+    pub fn start(self) -> Running {
+        Running(async_runtime::spawn(async move {
             let reply = async {
-                let reply = client.execute(request).await?;
+                let reply = self.client.execute(self.request).await?;
                 Ok(Reply {
                     status: reply.status().as_u16(),
                     body: reply.bytes().await?.into(),
                 })
             };
-            let _ = done.send(reply.await.map_err(failure));
-        }));
+            let _ = self.done.send(reply.await.map_err(failure));
+        }))
     }
 }
 
-impl Drop for Request {
+impl Drop for Running {
     fn drop(&mut self) {
-        if let Some(running) = &self.running {
-            running.abort();
-        }
+        self.0.abort();
     }
 }
 
@@ -105,9 +89,8 @@ fn failure(error: reqwest::Error) -> Failure {
     }
 }
 
-/// Whether TLS is the reason, or the reason of that, and so on.
 fn is_tls(error: &(dyn Error + 'static)) -> bool {
-    // An error of input and output can hold that of TLS, and has it in no other way.
+    // `io::Error::source` skips the error that it wraps.
     let inner = error.downcast_ref::<std::io::Error>();
     let inner = inner.and_then(|error| error.get_ref());
     error.is::<rustls::Error>()

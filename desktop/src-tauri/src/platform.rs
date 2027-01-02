@@ -3,7 +3,6 @@
 
 #[cfg_attr(target_os = "linux", path = "platform/linux/mod.rs")]
 #[cfg_attr(target_os = "macos", path = "platform/macos/mod.rs")]
-#[cfg_attr(windows, path = "platform/windows/mod.rs")]
 mod system;
 
 pub use self::system::*;

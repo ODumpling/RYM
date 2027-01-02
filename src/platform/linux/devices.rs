@@ -36,13 +36,7 @@ pub struct Devices {
 struct Found {
     /// Another one each time that it is connected.
     index: u32,
-    /// For the user.
     name: String,
-}
-
-/// Linux asks nobody.
-pub fn ask_for_system_audio() -> Result<()> {
-    Ok(())
 }
 
 impl Inputs for Devices {
@@ -145,7 +139,7 @@ struct Recording(UnixStream);
 impl Recording {
     fn start(mut pulse: Pulse, source: u32, sink: Sink) -> Result<Self> {
         let piece = (PIECE.as_secs_f64() * f64::from(RATE)) as u32 * size_of::<f32>() as u32;
-        let stream: CreateRecordStreamReply =
+        let _: CreateRecordStreamReply =
             pulse.ask(Command::CreateRecordStream(RecordStreamParams {
                 sample_spec: SampleSpec {
                     format: SampleFormat::Float32Le,
@@ -168,10 +162,6 @@ impl Recording {
                 props: Props::new(),
                 ..RecordStreamParams::default()
             }))?;
-        ensure!(
-            stream.sample_spec.format == SampleFormat::Float32Le,
-            "the sound has an unknown format"
-        );
         let (mut socket, version) = pulse.into_parts()?;
         let recording = Self(socket.get_ref().try_clone()?);
         thread::Builder::new()
@@ -180,7 +170,7 @@ impl Recording {
                 let mut clock = Clock::default();
                 // An error is the end of the stream. The meeting notices that no more sound comes.
                 while let Ok(samples) = read(&mut socket, version) {
-                    if !samples.is_empty() {
+                    if let Some(samples) = samples {
                         sink.hear(clock.place(HostTime::now(), samples.len()), samples);
                     }
                 }
@@ -195,8 +185,8 @@ impl Drop for Recording {
     }
 }
 
-/// The next piece of sound. Empty for a message that is none.
-fn read(socket: &mut std::io::BufReader<UnixStream>, version: u16) -> Result<Vec<f32>> {
+/// The next piece of sound, or `None` for another message.
+fn read(socket: &mut std::io::BufReader<UnixStream>, version: u16) -> Result<Option<Vec<f32>>> {
     const COMMAND: u32 = u32::MAX;
     let mut head = [0; protocol::DESCRIPTOR_SIZE];
     socket.read_exact(&mut head)?;
@@ -210,12 +200,13 @@ fn read(socket: &mut std::io::BufReader<UnixStream>, version: u16) -> Result<Vec
     socket.read_exact(&mut body)?;
     if about.channel != COMMAND {
         let (samples, _) = body.as_chunks();
-        return Ok(samples.iter().copied().map(f32::from_le_bytes).collect());
+        let samples = samples.iter().copied().map(f32::from_le_bytes);
+        return Ok(Some(samples.collect()));
     }
     let message = [&head[..], &body].concat();
     match protocol::read_command_message(&mut &message[..], version)?.1 {
         Command::RecordStreamKilled(_) => bail!("the input is gone"),
-        _ => Ok(Vec::new()),
+        _ => Ok(None),
     }
 }
 
@@ -255,15 +246,17 @@ mod tests {
     use super::*;
     use crate::meeting::JITTER;
 
-    const PIECE: usize = RATE as usize / 50;
-    /// Of a piece, in nanoseconds.
-    const LENGTH: u64 = 20_000_000;
+    const PIECE_SAMPLES: usize = RATE as usize / 50;
+    const PIECE_NANOS: u64 = 20_000_000;
 
     /// The starts of pieces that arrive at these times.
     fn place(arrivals: impl Iterator<Item = u64>) -> Vec<u64> {
         let mut clock = Clock::default();
         arrivals
-            .map(|at| clock.place(HostTime(1_000_000_000 + at), PIECE).0 - 1_000_000_000 + LENGTH)
+            .map(|at| {
+                clock.place(HostTime(1_000_000_000 + at), PIECE_SAMPLES).0 - 1_000_000_000
+                    + PIECE_NANOS
+            })
             .collect()
     }
 
@@ -271,26 +264,26 @@ mod tests {
     fn largest_gap(starts: &[u64]) -> Duration {
         let gaps = starts
             .windows(2)
-            .map(|two| (two[0] + LENGTH).abs_diff(two[1]));
+            .map(|two| (two[0] + PIECE_NANOS).abs_diff(two[1]));
         Duration::from_nanos(gaps.max().unwrap())
     }
 
     #[test]
     fn late_pieces_leave_no_gap() {
         // Every tenth comes 60 ms late, and those after it at once.
-        let late = |piece: u64| 60_000_000_u64.saturating_sub(piece % 10 * LENGTH);
-        let starts = place((1..1000).map(|piece| piece * LENGTH + late(piece)));
+        let late = |piece: u64| 60_000_000_u64.saturating_sub(piece % 10 * PIECE_NANOS);
+        let starts = place((1..1000).map(|piece| piece * PIECE_NANOS + late(piece)));
         assert!(largest_gap(&starts) < JITTER);
     }
 
     #[test]
     fn the_count_follows_a_device_that_runs_slower() {
         // By 200 in a million, more than any real one.
-        let arrival = |piece: u64| piece * (LENGTH + LENGTH / 5000);
-        // Ten minutes.
-        let starts = place((1..30_000).map(arrival));
+        let arrival = |piece: u64| piece * (PIECE_NANOS + PIECE_NANOS / 5000);
+        const TEN_MINUTES: u64 = 30_000;
+        let starts = place((1..TEN_MINUTES).map(arrival));
         assert!(largest_gap(&starts) < JITTER);
-        let off = starts.last().unwrap().abs_diff(arrival(29_999));
+        let off = starts.last().unwrap().abs_diff(arrival(TEN_MINUTES - 1));
         assert!(Duration::from_nanos(off) < JITTER, "{off} ns off");
     }
 

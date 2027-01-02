@@ -2,6 +2,9 @@
 # It comes from the kernel, so every desktop would get its keys. A rule for udev, which is removed at the
 # end, makes them ignore it, and lets this user read it. Needs sudo.
 
+# It reads every keyboard by itself, also this one.
+! pgrep -u "$UID" -f '(^|/)(rym run|rym-desktop)( |$)' > /dev/null || fail "RYM is running and would dictate too. Quit it first."
+
 rule=/run/udev/rules.d/99-rym-test.rules
 sudo mkdir -p /run/udev/rules.d
 echo "SUBSYSTEM==\"input\", ATTRS{name}==\"rym-test-keyboard\", ENV{LIBINPUT_IGNORE_DEVICE}=\"1\", OWNER=\"$USER\"" |

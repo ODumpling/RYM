@@ -33,9 +33,10 @@ pub fn save(service: &str, account: &str, secret: &[u8]) -> Result<()> {
         let keyring = connect()?;
         // If there is none yet, the keyring asks the user for its password. The collection `session` would
         // lose the key at the next logout.
-        let collection = keyring
-            .get_default_collection()
-            .or_else(|_| keyring.create_collection("Default", "default"))?;
+        let collection = match keyring.get_default_collection() {
+            Err(Error::NoResult) => keyring.create_collection("Default", "default")?,
+            found => found?,
+        };
         collection.unlock()?;
         let attributes = attributes(service, account);
         collection.create_item(service, attributes, secret, true, "text/plain")?;

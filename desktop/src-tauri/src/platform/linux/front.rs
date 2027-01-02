@@ -16,7 +16,6 @@ pub fn in_front() -> Option<String> {
     Some(target::app()?.to_lowercase())
 }
 
-/// The app that gets what is typed, which is the same.
 pub fn with_keyboard() -> Option<String> {
     in_front()
 }

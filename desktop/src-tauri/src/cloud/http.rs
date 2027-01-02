@@ -40,14 +40,12 @@ pub fn send(
 ) -> Result<Reply, Failure> {
     let deadline = Instant::now() + patience;
     let (done, reply) = channel();
-    // Dropping it closes the connection.
-    let mut request =
-        Request::new(url, headers, json, patience, done).ok_or(Failure::Unreachable)?;
+    let request = Request::new(url, headers, json, patience, done).ok_or(Failure::Unreachable)?;
     // The first request of an app can take the system tens of milliseconds to prepare.
     if !may_send() || cancelled() {
         return Err(Failure::Cancelled);
     }
-    request.start();
+    let _running = request.start();
     loop {
         match reply.recv_timeout(PATIENCE) {
             Ok(reply) => return reply,

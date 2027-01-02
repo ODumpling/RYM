@@ -345,14 +345,14 @@ They need a desktop with the protocols of wlroots, such as Hyprland or Sway. The
 
    ```sh
    # Arch
-   sudo pacman -S --needed cmake clang pkgconf alsa-lib dbus webkit2gtk-4.1 gtk-layer-shell libayatana-appindicator
+   sudo pacman -S --needed curl cmake clang pkgconf alsa-lib dbus webkit2gtk-4.1 gtk-layer-shell libayatana-appindicator
    # Ubuntu
-   sudo apt install cmake clang pkg-config libasound2-dev libclang-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev libayatana-appindicator3-1
+   sudo apt install curl cmake clang pkg-config libasound2-dev libclang-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev libayatana-appindicator3-1
    ```
 
 2. Run `scripts/install-linux.sh`. It builds the app and installs it in `~/.local`, for you alone. Run it again to update, or with `--remove` to remove the app.
 3. Open RYM from your app launcher, and get a speech model. RYM does not use a GPU on Linux yet, so take a small one. On an Intel i5-6500T with 4 cores, a 4.8 s clip took about 50 s with `ggml-large-v3-turbo-q5_0.bin` and 2.4 s with `ggml-base.en.bin`.
-4. Choose Allow at Keyboard, then log out and in. This adds you to the group `input`, as `sudo usermod -aG input $USER` does. Wayland tells an app nothing about keys outside its windows, so RYM reads them from the kernel. Every program that you run can then do that too, and see what you type.
+4. Choose Allow at Keyboard, then restart the computer. This adds you to the group `input`, as `sudo usermod -aG input $USER` does. Wayland tells an app nothing about keys outside its windows, so RYM reads them from the kernel. Every program that you run can then do that too, and see what you type.
 5. Hold Right Control to dictate.
 
 For the command-line tool alone, `cargo build --release` needs neither Node nor WebKitGTK and gtk-layer-shell.
@@ -364,6 +364,7 @@ What is different from a Mac:
 - An X11 app that runs on Wayland gets the text beside the selected text, not in its place.
 - The menu of RYM is in the tray of your bar. Without a tray, open RYM again to get its window.
 - The app does not update itself.
+- The window of a meeting moves once you let go of it.
 - The API key for Anthropic is in the keyring of your desktop, such as GNOME Keyring or KWallet. Without one, RYM cannot save a key.
 - RYM can [record calls by itself](#record-calls-automatically) in Slack and in teams-for-linux, because Microsoft has no Teams for Linux.
 - A mode can read what you copied last, but not what is selected.

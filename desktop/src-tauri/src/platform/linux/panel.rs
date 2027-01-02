@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::ffi::{CString, c_char, c_int};
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::Result;
 use gtk::cairo::Region;
@@ -17,9 +18,7 @@ use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::platform::{Mouse, Place};
 
-/// Between a panel at the bottom and the edge of the screen, or a bar there.
-const MARGIN: i32 = 24;
-/// The same for a panel in the corner.
+const BOTTOM_MARGIN: i32 = 24;
 const CORNER_MARGIN: i32 = 12;
 
 // The protocol of Wayland for what belongs to the desktop, such as bars. A usual window could not choose
@@ -35,14 +34,13 @@ unsafe extern "C" {
     fn gtk_layer_set_keyboard_mode(window: *mut ffi::GtkWindow, mode: c_int);
 }
 
-const LAYER_TOP: c_int = 2;
 const LAYER_OVERLAY: c_int = 3;
 const RIGHT: c_int = 1;
 const BOTTOM: c_int = 3;
 const NO_KEYBOARD: c_int = 0;
 
 /// Use it on the main thread.
-pub struct Panel(ThreadGuard<Inner>);
+pub struct Panel(ThreadGuard<Rc<Inner>>);
 
 struct Inner {
     window: gtk::Window,
@@ -51,6 +49,7 @@ struct Inner {
     place: Place,
     /// How far the user moved it, right and down.
     moved: Cell<(f64, f64)>,
+    is_wanted: Cell<bool>,
     /// Where the mouse is, if it is on the panel.
     mouse: Rc<Cell<Option<(f64, f64)>>>,
 }
@@ -88,28 +87,18 @@ impl Panel {
         window.resize(width, height);
         let nowhere = Region::create();
         window.input_shape_combine_region((!clickable).then_some(&nowhere));
-        self.put();
+        self.inner().put();
+        self.inner().is_wanted.set(true);
         window.show();
     }
 
     /// Follows the mouse, right and down. It stays there the next time.
     pub fn shift(&self, right: f64, down: f64) {
-        let moved = &self.inner().moved;
-        moved.set((moved.get().0 + right, moved.get().1 + down));
-        self.put();
-    }
-
-    fn put(&self) {
-        let inner = self.inner();
-        if !inner.layered || inner.place == Place::Bottom {
-            return;
-        }
-        let (right, down) = inner.moved.get();
-        inner.margin(RIGHT, CORNER_MARGIN - right.round() as i32);
-        inner.margin(BOTTOM, CORNER_MARGIN - down.round() as i32);
+        self.inner().shift(right, down);
     }
 
     pub fn hide(&self) {
+        self.inner().is_wanted.set(false);
         self.inner().window.hide();
         self.inner().mouse.set(None);
     }
@@ -126,7 +115,7 @@ impl Panel {
 impl Inner {
     /// Moves the web page of the hidden `window` into a new one, because Tauri has made that one a usual
     /// window already.
-    fn adopt(old: &WebviewWindow, title: &str, place: Place) -> Result<Self> {
+    fn adopt(old: &WebviewWindow, title: &str, place: Place) -> Result<Rc<Self>> {
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
         window.set_title(title);
         window.set_decorated(false);
@@ -136,15 +125,17 @@ impl Inner {
         window.set_visual(screen.and_then(|screen| screen.rgba_visual()).as_ref());
         // SAFETY: GTK runs, or there would be no window.
         let layered = unsafe { gtk_layer_is_supported() } != 0;
-        let inner = Self {
+        let inner = Rc::new(Self {
             window,
             layered,
             place,
             moved: Cell::default(),
+            is_wanted: Cell::default(),
             mouse: Rc::default(),
-        };
+        });
         if layered {
             inner.layer(title)?;
+            inner.follow_screens();
         } else {
             inner.window.set_keep_above(true);
             inner
@@ -180,25 +171,82 @@ impl Inner {
     fn layer(&self, title: &str) -> Result<()> {
         let name = CString::new(title)?;
         let window = self.pointer();
-        let (layer, edges) = match self.place {
+        let edges = match self.place {
             // Without the left or the right edge, it is in the middle.
-            Place::Bottom => (LAYER_OVERLAY, &[BOTTOM][..]),
-            Place::Corner => (LAYER_TOP, &[BOTTOM, RIGHT][..]),
+            Place::Bottom => &[BOTTOM][..],
+            Place::Corner => &[BOTTOM, RIGHT][..],
         };
         // SAFETY: the window is alive and not shown yet, and the name is copied.
         unsafe {
             gtk_layer_init_for_window(window);
             gtk_layer_set_namespace(window, name.as_ptr());
-            gtk_layer_set_layer(window, layer);
+            gtk_layer_set_layer(window, LAYER_OVERLAY);
             gtk_layer_set_keyboard_mode(window, NO_KEYBOARD);
             for edge in edges {
                 gtk_layer_set_anchor(window, *edge, 1);
             }
         }
         if self.place == Place::Bottom {
-            self.margin(BOTTOM, MARGIN);
+            self.margin(BOTTOM, BOTTOM_MARGIN);
         }
         Ok(())
+    }
+
+    fn follow_screens(self: &Rc<Self>) {
+        let inner = self.clone();
+        // The desktop closes a panel whose screen is gone. Before version 0.10, gtk-layer-shell then
+        // destroys the window, unless this stops it.
+        self.window.connect_delete_event(move |window, _| {
+            window.hide();
+            let inner = inner.clone();
+            // Not at once, because there can be no other screen for a moment.
+            glib::timeout_add_local_once(Duration::from_secs(1), move || {
+                if inner.is_wanted.get() {
+                    inner.window.show();
+                }
+            });
+            Propagation::Stop
+        });
+        let inner = self.clone();
+        let screens = gtk::prelude::WidgetExt::screen(&self.window);
+        // Where the user moved it can be outside another screen.
+        screens.inspect(|screens| {
+            screens.connect_monitors_changed(move |_| {
+                inner.moved.take();
+                inner.put();
+            });
+        });
+    }
+
+    fn shift(&self, right: f64, down: f64) {
+        let Some(screen) = self.screen() else {
+            return;
+        };
+        let (width, height) = self.window.size();
+        let most = |screen: i32, panel: i32| f64::from((screen - panel - CORNER_MARGIN).max(0));
+        let (moved_right, moved_down) = self.moved.get();
+        let margin = f64::from(CORNER_MARGIN);
+        self.moved.set((
+            (moved_right + right).clamp(-most(screen.width(), width), margin),
+            (moved_down + down).clamp(-most(screen.height(), height), margin),
+        ));
+        self.put();
+    }
+
+    /// The one that the panel is on.
+    fn screen(&self) -> Option<gdk::Rectangle> {
+        let window = self.window.window()?;
+        let screen = window.display().monitor_at_window(&window)?;
+        Some(screen.geometry())
+    }
+
+    fn put(&self) {
+        if !self.layered || self.place == Place::Bottom {
+            return;
+        }
+        let (right, down) = self.moved.get();
+        self.margin(RIGHT, CORNER_MARGIN - right.round() as i32);
+        self.margin(BOTTOM, CORNER_MARGIN - down.round() as i32);
     }
 
     fn margin(&self, edge: c_int, margin: i32) {

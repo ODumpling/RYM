@@ -10,7 +10,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 use tauri::image::Image;
 use tauri::tray::TrayIcon;
-use tauri::{ActivationPolicy, App, AppHandle, Builder, RunEvent, WebviewWindow, Wry};
+use tauri::{ActivationPolicy, App, Builder, RunEvent, WebviewWindow, Wry};
 
 pub mod files;
 pub mod front;
@@ -80,6 +80,6 @@ pub fn step_back() {
 }
 
 /// macOS colors the icon to fit the menu bar.
-pub fn set_tray_icon(_: &AppHandle, tray: &TrayIcon, icon: Image<'static>) -> tauri::Result<()> {
+pub fn set_tray_icon(tray: &TrayIcon, icon: Image<'static>) -> tauri::Result<()> {
     tray.set_icon_templated(Some(icon))
 }

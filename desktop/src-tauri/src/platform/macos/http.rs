@@ -24,7 +24,7 @@ pub struct Request {
 }
 
 impl Request {
-    /// A `POST` with the JSON, or a `GET` without one. Nothing is sent before `start`.
+    /// Nothing is sent before `start`.
     pub fn new(
         url: &str,
         headers: &[(&str, &str)],
@@ -54,8 +54,9 @@ impl Request {
         Some(Self { session, task })
     }
 
-    pub fn start(&mut self) {
+    pub fn start(self) -> Self {
         self.task.resume();
+        self
     }
 }
 

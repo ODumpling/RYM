@@ -6,8 +6,9 @@ work=$(mktemp -d)
 cleanup=()
 at_exit() {
   for job in "${cleanup[@]}"; do eval "$job" 2> /dev/null || true; done
-  # The bus can have started the portal for documents, which is a file system.
-  ! mountpoint -q "$XDG_RUNTIME_DIR/doc" || fusermount3 -uz "$XDG_RUNTIME_DIR/doc"
+  # What the bus started can have mounted a file system, such as the portal for documents.
+  fusermount3 -uz "$XDG_RUNTIME_DIR/doc" 2> /dev/null || true
+  fusermount3 -uz "$XDG_RUNTIME_DIR/gvfs" 2> /dev/null || true
   rm -rf "$work"
 }
 trap at_exit EXIT

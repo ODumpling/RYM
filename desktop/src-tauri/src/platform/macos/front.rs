@@ -29,8 +29,8 @@ pub fn with_keyboard() -> Option<String> {
     id(target::app().and_then(NSRunningApplication::runningApplicationWithProcessIdentifier))
 }
 
-/// Calls back each time that another app is in front, for as long as RYM runs. Call
-/// it there.
+/// Calls back each time that another app is in front, for as long as RYM runs. Call it on the
+/// main thread.
 pub fn watch(changed: impl Fn() + Clone + Send + 'static) {
     let on_activation = RcBlock::new(move |_: NonNull<NSNotification>| changed());
     let center = NSWorkspace::sharedWorkspace().notificationCenter();

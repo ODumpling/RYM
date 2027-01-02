@@ -70,18 +70,18 @@ impl Permission {
     }
 }
 
-/// The part of the new process. Requests a permission if one is given, then prints every grant.
-pub fn answer(request: Option<String>) -> Result<()> {
+/// The part of the new process, with its arguments: the ID of the process of RYM, and maybe a permission.
+/// Requests that one, then prints every grant.
+pub fn answer(mut args: impl Iterator<Item = String>) -> Result<()> {
+    let rym = args.next().context("no process")?.parse::<u32>()?;
     // A prompt can stay open for long, and the system audio with it. Neither may outlive RYM.
-    // If that is over already, the parent is the first process of the system.
-    let parent = parent_id();
     thread::spawn(move || {
-        while parent_id() == parent && parent != 1 {
+        while parent_id() == rym {
             thread::sleep(Duration::from_millis(100));
         }
         std::process::exit(1);
     });
-    if let Some(permission) = request {
+    if let Some(permission) = args.next() {
         system::request(serde_json::from_str(&permission)?);
     }
     let grants: Vec<_> = Permission::ALL
@@ -97,7 +97,8 @@ pub fn answer(request: Option<String>) -> Result<()> {
 
 fn ask(request: Option<Permission>) -> Result<Vec<Grant>> {
     let mut command = Command::new(std::env::current_exe()?);
-    command.arg(ARGUMENT).stderr(Stdio::inherit());
+    command.arg(ARGUMENT).arg(std::process::id().to_string());
+    command.stderr(Stdio::inherit());
     if let Some(permission) = request {
         command.arg(serde_json::to_string(&permission)?);
     }
@@ -138,7 +139,7 @@ pub fn recheck(app: &AppHandle) {
     });
 }
 
-/// Rechecks each time the user leaves the settings of the system, for whichever app.
+/// Rechecks each time the user leaves the settings of the system.
 pub fn watch(app: &AppHandle) {
     let app = app.clone();
     system::watch(move || recheck(&app));

@@ -44,9 +44,8 @@ const DENIED: &[libc::c_long] = &[
     libc::SYS_fremovexattr,
 ];
 
-/// Older names of the same.
 #[cfg(target_arch = "x86_64")]
-const DENIED_TOO: &[libc::c_long] = &[
+const DENIED_ONLY_ON_X86_64: &[libc::c_long] = &[
     libc::SYS_fork,
     libc::SYS_vfork,
     libc::SYS_creat,
@@ -65,7 +64,7 @@ const DENIED_TOO: &[libc::c_long] = &[
     libc::SYS_futimesat,
 ];
 #[cfg(not(target_arch = "x86_64"))]
-const DENIED_TOO: &[libc::c_long] = &[];
+const DENIED_ONLY_ON_X86_64: &[libc::c_long] = &[];
 
 /// Calls that hide their flags in memory, where a filter cannot look.
 const UNREADABLE: &[libc::c_long] = &[libc::SYS_clone3, libc::SYS_openat2];
@@ -80,7 +79,6 @@ pub fn enter() -> Result<()> {
             SeccompCondition::new(argument, SeccompCmpArgLen::Dword, operator, value as u64)?;
         SeccompRule::new(vec![condition])
     };
-    // Any of these opens a file to change it.
     let writes = |flags| -> Result<Vec<_>> {
         Ok(vec![
             is(flags, libc::O_WRONLY, libc::O_WRONLY)?,
@@ -89,10 +87,10 @@ pub fn enter() -> Result<()> {
             is(flags, libc::O_TRUNC, libc::O_TRUNC)?,
         ])
     };
-    let denied = DENIED.iter().chain(DENIED_TOO);
+    let denied = DENIED.iter().chain(DENIED_ONLY_ON_X86_64);
     let mut denied: BTreeMap<_, _> = denied.map(|call| (*call, Vec::new())).collect();
-    // A new thread is fine, and a new process is not.
-    denied.insert(libc::SYS_clone, vec![is(0, libc::CLONE_THREAD, 0)?]);
+    let new_process = is(0, libc::CLONE_THREAD, 0)?;
+    denied.insert(libc::SYS_clone, vec![new_process]);
     denied.insert(libc::SYS_openat, writes(2)?);
     #[cfg(target_arch = "x86_64")]
     denied.insert(libc::SYS_open, writes(1)?);

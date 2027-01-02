@@ -237,7 +237,7 @@ pub fn show(app: &AppHandle, status: &Status) {
     let version = &app.package_info().version;
     let tray = app.state::<Tray>();
     let can_copy = app.state::<LastTranscript>().exists();
-    let shown = platform::set_tray_icon(app, &tray.icon, icon)
+    let shown = platform::set_tray_icon(&tray.icon, icon)
         .and_then(|()| {
             tray.icon
                 .set_tooltip(Some(format!("RYM: {text}{about}{shared}")))

@@ -62,7 +62,7 @@ h2:focus {
   background: var(--sidebar);
 }
 
-/* Those buttons are in a title bar of its own, if there are any. */
+/* The window buttons are not in the page. */
 [data-system="other"] .sidebar {
   padding-top: 13px;
 }
