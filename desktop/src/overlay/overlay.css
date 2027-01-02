@@ -170,7 +170,8 @@ button {
 
 kbd {
   display: block;
-  color: var(--secondary);
+  /* The secondary color is too faint on a button. */
+  opacity: 0.8;
   font: 11px/1.2 -apple-system, system-ui, sans-serif;
 }
 
