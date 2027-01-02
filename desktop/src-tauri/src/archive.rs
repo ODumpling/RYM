@@ -313,9 +313,9 @@ pub fn publish(app: &AppHandle) {
 }
 
 /// Before the first meeting, says what RYM saves, where and for how long. Returns false if the user
-/// does not want that. Opens Settings, where the rest is, and waits for the answer, so do not call it
-/// on the main thread.
-pub fn explain(app: &AppHandle) -> bool {
+/// does not want that. Opens the window at this place, and waits for the answer, so do not call it on the
+/// main thread. `agree` is the name of the button for that.
+pub fn explain(app: &AppHandle, place: &'static str, agree: &str) -> bool {
     let meetings = app.state::<SavedMeetings>();
     let settings = meetings.current().settings;
     if settings.explained {
@@ -330,7 +330,7 @@ pub fn explain(app: &AppHandle) -> bool {
     let (shown, is_shown) = mpsc::channel();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        place::open(&handle, place::MEETINGS);
+        place::open(&handle, place);
         let _ = shown.send(());
     });
     let _ = is_shown.recv();
@@ -344,7 +344,7 @@ pub fn explain(app: &AppHandle) -> bool {
         ))
         .title("RYM saves meetings on this Mac")
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "Start Meeting".into(),
+            agree.into(),
             "Cancel".into(),
         ));
     if let Some(settings) = app.get_webview_window("settings") {

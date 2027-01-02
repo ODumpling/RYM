@@ -59,6 +59,8 @@ struct Running {
     paused: bool,
     muted: bool,
     stopping: bool,
+    /// Whether it began with a call, and so ends with it.
+    by_call: bool,
     /// The disk has room only for this long.
     left: Option<Duration>,
     clock: Clock,
@@ -163,6 +165,11 @@ impl Meetings {
         self.change(app, |running| running.mute(!running.muted));
     }
 
+    /// Whether a meeting goes on that began with a call.
+    pub fn follows_call(&self) -> bool {
+        matches!(&self.lock().phase, Phase::Running(running) if running.by_call && !running.stopping)
+    }
+
     /// Releases both sources before the app exits.
     pub fn release(&self) {
         let asked = Instant::now();
@@ -238,14 +245,14 @@ impl Clock {
 /// Starts a meeting, or ends the one that runs.
 pub fn toggle(app: &AppHandle) {
     match app.state::<Meetings>().view().stage {
-        Stage::Idle => start(app),
+        Stage::Idle => start(app, false),
         Stage::Starting => {}
         Stage::Recording | Stage::Paused => stop(app),
     }
 }
 
 /// Asks for what is not allowed yet, then records. Does nothing if a meeting runs.
-fn start(app: &AppHandle) {
+fn start(app: &AppHandle, by_call: bool) {
     match &mut *app.state::<Meetings>().lock() {
         inner @ Inner {
             phase: Phase::Idle, ..
@@ -260,7 +267,7 @@ fn start(app: &AppHandle) {
     publish(app);
     let app = app.clone();
     thread::spawn(move || {
-        let ended = open(&app).and_then(|opened| record(&app, opened));
+        let ended = open(&app, by_call).and_then(|opened| record(&app, opened));
         match &mut *app.state::<Meetings>().lock() {
             Inner {
                 phase: Phase::Quitting,
@@ -281,13 +288,26 @@ fn start(app: &AppHandle) {
     });
 }
 
-fn stop(app: &AppHandle) {
+/// Records a call, unless the user records already. Returns false while the last meeting still ends, and
+/// then needs another try.
+pub fn start_for_call(app: &AppHandle) -> bool {
+    let is_ending = matches!(
+        &app.state::<Meetings>().lock().phase,
+        Phase::Running(running) if running.stopping
+    );
+    if !is_ending {
+        start(app, true);
+    }
+    !is_ending
+}
+
+pub fn stop(app: &AppHandle) {
     app.state::<Meetings>().change(app, Running::stop);
 }
 
 /// Returns nothing if the user does not want the meeting after all, or quits.
-fn open(app: &AppHandle) -> Result<Option<(Events, Recording)>> {
-    if !archive::explain(app) {
+fn open(app: &AppHandle, by_call: bool) -> Result<Option<(Events, Recording)>> {
+    if !archive::explain(app, place::MEETINGS, "Start Meeting") {
         return Ok(None);
     }
     let wanted = [Permission::Microphone, Permission::SystemAudio];
@@ -317,6 +337,7 @@ fn open(app: &AppHandle) -> Result<Option<(Events, Recording)>> {
         paused: false,
         muted: false,
         stopping: false,
+        by_call,
         left: None,
         clock: Clock {
             counted: Duration::ZERO,
@@ -427,7 +448,7 @@ pub fn meeting(meetings: State<Meetings>) -> View {
 
 #[tauri::command]
 pub fn start_meeting(app: AppHandle) {
-    start(&app);
+    start(&app, false);
 }
 
 #[tauri::command]
