@@ -33,16 +33,17 @@ func testPaths(_ wav: URL, _ expected: String) throws {
     let rym = try RYM(.app, hears: wav, toggle: f13)
     defer { rym.stop() }
     if online {
-        try deleteTestKey()
+        try deleteTestKeys()
         rym.cloud = url
         rym.usesKeychain = true
     }
-    defer { if online { try? deleteTestKey() } }
+    defer { if online { try? deleteTestKeys() } }
     func save(_ name: String, _ settings: Any) throws {
         try JSONSerialization.data(withJSONObject: settings)
             .write(to: rym.folder.appending(path: "settings/\(name).json"))
     }
-    // Neither may send the extra text: the user has allowed it only on this Mac.
+    // Neither may send the extra text: the user has allowed it only on this Mac. "cloud" is the name of
+    // Anthropic in the modes from before there were other services.
     let extra = ["selected_text": "local", "clipboard": "local"]
     try save("modes", [
         "selected": "plain",

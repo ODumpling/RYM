@@ -384,7 +384,7 @@ final class RYM {
     let wav: URL?
     /// Stands in for a language model: RYM waits for this file and takes what is in it.
     var answer: URL?
-    /// Stands in for the service of Anthropic.
+    /// Stands in for every service with cloud models.
     var cloud: URL?
     /// Stands in for the publisher of the models.
     var publisher: URL?
