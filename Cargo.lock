@@ -3305,7 +3305,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rym"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "block2",
@@ -3337,7 +3337,7 @@ dependencies = [
 
 [[package]]
 name = "rym-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "block2",
@@ -3370,7 +3370,7 @@ dependencies = [
 
 [[package]]
 name = "rym-mcp"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "libc",
  "serde",
