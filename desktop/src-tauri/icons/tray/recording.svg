@@ -1,3 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
-  <g transform="translate(-1.9 -1.9) scale(.0418)"><mask id="r"><rect width="512" height="512" fill="#fff"/><path d="M190 236C186 190 218 166 256 166C298 166 326 194 326 230C326 266 296 280 278 302C268 314 260 322 246 326" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="34"/></mask><path d="M256 66C362 66 434 136 434 228C434 300 396 340 352 368C300 402 244 444 142 456C170 428 180 400 172 368C114 340 78 290 78 228C78 136 150 66 256 66Z" mask="url(#r)"/></g>
-</svg>
