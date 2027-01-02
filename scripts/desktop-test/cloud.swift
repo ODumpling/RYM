@@ -357,6 +357,10 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         try waitFor("the key to be saved: \(isSaved)") {
             shows(isSaved ? "RYM saved the API key but could not check it." : "RYM did not save the key.")
         }
+        if isSaved {
+            try app.enterKey("Replace Key…", "test-WRONG-MARKER", for: name)
+            try waitFor("the key before to stay") { shows("RYM did not save the key. Your API key for \(name)") }
+        }
         service.answer(200, "{}")
         let before = service.requests.count
         try app.enterKey(isSaved ? "Replace Key…" : "Add Key…", key, for: name)

@@ -194,7 +194,7 @@ These are optional, and off until you set one up. Anthropic, OpenAI or Google ca
 
 **Use Google only with a key from a project with billing.** Without billing, Google uses your text to improve its products, and people may read it. In the UK, the EEA and Switzerland, Google allows only keys with billing for this. With billing too, Google [keeps your text for 55 days](https://aistudio.google.com/docs/usage-policies) to look for abuse, and its staff may read what it flags. Your project can also have [logs of its own](https://aistudio.google.com/docs/logs-policy). You can turn off only those, on the Logs page in AI Studio.
 
-The test of a key only looks up the model. It does not tell whether the key has billing, or whether it may write. A restricted key of OpenAI needs permission to read models and to write responses.
+The test of a key only looks up the model. It does not tell whether the key has billing, or whether it may write. A restricted key of OpenAI needs permission to write responses, and to read models for the test.
 
 All other modes stay offline. One dictation in such a mode is one request to the service that you chose for it:
 

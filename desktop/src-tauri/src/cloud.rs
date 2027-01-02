@@ -426,8 +426,10 @@ fn replace(app: &AppHandle, service: Service, turn: u64, key: &Key) -> Result<St
         }
     );
     let checked = check(api, url, key, outdated);
-    // OpenAI can forbid a key to look up models, and still let it write.
-    let may_write = service == Service::OpenAi && checked == Err(Problem::NotAllowed);
+    // OpenAI can forbid a key to look up models, and still let it write. That is not certain, so such
+    // a key never replaces another one.
+    let may_write =
+        service == Service::OpenAi && checked == Err(Problem::NotAllowed) && !Item(item).exists();
     if let Err(problem @ (Problem::WrongKey | Problem::NotAllowed)) = checked
         && !may_write
     {
