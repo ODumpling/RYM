@@ -17,6 +17,8 @@ mkdir -m 700 "$XDG_RUNTIME_DIR"
 # What the sound server and the apps remember is not for those in use.
 export XDG_STATE_HOME=$work/state XDG_CONFIG_HOME=$work/config.d XDG_DATA_HOME=$work/share XDG_CACHE_HOME=$work/cache
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
+# Another desktop's portal would start, and can crash here.
+export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway
 export GTK_A11Y=none NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory
 
 fail() { echo "FAILED: $*" >&2; tail -n 15 "$work"/log >&2 2> /dev/null || true; exit 1; }
