@@ -1,0 +1,18 @@
+//! What every system does in its own way, as in `src/platform.rs` of `rym`. Each has a folder with the
+//! same modules.
+
+#[cfg_attr(target_os = "linux", path = "platform/linux/mod.rs")]
+#[cfg_attr(target_os = "macos", path = "platform/macos/mod.rs")]
+#[cfg_attr(windows, path = "platform/windows/mod.rs")]
+mod system;
+
+pub use self::system::*;
+
+/// Where a [`panel::Panel`] is until the user moves it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// In the middle at the bottom, over everything.
+    Bottom,
+    /// At the bottom right, because systems show their notifications at the top.
+    Corner,
+}

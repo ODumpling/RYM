@@ -1,10 +1,7 @@
 //! Downloads a file and keeps it only if its digest is right.
 
-use std::ffi::{CStr, CString};
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -12,15 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Error, Result, anyhow, bail, ensure};
-use objc2_foundation::{
-    NSNumber, NSURL, NSURLResourceKey, NSURLVolumeAvailableCapacityForImportantUsageKey,
-    NSURLVolumeAvailableCapacityKey,
-};
 use sha2::{Digest, Sha256};
 
-/// The attribute of a file that RYM downloaded, with the SHA-256 of the download. It stays with the file in
-/// a backup or a move. A file that takes its place does not have it.
-const MARK: &CStr = c"io.github.odumpling.rym.download";
+use crate::platform::files::{free_space, mark, set_mark};
 
 #[derive(Clone, Copy)]
 pub struct Remote {
@@ -164,27 +155,6 @@ fn explain(error: io::Error) -> Error {
     }
 }
 
-fn set_mark(file: &File, sha256: &str) -> io::Result<()> {
-    let (value, size) = (sha256.as_ptr().cast(), sha256.len());
-    // SAFETY: the name ends with a zero, and `value` has `size` bytes.
-    match unsafe { libc::fsetxattr(file.as_raw_fd(), MARK.as_ptr(), value, size, 0, 0) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
-    }
-}
-
-/// Does not follow a link.
-fn mark(path: &Path) -> Option<Vec<u8>> {
-    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut value = vec![0; 64];
-    let (buffer, size) = (value.as_mut_ptr().cast(), value.len());
-    let options = libc::XATTR_NOFOLLOW;
-    // SAFETY: both strings end with a zero, and `buffer` has `size` bytes.
-    let size = unsafe { libc::getxattr(path.as_ptr(), MARK.as_ptr(), buffer, size, 0, options) };
-    value.truncate(usize::try_from(size).ok()?);
-    Some(value)
-}
-
 /// Tells whether a path still has the same file, and whether someone wrote to it.
 #[derive(PartialEq, Eq)]
 pub struct Identity([i64; 5]);
@@ -233,26 +203,6 @@ fn address(url: &str) -> String {
 /// Removes what a download left behind if RYM ended during it.
 pub fn clean_up(path: &Path) {
     let _ = fs::remove_file(partial(path));
-}
-
-/// The space on the disk of `folder`, with what macOS frees by itself when it is needed. `None` if macOS
-/// does not say.
-fn free_space(folder: &Path) -> Option<u64> {
-    let url = NSURL::from_directory_path(folder)?;
-    let space = |key: &NSURLResourceKey| {
-        let mut value = None;
-        // SAFETY: the value of both keys is a number, which the cast checks.
-        unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
-        Some(value?.downcast::<NSNumber>().ok()?.unsignedLongLongValue())
-    };
-    // The second one is 0 on some disks.
-    let keys = unsafe {
-        [
-            NSURLVolumeAvailableCapacityKey,
-            NSURLVolumeAvailableCapacityForImportantUsageKey,
-        ]
-    };
-    keys.into_iter().filter_map(space).max()
 }
 
 /// As Finder shows it.

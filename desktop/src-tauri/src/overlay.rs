@@ -9,17 +9,15 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use dispatch2::MainThreadBound;
-use objc2::MainThreadMarker;
+use anyhow::Result;
 use rym::engine::{Event, TakeId};
 use rym::paste;
 use serde::Serialize;
-use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::modes::Modes;
-use crate::panel::{self, Panel, Place};
+use crate::platform::Place;
+use crate::platform::panel::{self, Panel};
 
 use self::takes::{Takes, View};
 
@@ -34,7 +32,7 @@ const STAY: Duration = Duration::from_secs(3);
 pub struct Overlay {
     takes: Mutex<Takes>,
     shown: Mutex<Shown>,
-    panel: MainThreadBound<Panel>,
+    panel: Panel,
 }
 
 /// The view on the page.
@@ -56,16 +54,7 @@ pub struct Sound {
 
 /// Call it on the main thread.
 pub fn create(app: &AppHandle) -> Result<()> {
-    let main = MainThreadMarker::new().context("not on the main thread")?;
-    let page = WebviewUrl::App("overlay.html".into());
-    let window = WebviewWindowBuilder::new(app, OVERLAY, page)
-        .visible(false)
-        .focused(false)
-        .accept_first_mouse(true)
-        // macOS suspends a page that nobody has seen for some minutes.
-        .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .build()?;
-    let panel = Panel::adopt(&window, "RYM Dictation", Place::Bottom, main)?;
+    let panel = Panel::new(app, OVERLAY, "overlay.html", "RYM Dictation", Place::Bottom)?;
     app.manage(Overlay {
         takes: Mutex::default(),
         shown: Mutex::new(Shown {
@@ -74,7 +63,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
             view: View::Hidden,
             mode: None,
         }),
-        panel: MainThreadBound::new(panel, main),
+        panel,
     });
     Ok(())
 }
@@ -120,7 +109,7 @@ pub fn overlay_drawn(overlay: State<Overlay>, id: u64, width: f64, height: f64) 
     let shown = overlay.shown();
     if shown.id == id && shown.view != View::Hidden {
         let clickable = matches!(shown.view, View::Notice { .. });
-        overlay.panel().show(width, height, clickable);
+        overlay.panel.show(width, height, clickable);
     }
 }
 
@@ -170,7 +159,7 @@ fn update(app: &AppHandle) {
             return;
         }
         if shown.take != take {
-            overlay.panel().aim();
+            overlay.panel.aim();
         }
         *shown = Shown {
             id: shown.id + 1,
@@ -182,7 +171,7 @@ fn update(app: &AppHandle) {
     };
     let _ = app.emit_to(OVERLAY, OVERLAY, &shown);
     match &shown.view {
-        View::Hidden => overlay.panel().hide(),
+        View::Hidden => overlay.panel.hide(),
         View::Notice {
             title,
             detail,
@@ -206,7 +195,7 @@ fn update(app: &AppHandle) {
 /// happens to rest there does not count.
 fn expire(app: &AppHandle, id: u64, time: Duration) {
     let app = app.clone();
-    let mouse = panel::mouse();
+    let mouse = app.state::<Overlay>().panel.mouse();
     thread::spawn(move || {
         thread::sleep(time);
         let handle = app.clone();
@@ -215,7 +204,8 @@ fn expire(app: &AppHandle, id: u64, time: Duration) {
             if overlay.shown().id != id {
                 return;
             }
-            if panel::mouse() != mouse && overlay.panel().has_mouse() {
+            let now = overlay.panel.mouse();
+            if now.is_some() && now != mouse {
                 return expire(&handle, id, STAY);
             }
             overlay.takes().expire();
@@ -231,10 +221,5 @@ impl Overlay {
 
     fn shown(&self) -> MutexGuard<'_, Shown> {
         self.shown.lock().unwrap()
-    }
-
-    fn panel(&self) -> &Panel {
-        let main = MainThreadMarker::new().expect("the overlay changes on the main thread");
-        self.panel.get(main)
     }
 }

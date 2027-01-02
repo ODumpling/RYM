@@ -235,6 +235,12 @@ fn publish(app: &AppHandle, current: &Current) {
 mod tests {
     use super::*;
 
+    const DEFAULT: &str = if cfg!(target_os = "macos") {
+        "Right Option"
+    } else {
+        "Right Control"
+    };
+
     fn saved(hold: &str, toggle: Option<&str>) -> Saved {
         Saved {
             hold: hold.into(),
@@ -248,10 +254,10 @@ mod tests {
         let store = Store::new(dir.clone());
         let load = || Saved::from(ShortcutSettings::load(&store).current().shortcuts);
         let keys = |saved: Saved| (saved.hold, saved.toggle);
-        let default = ("Right Option".to_owned(), None);
+        let default = (DEFAULT.to_owned(), None);
         assert_eq!(keys(load()), default);
-        store.save(NAME, &saved("F13", Some("Fn"))).unwrap();
-        assert_eq!(keys(load()), ("F13".into(), Some("Fn".into())));
+        store.save(NAME, &saved("F13", Some("F14"))).unwrap();
+        assert_eq!(keys(load()), ("F13".into(), Some("F14".into())));
         for bad in [saved("A", None), saved("F13", Some("F13"))] {
             store.save(NAME, &bad).unwrap();
             assert_eq!(keys(load()), default);
@@ -262,7 +268,7 @@ mod tests {
     #[test]
     fn a_taken_key_is_refused_and_a_reset_restores_the_default() {
         let current = Current {
-            shortcuts: saved("F13", Some("Right Option")).parse().unwrap(),
+            shortcuts: saved("F13", Some(DEFAULT)).parse().unwrap(),
             picking: None,
             problem: None,
         };
@@ -273,12 +279,12 @@ mod tests {
         );
         assert_eq!(
             current.with(Slot::Hold, None).unwrap_err(),
-            "Right Option is already the hands-free key. Choose another key."
+            format!("{DEFAULT} is already the hands-free key. Choose another key.")
         );
         let off = current.with(Slot::Toggle, None).unwrap();
         assert_eq!((off.hold().to_string(), off.toggle()), ("F13".into(), None));
-        let moved = current.with(Slot::Hold, key("Fn")).unwrap();
-        assert_eq!(moved.hold().to_string(), "Fn");
-        assert_eq!(moved.toggle(), key("Right Option"));
+        let moved = current.with(Slot::Hold, key("F14")).unwrap();
+        assert_eq!(moved.hold().to_string(), "F14");
+        assert_eq!(moved.toggle(), key(DEFAULT));
     }
 }

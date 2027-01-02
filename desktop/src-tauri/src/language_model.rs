@@ -15,6 +15,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, ensure};
+use rym::computer;
 use rym::context::Place;
 use rym::format::{Provider, Request};
 use rym::mode::{Clean, CustomMode};
@@ -523,14 +524,15 @@ fn explain(slot: Slot, failure: &Failure, path: &Path) -> String {
                 .into();
         }
         Problem::Unreadable if !path.exists() => "the file is missing".into(),
-        Problem::Unreadable => "macOS does not let RYM read the file".into(),
+        Problem::Unreadable => "RYM is not allowed to read the file".into(),
         Problem::NotGguf => "the file is not a GGUF model".into(),
         Problem::Damaged => "the file is incomplete or damaged".into(),
         Problem::Unsupported(kind) => format!("RYM does not support models of the kind “{kind}”"),
         Problem::NotChat => "it is not a chat model that takes instructions".into(),
         Problem::TooLarge { needed, limit } => format!(
-            "it needs about {} of memory, and this Mac has {} for models",
+            "it needs about {} of memory, and {} has {} for models",
             gigabytes(*needed),
+            computer!(),
             gigabytes(*limit)
         ),
     };

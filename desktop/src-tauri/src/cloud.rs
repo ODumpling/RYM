@@ -3,9 +3,8 @@
 //!
 //! "Anthropic" in README.md says what is sent. Never log a request, a reply or the key.
 
-mod http;
+pub mod http;
 mod key;
-mod sheet;
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use rym::computer;
 use rym::context::{self, Place};
 use rym::format::Provider;
 use rym::mode::CustomMode;
@@ -25,6 +25,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::formatting::Prompt;
 use crate::modes::Modes;
+use crate::platform::sheet;
 use http::{Failure, Reply};
 use key::{Item, Key};
 
@@ -411,7 +412,7 @@ pub fn remove_cloud_key(window: WebviewWindow) {
             "Modes that use Anthropic stop working until you add another key. To make this key \
              useless everywhere, also delete it in the Claude Console.",
         )
-        .title("Remove the API key from this Mac?")
+        .title(concat!("Remove the API key from ", computer!(), "?"))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Remove Key".into(),

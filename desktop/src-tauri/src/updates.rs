@@ -18,6 +18,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::archive::SavedMeetings;
 use crate::dictation::Dictation;
 use crate::meeting::{Meetings, Stage};
+use crate::platform::CAN_UPDATE;
 use crate::store::Store;
 use crate::{place, tray};
 
@@ -67,9 +68,11 @@ struct Saved {
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct View {
     /// What runs now.
     version: String,
+    can_update: bool,
     automatic: bool,
     work: Work,
     /// The version that RYM can install.
@@ -96,6 +99,9 @@ impl Updates {
 
 /// Looks for an update at the start and then once a day, whenever the user wants that.
 pub fn watch(app: &AppHandle) {
+    if !CAN_UPDATE {
+        return;
+    }
     let app = app.clone();
     thread::spawn(move || {
         loop {
@@ -300,6 +306,7 @@ fn view(app: &AppHandle) -> View {
     let inner = updates.lock();
     View {
         version: app.package_info().version.to_string(),
+        can_update: CAN_UPDATE,
         automatic: inner.automatic,
         work: inner.work,
         found: inner.found.as_ref().map(|update| update.version.clone()),

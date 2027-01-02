@@ -18,9 +18,9 @@ mod microphone;
 mod model;
 mod modes;
 mod overlay;
-mod panel;
 mod permissions;
 mod place;
+mod platform;
 mod preview;
 mod process;
 mod review;
@@ -37,10 +37,8 @@ mod updates;
 mod vocabulary;
 
 use anyhow::{Context, Result};
-use objc2::MainThreadMarker;
-use objc2_app_kit::NSApplication;
 use rym::claim::Claim;
-use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use crate::apps::Apps;
 use crate::archive::SavedMeetings;
@@ -71,10 +69,10 @@ fn main() -> Result<()> {
     }
     let Some(_lock) = claim_instance()? else {
         eprintln!("RYM is already running");
-        return Ok(());
+        return Ok(platform::wake(&rym::data_dir()?)?);
     };
     let store = Store::new(rym::data_dir()?.join("settings"));
-    let mut app = tauri::Builder::default()
+    let mut app = platform::prepare(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ShortcutSettings::load(&store))
@@ -96,8 +94,6 @@ fn main() -> Result<()> {
         .manage(Cloud::default())
         .manage(Meetings::default())
         .manage(Sharing::new(rym::data_dir()?, &std::env::current_exe()?))
-        // Without a window at launch, the activation would wait for the overlay and take the keyboard.
-        .activate_ignoring_other_apps(false)
         .invoke_handler(tauri::generate_handler![
             place::place,
             dictation::status,
@@ -193,6 +189,11 @@ fn main() -> Result<()> {
             permissions::open_permission,
         ])
         .setup(|app| {
+            let handle = app.handle().clone();
+            platform::on_second_launch(&rym::data_dir()?, move || {
+                let app = handle.clone();
+                let _ = handle.run_on_main_thread(move || place::show(&app));
+            })?;
             tray::create(app.handle())?;
             microphone::watch(app.handle());
             apps::watch(app.handle());
@@ -206,14 +207,13 @@ fn main() -> Result<()> {
             Ok(())
         })
         .build(tauri::generate_context!())?;
-    // Not in `setup`, which is after the launch: an app with a Dock icon can take the keyboard then.
-    app.set_activation_policy(ActivationPolicy::Accessory);
+    platform::launched(&mut app);
     app.run(|app, event| match event {
         // Without a code, this is the last window closing. Dictation goes on without one.
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
-        RunEvent::Reopen { .. } => place::show(app),
+        event if platform::is_reopen(&event) => place::show(app),
         RunEvent::WindowEvent {
             event: WindowEvent::Focused(true),
             ..
@@ -263,12 +263,7 @@ fn show_window(app: &AppHandle, label: &str) {
     );
     if let Err(error) = window.and_then(|window| {
         window.unminimize()?;
-        // Not `set_focus`, which does nothing while the window still leaves the Dock.
-        window.show()?;
-        let main = MainThreadMarker::new().context("not on the main thread")?;
-        #[allow(deprecated)] // The new `activate` waits for the other app to give way.
-        NSApplication::sharedApplication(main).activateIgnoringOtherApps(true);
-        Ok(())
+        platform::show(&window)
     }) {
         eprintln!("cannot open the window {label}: {error:#}");
     }

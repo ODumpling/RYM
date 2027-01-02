@@ -15,7 +15,10 @@ use objc2_app_kit::{
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSPointInRect, NSRect, NSSize, NSString};
-use tauri::WebviewWindow;
+use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::platform::Place;
 
 /// Between a panel at the bottom and the Dock or the edge of the screen.
 const MARGIN: f64 = 24.0;
@@ -23,18 +26,12 @@ const MARGIN: f64 = 24.0;
 const CORNER_MARGIN: f64 = 12.0;
 const CORNER_RADIUS: f64 = 14.0;
 
-/// Where the panel is until the user moves it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Place {
-    /// In the middle at the bottom, over everything.
-    Bottom,
-    /// At the bottom right, because macOS shows its notifications at the top.
-    Corner,
-}
+/// Use it on the main thread.
+pub struct Panel(MainThreadBound<Inner>);
 
 /// macOS lets a click pass without activating the app only if the window was made as a
 /// non-activating panel, which Tauri cannot do. A panel without a title bar never becomes key.
-pub struct Panel {
+struct Inner {
     panel: Retained<NSPanel>,
     place: Place,
     /// How far the user moved it.
@@ -44,8 +41,63 @@ pub struct Panel {
 }
 
 impl Panel {
+    /// A hidden panel with this page, in a window with this label.
+    pub fn new(
+        app: &AppHandle,
+        label: &str,
+        page: &str,
+        title: &str,
+        place: Place,
+    ) -> Result<Self> {
+        let main = MainThreadMarker::new().context("not on the main thread")?;
+        let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+            .visible(false)
+            .focused(false)
+            .accept_first_mouse(true)
+            // macOS suspends a page that nobody has seen for some minutes.
+            .background_throttling(BackgroundThrottlingPolicy::Disabled)
+            .build()?;
+        let inner = Inner::adopt(&window, title, place, main)?;
+        Ok(Self(MainThreadBound::new(inner, main)))
+    }
+
+    fn inner(&self) -> &Inner {
+        let main = MainThreadMarker::new().expect("a panel changes on the main thread");
+        self.0.get(main)
+    }
+
+    /// Picks the screen that has the keyboard.
+    pub fn aim(&self) {
+        let inner = self.inner();
+        inner
+            .screen
+            .replace(NSScreen::mainScreen(inner.panel.mtm()));
+    }
+
+    /// With `clickable`, the mouse reaches the page and not the app below it.
+    pub fn show(&self, width: f64, height: f64, clickable: bool) {
+        self.inner().show(width, height, clickable);
+    }
+
+    /// Follows the mouse, right and down. It stays there the next time.
+    pub fn shift(&self, right: f64, down: f64) {
+        self.inner().shift(right, down);
+    }
+
+    pub fn hide(&self) {
+        self.inner().panel.orderOut(None);
+    }
+
+    /// Where the mouse is, if it is on the panel.
+    pub fn mouse(&self) -> Option<(f64, f64)> {
+        let mouse = NSEvent::mouseLocation();
+        NSPointInRect(mouse, self.inner().panel.frame()).then_some((mouse.x, mouse.y))
+    }
+}
+
+impl Inner {
     /// Moves the web page of the hidden `window` into a panel.
-    pub fn adopt(
+    fn adopt(
         window: &WebviewWindow,
         title: &str,
         place: Place,
@@ -101,13 +153,7 @@ impl Panel {
         })
     }
 
-    /// Picks the screen that has the keyboard.
-    pub fn aim(&self) {
-        self.screen.replace(NSScreen::mainScreen(self.panel.mtm()));
-    }
-
-    /// With `clickable`, the mouse reaches the page and not the app below it.
-    pub fn show(&self, width: f64, height: f64, clickable: bool) {
+    fn show(&self, width: f64, height: f64, clickable: bool) {
         let screen = self.screen.borrow();
         let Some(screen) = &*screen else { return };
         let NSRect { origin, size } = screen.visibleFrame();
@@ -127,8 +173,7 @@ impl Panel {
         self.panel.invalidateShadow();
     }
 
-    /// Follows the mouse, right and down. It stays there the next time.
-    pub fn shift(&self, right: f64, down: f64) {
+    fn shift(&self, right: f64, down: f64) {
         let moved = self.moved.get();
         self.moved
             .set(NSPoint::new(moved.x + right, moved.y - down));
@@ -136,18 +181,6 @@ impl Panel {
         self.panel
             .setFrameOrigin(NSPoint::new(origin.x + right, origin.y - down));
     }
-
-    pub fn hide(&self) {
-        self.panel.orderOut(None);
-    }
-
-    pub fn has_mouse(&self) -> bool {
-        NSPointInRect(mouse(), self.panel.frame())
-    }
-}
-
-pub fn mouse() -> NSPoint {
-    NSEvent::mouseLocation()
 }
 
 /// Asks VoiceOver to say `text`, also while another app is in front.
