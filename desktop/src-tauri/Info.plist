@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>RYM records your voice while you dictate or record a meeting. The audio stays on this Mac.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>RYM records what you hear while you record a meeting. The audio stays on this Mac.</string>
+</dict>
+</plist>

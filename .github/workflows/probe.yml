@@ -1,28 +1,27 @@
 name: probe
 on: { push: { branches: [probe/windows] } }
 permissions: { contents: read }
+concurrency: { group: probe, cancel-in-progress: true }
 jobs:
-  probe:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: units, run: "cargo test --release -p rym -p rym-mcp --lib --bins --no-fail-fast" }
+          - { name: engine, run: "cargo test --release -p rym --no-fail-fast --test archive --test audio --test context --test engine --test format --test live --test meeting --test microphone --test quiet --test review --test session --test shortcut --test speech --test summary --test summary_kept" }
+          - { name: mcp, run: "cargo test --release -p rym-mcp --tests --no-fail-fast" }
+    name: ${{ matrix.name }}
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - run: cargo build 2>&1 | Select-Object -Last 3
-      - uses: LABSN/sound-ci-helpers@55846af113d30a2e6aa99be178b41a59ea92c759
-      - shell: bash
-        run: |
-          echo granted > granted.txt; echo other > other.txt
-          target/debug/probe.exe parent "$(cygpath -wa granted.txt)" || true
-          target/debug/probe.exe || true
-      - if: always()
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b
-          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\screen.png")
-          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\*' | Select-Object name, pv
-          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone*' ; Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone*'
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: screen, path: screen.png }
+      - run: rustup update stable && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.name }}-${{ github.sha }}
+          restore-keys: ${{ matrix.name }}-
+      - run: ${{ matrix.run }}

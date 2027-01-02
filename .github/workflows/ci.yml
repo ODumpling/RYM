@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup default stable
+      - run: cargo fmt --all --check
+      - run: scripts/check-systems.sh
+
+  # The tests that need no speech model and no permission. Those in tests/meeting.rs watch the clock to
+  # the millisecond, and a shared Mac stalls for longer. They run on Linux here, with the same code.
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --release -p rym -p rym-mcp --lib --bins
+      - run: >
+          cargo test --release -p rym --test archive --test audio --test clipboard --test context
+          --test engine --test format --test live --test microphone --test quiet --test review
+          --test session --test shortcut --test speech --test summary --test summary_kept
+      - run: cargo test --release -p rym-mcp --tests
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup default stable
+      - run: >
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends
+          libasound2-dev libclang-dev libdbus-1-dev sway foot wl-clipboard wtype jq xwayland
+          python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0
+          pipewire pipewire-pulse wireplumber pulseaudio-utils dbus-daemon
+      - run: cargo test --release -p rym -p rym-mcp --lib --bins
+      - run: >
+          cargo test --release -p rym --test archive --test audio --test context
+          --test engine --test format --test live --test meeting --test microphone --test quiet --test review
+          --test session --test shortcut --test speech --test summary --test summary_kept
+      - run: cargo test --release -p rym-mcp --tests
+      - run: scripts/linux-test.sh
+      - run: scripts/linux-sound-test.sh
+
+  # With a job of its own, because it builds two more engines for models.
+  linux-app:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup default stable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: >
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends
+          libasound2-dev libclang-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev
+          libayatana-appindicator3-1
+      - run: scripts/install-linux.sh
+      - run: cargo test --release -p rym-desktop
+      - run: |
+          mkdir -p /tmp/small/mounted
+          sudo mount -t tmpfs -o size=8m,mode=777 tmpfs /tmp/small/mounted
+          SMALL_DISK=/tmp/small cargo test --release -p rym-desktop --bin rym-desktop -- --ignored full_disk

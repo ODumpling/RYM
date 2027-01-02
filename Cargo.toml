@@ -1,7 +1,94 @@
-[package]
-name = "probe"
-version = "0.0.0"
-edition = "2024"
-[dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_System_LibraryLoader","Win32_UI_WindowsAndMessaging","Win32_UI_Input","Win32_UI_Input_KeyboardAndMouse","Win32_System_DataExchange","Win32_System_Memory","Win32_System_Ole","Win32_System_Threading","Win32_System_RemoteDesktop","Win32_Security","Win32_Security_Isolation","Win32_Security_Authorization","Win32_System_JobObjects","Win32_System_Console","Win32_System_Com_StructuredStorage","Win32_System_Variant","Win32_UI_Shell_PropertiesSystem","Foundation_Collections","Win32_Media_Audio","Win32_System_Com","Win32_Devices_FunctionDiscovery","Win32_UI_Accessibility","Win32_System_StationsAndDesktops","Media_Control","Foundation"] }
+# Commands at the root build only the CLI. The desktop app also needs Node, see README.md.
 [workspace]
+members = [".", "desktop/src-tauri", "mcp"]
+default-members = ["."]
+
+# The version of the tool, the app and its bundle.
+[workspace.package]
+version = "0.1.6"
+license = "MIT"
+publish = false
+
+[package]
+name = "rym"
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+edition = "2024"
+description = "Offline push-to-talk dictation"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+cpal = "0.18"
+ctrlc = { version = "3.5", features = ["termination"] }
+hound = "3.5"
+realfft = "3"
+rubato = "5"
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+unicode-normalization = "0.1"
+whisper-rs = "0.16"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+core-foundation = "0.10"
+core-graphics = { version = "0.25", features = ["elcapitan"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+objc2-application-services = { version = "0.3", default-features = false, features = ["std", "libc", "HIServices", "AXError", "AXUIElement", "AXValue", "AXValueConstants"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware", "block2", "dispatch2", "objc2", "objc2-core-audio-types"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSObject", "NSString", "NSUUID", "NSValue"] }
+whisper-rs = { version = "0.16", features = ["metal"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
+dbus = "0.9"
+evdev = "0.13"
+matrixmultiply = "0.3"
+pulseaudio = "0.3"
+wayland-client = "0.31"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[target.'cfg(windows)'.dependencies]
+matrixmultiply = "0.3"
+windows = { version = "0.62", features = [
+    "Media_Control",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_System_Variant",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.62"
+windows-future = "0.3"
+
+[dev-dependencies]
+cpal = { version = "0.18", features = ["custom"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[profile.dev]
+opt-level = 1

@@ -1,0 +1,10 @@
+# The user and one of two others sound almost the same. Only the tracks tell them apart.
+Reed (English (US)) | 0.5 | Good morning. Did you get the parcel that I sent on Tuesday?
+mic:Eddy (English (US)) | 0.5 | Yes, it came this morning. One of the two boxes was open, but nothing is missing.
+Reed (English (US)) | 0.4 | Good. I was worried about that, because the last one took three weeks.
+Samantha | 0.4 | We changed the company after that. The new one is faster, and it costs less.
+mic:Eddy (English (US)) | 0.5 | Then please keep it. When does the second part arrive?
+Reed (English (US)) | 0.2 | On Friday, if all goes well.
+mic:Eddy (English (US)) | 0.1 | Friday is fine for me. I am at home the whole day.
+Samantha | -0.5 | I will send you the number of the parcel, so you can see where it is.
+mic:Eddy (English (US)) | 0.3 | Thank you. That helps a lot.
