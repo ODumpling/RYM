@@ -202,11 +202,11 @@ impl Purpose {
         }
     }
 
-    /// The name and the extension of the files for the Open dialog.
-    fn kind(self) -> (&'static str, &'static str) {
+    /// The name and the extensions of the files for the Open dialog.
+    fn kind(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            Self::Speech => ("whisper.cpp model", "bin"),
-            Self::Formatting | Self::Cleanup | Self::Speakers => ("GGUF model", "gguf"),
+            Self::Speech => ("whisper.cpp or GGUF model", &["bin", "gguf"]),
+            Self::Formatting | Self::Cleanup | Self::Speakers => ("GGUF model", &["gguf"]),
         }
     }
 }
@@ -276,6 +276,7 @@ struct ModelView {
     /// The code of the only language that it is for, such as `en`.
     only_language: Option<&'static str>,
     rating: Option<Rating>,
+    note: Option<&'static str>,
     /// Where it is, or will be.
     place: String,
     /// In bytes, of the file or of the download.
@@ -436,11 +437,11 @@ pub fn models(app: AppHandle) -> Vec<Group> {
 #[tauri::command]
 pub fn choose_model(window: WebviewWindow, purpose: Purpose) {
     let app = window.app_handle().clone();
-    let (name, extension) = purpose.kind();
+    let (name, extensions) = purpose.kind();
     app.dialog()
         .file()
         .set_parent(&window)
-        .add_filter(name, &[extension])
+        .add_filter(name, extensions)
         .pick_file(move |file| {
             if let Some(path) = file.and_then(|file| file.into_path().ok()) {
                 purpose.switch(&app, path, Asker::User);
@@ -700,6 +701,7 @@ fn describe(
         maker: entry.map(|entry| entry.maker),
         only_language: entry.and_then(|entry| entry.only_language.map(Language::code)),
         rating: entry.and_then(|entry| entry.rating),
+        note: entry.and_then(|entry| entry.note),
         place: display(&path),
         size: file
             .map(|(size, _)| size)
@@ -830,6 +832,7 @@ mod tests {
             maker: None,
             only_language: None,
             rating: None,
+            note: None,
             place: String::new(),
             size: None,
             source: Source::File,

@@ -7,10 +7,15 @@ edition = "2024"
 description = "The RYM menu bar app"
 default-run = "rym-desktop"
 
-# Not in the app itself, because whisper.cpp and llama.cpp each link their own version of ggml.
+# Not in the app itself, because whisper.cpp, llama.cpp and transcribe.cpp each link their own version
+# of ggml.
 [[bin]]
 name = "rym-language-model"
 path = "src/bin/rym-language-model/main.rs"
+
+[[bin]]
+name = "rym-speech-model"
+path = "src/bin/rym-speech-model/main.rs"
 
 # An MCP client starts it.
 [[bin]]
@@ -45,5 +50,6 @@ sha2 = "0.11"
 tauri = { version = "=2.13.1", features = ["image-png", "tray-icon"] }
 tauri-plugin-dialog = "=2.9.0"
 tauri-plugin-updater = "=2.14.1"
+transcribe-cpp = "=0.6.0"
 unicode-normalization = "0.1"
 unicode-segmentation = "1"

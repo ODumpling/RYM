@@ -70,7 +70,19 @@ The private key is `~/.tauri/rym_updater.key`, or the file in `RYM_UPDATER_KEY`.
 In the app, open Settings, then Models, then Model library. It lists the models that we picked, with the size, and how fast and accurate each one is:
 
 - The download button gets a model from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Start with Whisper large-v3-turbo (`ggml-large-v3-turbo-q5_0.bin`, 574 MB), the default.
-- Add File… uses a whisper.cpp model that you already have, from where it is. This works offline.
+- Add File… uses a model that you already have, from where it is: one for whisper.cpp, or Parakeet TDT or Cohere Transcribe as a GGUF file. This works offline.
+
+Parakeet and Cohere Transcribe are not Whisper models:
+
+| Model | Size | License |
+| --- | --- | --- |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf) | 740 MB | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Cohere Transcribe 2.0](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf) | 1.40 GB | Apache 2.0 |
+| [Cohere Transcribe (03-2026)](https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf) | 1.56 GB | Apache 2.0 |
+
+- [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is by NVIDIA, and Cohere Transcribe is by Cohere. The downloads are their models, converted to GGUF and made smaller by the authors of [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
+- Cohere Transcribe (03-2026) does not say when each word was said. In a [meeting](#meetings), a stretch of speech is then one line, with the time of its start.
+- They run in a process of their own, `rym-speech-model`, which macOS denies the network, the microphone and changes to your files. If it ends in the middle of a dictation, RYM starts it again and transcribes once more.
 
 RYM loads and tests a new model before it lets go of the old one. If the file is missing or does not load, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed.
 
@@ -93,13 +105,16 @@ curl -L --fail --create-dirs \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
 ```
 
-`rym` takes any whisper.cpp model with `--model PATH`. It does not use the choice made in the app. On an M3 Pro, for a 4.8 s clip:
+`rym` takes any whisper.cpp model with `--model PATH`, but not Parakeet or Cohere Transcribe. It does not use the choice made in the app. On an M3 Pro, for a 4.8 s clip:
 
 | Model | Median of 9 | Range | Fixture text exact |
 | --- | --- | --- | --- |
 | large-v3-turbo-q5_0 (default) | 668 ms | 665–670 ms | 9/9 |
 | small.en | 190 ms | 188–191 ms | 0/9 |
 | base.en | 68 ms | 68–69 ms | 0/9 |
+| Parakeet TDT 0.6B v3, in the app | 73 ms | 72–76 ms | 9/9 |
+| Cohere Transcribe 2.0, in the app | 165 ms | 162–169 ms | 9/9 |
+| Cohere Transcribe (03-2026), in the app | 188 ms | 187–195 ms | 9/9 |
 
 ### Get a language model
 
@@ -327,12 +342,13 @@ If RYM still says "Not allowed" after you allowed it, macOS may remember an earl
 ```sh
 cd desktop
 cargo build -p rym-desktop --bin rym-language-model  # only for language models
+cargo build -p rym-desktop --bin rym-speech-model    # only for Parakeet and Cohere Transcribe
 cargo build -p rym-desktop --bin rym-mcp             # only for sharing with an agent
 npm run tauri -- dev  # quit RYM first; permissions come from your terminal
 npm run build         # checks the types and builds the frontend
 ```
 
-`desktop/src-tauri` is the Rust side, with the programs for language models and for agents in `src/bin`, and `desktop/src` is the main window with its pages and Settings, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
+`desktop/src-tauri` is the Rust side, with the programs for language models, for speech models other than Whisper and for agents in `src/bin`, and `desktop/src` is the main window with its pages and Settings, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
 RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, also in the mode Clean, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. Set `RYM_CLOUD_URL` to a server on your Mac as a stand-in for Anthropic.
 
@@ -358,6 +374,12 @@ cargo test --release -p rym-desktop --bin rym-desktop -- --ignored s1_mini
 ```
 
 The one of `summary` writes summaries of two invented meetings and says what it found and what is wrong.
+
+Those of Parakeet and Cohere Transcribe need the three files of the library, under their own names in `~/.cache/rym-test-models` or in the folder in `RYM_SPEECH_MODELS`:
+
+```sh
+cargo test --release -p rym-desktop --test speech_model -- --ignored --test-threads=1
+```
 
 The same goes for the test of who speaks when, `cargo test --release --test speakers -- --ignored`. It needs the speaker model in the same folder or at the path in `RYM_SPEAKER_MODEL`.
 
@@ -429,7 +451,7 @@ It also needs the speaker model and the language model. It presses keys and play
 - RYM needs about a second after it opens, and 8 to 12 s the first time. A dictation key that you press while the menu bar item still says "Starting…" records nothing. The app says so at the bottom of the screen, as soon as it has checked its permissions. `rym run` does not.
 - RYM finds a cut-off model file, but not one whose weights changed. Only the download has a checksum to compare.
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound.
-- Clips over 30 s take longer: a 40 s clip took 1.7 s.
+- Clips over 30 s take longer: a 40 s clip took 1.7 s. Parakeet and Cohere Transcribe get a long clip in parts of up to 25 s, cut at pauses, because Cohere Transcribe (03-2026) skipped words in a clip of a minute.
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
 - While a password field has focus, macOS hides every key but the modifier keys from `rym`. A hold still ends when you release the key. A hands-free recording with one of F13 to F20 goes on until you press the key outside the field, or choose Pause.
 - In a meeting without headphones, your microphone also hears the others from the loudspeakers, so their words are on both tracks.

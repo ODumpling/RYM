@@ -5,7 +5,6 @@
 //! speakers in any audio, and [`Analysis::label`].
 
 mod edits;
-mod gguf;
 mod listener;
 mod math;
 mod meeting;

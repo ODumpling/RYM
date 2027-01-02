@@ -26,6 +26,10 @@ print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["na
     echo
     add "whisper.cpp and ggml (https://github.com/ggml-org/whisper.cpp)" "$(crate whisper-rs-sys)/whisper.cpp/LICENSE"
     add "llama.cpp and ggml (https://github.com/ggml-org/llama.cpp)" "$(crate llama-cpp-sys-2)/llama.cpp/LICENSE"
+    transcribe=$(crate transcribe-cpp-sys)
+    add "transcribe.cpp (https://github.com/handy-computer/transcribe.cpp)" "$transcribe/LICENSE"
+    # Has the license of its ggml too.
+    add "Software in transcribe.cpp" "$transcribe/THIRD-PARTY-LICENSES.md"
     for package in react react-dom scheduler; do
         add "$package (https://github.com/facebook/react)" "desktop/node_modules/$package/LICENSE"
     done

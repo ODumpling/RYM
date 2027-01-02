@@ -202,6 +202,7 @@ function ModelRow({ purpose, model, busy }: { purpose: Purpose; model: Model; bu
         <div className="details">
           <div>
             <p>{list(maker, kind, onlyLanguage && `${languages[onlyLanguage]} only`)}</p>
+            {model.note && <p>{model.note}</p>}
             {model.installed && <p>{facts(model)}</p>}
             {(model.installed || !model.download) && <p>{model.place}</p>}
             {use && <p>{use}</p>}

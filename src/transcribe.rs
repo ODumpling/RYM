@@ -129,10 +129,9 @@ impl Transcriber {
             return Ok(String::new());
         }
         let samples = clip.samples();
-        let text = if self.language == Language::Chinese && samples.len() > LONGEST_CHINESE {
-            self.infer_in_parts(samples)?
-        } else {
-            self.infer(samples)?
+        let text = match self.language {
+            Language::Chinese => self.infer_in_parts(samples)?,
+            Language::English => self.infer(samples)?,
         };
         if text.contains(char::is_alphanumeric) {
             Ok(text)
@@ -241,7 +240,8 @@ impl Transcriber {
     /// The text has no spaces between the parts, as in Chinese.
     fn infer_in_parts(&mut self, samples: &[f32]) -> Result<String> {
         let mut text = String::new();
-        for part in parts(samples).into_iter().filter(|part| has_speech(part)) {
+        let parts = parts(samples, LONGEST_CHINESE);
+        for part in parts.into_iter().filter(|part| has_speech(part)) {
             text.push_str(&self.infer(part)?);
         }
         Ok(text)
@@ -273,15 +273,19 @@ fn padded(samples: &[f32]) -> Vec<f32> {
     samples
 }
 
-/// Cuts a clip into parts of about the same length, at most [`LONGEST_CHINESE`], each time where it is
-/// quietest. None is short, because the model invents words for a noise that has no speech next to it.
-fn parts(samples: &[f32]) -> Vec<&[f32]> {
+/// Cuts a clip that is longer than `longest` into parts of about the same length, each time where it is
+/// quietest. None is longer than that, and none is short, because a model invents words for a noise that
+/// has no speech next to it.
+pub fn parts(samples: &[f32], longest: usize) -> Vec<&[f32]> {
     const STEP: usize = Clip::RATE as usize / 100;
     const PAUSE: usize = 20 * STEP;
     /// How far a cut can be from the even one.
     const REACH: usize = Clip::RATE as usize * 3 / 2;
 
-    let count = samples.len().div_ceil(LONGEST_CHINESE - 2 * REACH);
+    if samples.len() <= longest {
+        return vec![samples];
+    }
+    let count = samples.len().div_ceil(longest - 2 * REACH);
     let mut parts = Vec::new();
     let mut start = 0;
     for number in 1..count {
@@ -297,9 +301,9 @@ fn parts(samples: &[f32]) -> Vec<&[f32]> {
     parts
 }
 
-/// Whisper invents "Thank you." for silence, and its no-speech score does not catch it on every
-/// model. Speech rises well above its own background for longer than a click or a thump does.
-fn has_speech(samples: &[f32]) -> bool {
+/// Whether there can be words. Whisper invents "Thank you." for silence, and its no-speech score does not
+/// catch it on every model. Speech rises well above its own background for longer than a click or a thump does.
+pub fn has_speech(samples: &[f32]) -> bool {
     const FRAME: usize = Clip::RATE as usize * 30 / 1000;
     const RISE: f32 = 10.0; // power ratio, 10 dB
     const MIN_LOUD_FRAMES: usize = 6;
@@ -330,7 +334,7 @@ mod tests {
                 let end = pause.len().min(second * 3 / 10);
                 pause[..end].fill(0.0);
             }
-            let parts = parts(&samples);
+            let parts = parts(&samples, LONGEST_CHINESE);
             assert_eq!(parts.concat(), samples);
             for part in &parts {
                 assert!((4 * second..=LONGEST_CHINESE).contains(&part.len()));

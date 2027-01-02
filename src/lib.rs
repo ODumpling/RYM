@@ -4,6 +4,7 @@ pub mod claim;
 pub mod context;
 pub mod engine;
 pub mod format;
+pub mod gguf;
 pub mod hotkey;
 mod keyboard;
 pub mod live;
