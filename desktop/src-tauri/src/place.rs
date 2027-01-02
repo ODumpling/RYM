@@ -13,6 +13,7 @@ const NAME: &str = "place";
 pub const HOME: &str = "home";
 pub const MEETINGS: &str = "meetings";
 pub const SETTINGS: &str = "settings";
+pub const MEETING_SETTINGS: &str = "settings/meetings";
 pub const LIBRARY: &str = "settings/library";
 pub const SHARING: &str = "settings/sharing";
 pub const UPDATES: &str = "settings/updates";

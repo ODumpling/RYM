@@ -5,6 +5,7 @@
 
 mod apps;
 mod archive;
+mod calls;
 mod cloud;
 mod dictation;
 mod download;
@@ -44,6 +45,7 @@ use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, WebviewWindowBuilder
 
 use crate::apps::Apps;
 use crate::archive::SavedMeetings;
+use crate::calls::Calls;
 use crate::cloud::Cloud;
 use crate::dictation::Dictation;
 use crate::formatting::LastTranscript;
@@ -84,6 +86,7 @@ fn main() -> Result<()> {
         .manage(Preview::load(&store))
         .manage(Microphones::load(&store))
         .manage(Summaries::load(&store))
+        .manage(Calls::load(&store))
         .manage(Updates::load(&store))
         .manage(store)
         .manage(Place::default())
@@ -148,6 +151,8 @@ fn main() -> Result<()> {
             meeting::meeting_sound,
             meeting::meeting_drawn,
             meeting::meeting_shifted,
+            calls::calls,
+            calls::record_calls,
             modes::modes,
             modes::select_mode,
             modes::save_mode,
@@ -200,6 +205,7 @@ fn main() -> Result<()> {
             meeting::create(app.handle())?;
             history::create(app.handle())?;
             archive::create(app.handle())?;
+            calls::watch(app.handle());
             permissions::watch(app.handle());
             dictation::start(app.handle(), true);
             updates::watch(app.handle());
