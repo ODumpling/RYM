@@ -82,16 +82,20 @@ fn header(keys: &[(&str, &str)]) -> Vec<u8> {
 
 /// They need different versions of ggml, and the linker does not say when it mixes them.
 #[test]
-fn no_program_has_both_whisper_and_llama() {
-    let has = |program: &str, symbol: &str| {
-        let program = fs::read(program).unwrap();
-        let mut windows = program.windows(symbol.len());
-        windows.any(|window| window == symbol.as_bytes())
-    };
-    let app = env!("CARGO_BIN_EXE_rym-desktop");
-    let [whisper, llama] = ["_whisper_", "_llama_"];
-    assert!(has(app, whisper) && !has(app, llama));
-    assert!(has(PROGRAM, llama) && !has(PROGRAM, whisper));
+fn no_program_has_two_of_whisper_llama_and_transcribe() {
+    let symbols = ["_whisper_full", "_llama_decode", "_transcribe_run"];
+    for (program, expected) in [
+        (env!("CARGO_BIN_EXE_rym-desktop"), [true, false, false]),
+        (PROGRAM, [false, true, false]),
+        (env!("CARGO_BIN_EXE_rym-speech-model"), [false, false, true]),
+    ] {
+        let content = fs::read(program).unwrap();
+        let has = |symbol: &str| {
+            let mut windows = content.windows(symbol.len());
+            windows.any(|window| window == symbol.as_bytes())
+        };
+        assert_eq!(symbols.map(has), expected, "{program}");
+    }
 }
 
 #[test]

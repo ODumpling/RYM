@@ -28,6 +28,7 @@ mod sharing;
 mod shortcuts;
 mod speaker_model;
 mod speakers;
+mod speech;
 mod status;
 mod store;
 mod summaries;

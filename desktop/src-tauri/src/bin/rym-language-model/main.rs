@@ -1,8 +1,8 @@
 //! Runs a language model for RYM in a process of its own, without a network.
 //!
-//! RYM links whisper.cpp, and this links llama.cpp. Each brings its own version of ggml, and one
-//! program can hold only one of them. The linker picks one, often without a warning, so never use
-//! llama.cpp in the app or `rym` in here. RYM frees all the memory of the model by ending this
+//! RYM links whisper.cpp, this links llama.cpp, and `rym-speech-model` links transcribe.cpp. Each brings
+//! its own version of ggml, and one program can hold only one of them. The linker picks one, often
+//! without a warning, so never use llama.cpp in the app or `rym` in here. RYM frees all the memory of the model by ending this
 //! process, and a failure in here does not reach dictation.
 
 mod model;
