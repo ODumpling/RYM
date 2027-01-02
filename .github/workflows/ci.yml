@@ -69,3 +69,7 @@ jobs:
           libayatana-appindicator3-1
       - run: scripts/install-linux.sh
       - run: cargo test --release -p rym-desktop
+      - run: |
+          mkdir -p /tmp/small/mounted
+          sudo mount -t tmpfs -o size=8m,mode=777 tmpfs /tmp/small/mounted
+          SMALL_DISK=/tmp/small cargo test --release -p rym-desktop --bin rym-desktop -- --ignored full_disk

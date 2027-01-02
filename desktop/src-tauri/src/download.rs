@@ -318,6 +318,7 @@ pub mod tests {
     /// A disk of 8 MB. Dropping it ejects it.
     struct Disk(PathBuf);
 
+    #[cfg(target_os = "macos")]
     impl Disk {
         fn new() -> Self {
             let folder = std::env::temp_dir().join(format!("rym-disk-{}", std::process::id()));
@@ -337,6 +338,7 @@ pub mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     impl Drop for Disk {
         fn drop(&mut self) {
             let _ = Command::new("/usr/bin/hdiutil")
@@ -347,7 +349,19 @@ pub mod tests {
         }
     }
 
+    /// Only root can make one.
+    #[cfg(target_os = "linux")]
+    impl Disk {
+        fn new() -> Self {
+            Self(std::env::var_os("SMALL_DISK").unwrap().into())
+        }
+    }
+
     #[test]
+    #[cfg_attr(
+        target_os = "linux",
+        ignore = "needs SMALL_DISK, a folder with an empty disk of 8 MB at `mounted`"
+    )]
     fn a_full_disk_keeps_the_old_file() {
         let disk = Disk::new();
         let folder = disk.0.join("mounted/models");

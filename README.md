@@ -493,7 +493,7 @@ It also needs the speaker model and the language model. It presses keys and play
 
 ### On Linux
 
-`scripts/linux-test.sh` pastes into real apps, and `scripts/linux-dictation-test.sh` makes whole dictations with a virtual keyboard and microphone. Both use a desktop of their own without a screen, and leave yours alone. `scripts/check-systems.sh` checks that the code still compiles for macOS and Linux, on either of them.
+`scripts/linux-test.sh` pastes into real apps, and `scripts/linux-dictation-test.sh` makes whole dictations with a virtual keyboard and microphone. `MODEL=path scripts/linux-app-test.sh` does the same with the app: its first start, its menu, a dictation with the overlay, and a meeting. `scripts/linux-sound-test.sh` pauses and mutes players, and finds the app that has a call. All of them use a desktop and sound of their own, without a screen, and leave yours alone. `scripts/check-systems.sh` checks that the code still compiles for macOS and Linux, on either of them.
 
 ## Known limits
 

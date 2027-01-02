@@ -92,7 +92,7 @@ mod tests {
     }
 
     fn answers<const N: usize>(events: [KeyEvent; N]) -> [Option<Answer>; N] {
-        let shortcuts = Shortcuts::new(key("Right Shift"), Some(key("F14"))).unwrap();
+        let shortcuts = Shortcuts::new(key("Right Shift"), Some(key("Left Control"))).unwrap();
         let mut presses = Presses::default();
         events.map(|event| presses.on(shortcuts, event))
     }
@@ -105,7 +105,12 @@ mod tests {
 
     #[test]
     fn each_use_of_the_hands_free_key_is_a_new_attempt() {
-        let taps = [down("F14"), up("F14"), down("F14"), up("F14")];
+        let taps = [
+            down("Left Control"),
+            up("Left Control"),
+            down("Left Control"),
+            up("Left Control"),
+        ];
         assert_eq!(answers(taps), [None, Some(Show), None, Some(Show)]);
     }
 

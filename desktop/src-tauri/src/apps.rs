@@ -261,7 +261,11 @@ mod tests {
     use crate::modes::{CLEAN, PLAIN};
 
     const MAIL: &str = "com.apple.mail";
-    const EDITOR: &str = "com.apple.TextEdit";
+    const EDITOR: &str = if cfg!(target_os = "macos") {
+        "com.apple.TextEdit"
+    } else {
+        "org.gnome.texteditor"
+    };
 
     /// A temporary settings folder.
     struct Data(PathBuf);
@@ -345,23 +349,43 @@ mod tests {
         }
     }
 
+    /// Mail, TextEdit, and something without an ID, with the reason for that.
+    #[cfg(target_os = "macos")]
+    fn installed(data: &Path) -> ([PathBuf; 2], PathBuf, &'static str) {
+        let nameless = data.join("Nameless.app");
+        fs::create_dir(&nameless).unwrap();
+        (
+            ["Mail", "TextEdit"].map(|name| format!("/System/Applications/{name}.app").into()),
+            nameless,
+            "Nameless has no bundle identifier, so RYM cannot recognize it.",
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn installed(data: &Path) -> ([PathBuf; 2], PathBuf, &'static str) {
+        let apps = [(MAIL, "Mail"), (EDITOR, "TextEdit")].map(|(id, name)| {
+            let path = data.join(format!("{id}.desktop"));
+            fs::write(&path, format!("[Desktop Entry]\nName={name}\n")).unwrap();
+            path
+        });
+        (
+            apps,
+            data.join("Gone.desktop"),
+            "RYM cannot read the file of Gone: No such file or directory (os error 2).",
+        )
+    }
+
     #[test]
     fn rules_are_made_from_installed_apps_and_survive_a_restart() {
         let data = Data::new("apps-rules");
-        let nameless = data.0.join("Nameless.app");
-        fs::create_dir(&nameless).unwrap();
-        let mail = Path::new("/System/Applications/Mail.app");
-        let editor = Path::new("/System/Applications/TextEdit.app");
+        let ([mail, editor], nameless, problem) = installed(&data.0);
         let apps = data.load();
         assert_eq!(*apps.rules(), []);
-        apps.change(|rules| add(rules, mail, "email")).unwrap();
-        apps.change(|rules| add(rules, editor, PLAIN)).unwrap();
+        apps.change(|rules| add(rules, &mail, "email")).unwrap();
+        apps.change(|rules| add(rules, &editor, PLAIN)).unwrap();
         for (path, problem) in [
-            (mail, "Mail is already in the list."),
-            (
-                &nameless,
-                "Nameless has no bundle identifier, so RYM cannot recognize it.",
-            ),
+            (&mail, "Mail is already in the list."),
+            (&nameless, problem),
         ] {
             let refused = apps.change(|rules| add(rules, path, PLAIN));
             assert_eq!(refused.unwrap_err(), problem);
