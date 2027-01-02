@@ -6,6 +6,11 @@ export type Model = {
   /** Identifies it within its purpose. */
   path: string;
   title: string;
+  /** `null` for the user's own file. */
+  maker: string | null;
+  englishOnly: boolean;
+  /** Each is 1 to 5. */
+  rating: { speed: number; accuracy: number } | null;
   place: string;
   size: number | null;
   source: "download" | "file";
@@ -43,6 +48,17 @@ export const hasBrokenModel = (groups: Group[], purpose: Purpose) =>
       group.purpose === purpose &&
       group.models.some((model) => model.installed && !model.usable && model.usage !== "unused"),
   );
+
+/**
+ * What RYM uses, also if it does not work, or what it loads to use it. An offer that is not on this Mac
+ * is not in use.
+ */
+export const modelInUse = ({ models }: Group) => {
+  const used = models.filter(
+    ({ usage, installed, source }) => usage !== "unused" && (installed || source === "file"),
+  );
+  return used.find(({ usage }) => usage === "loading") ?? used[0];
+};
 
 /** Like `size` in src-tauri/src/download.rs. */
 export const formatSize = (bytes: number) =>

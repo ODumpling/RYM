@@ -3,7 +3,7 @@
 //! A control thread owns the inputs and turns their sound into [`Event`]s. It opens an input only
 //! while that track records, so macOS shows its indicator for exactly that time.
 
-mod core_audio;
+pub(crate) mod core_audio;
 mod queue;
 mod stuck;
 mod timeline;
@@ -57,7 +57,7 @@ impl Sub for HostTime {
 /// The tracks are never mixed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Track {
-    /// The default input.
+    /// The chosen input, or else the default one.
     Microphone,
     /// What all apps play, before the volume of the Mac.
     System,

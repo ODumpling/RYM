@@ -4,11 +4,14 @@ use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use cpal::ErrorKind;
+pub use cpal::default_host;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{DeviceId, ErrorKind};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
+
+pub use crate::meeting::core_audio::{InputDevice, default_input_name, inputs, watch_inputs};
 
 /// Mono samples at [`Clip::RATE`].
 #[derive(Clone, Debug)]
@@ -236,12 +239,13 @@ pub trait Recording {
     fn finish(self: Box<Self>) -> Result<Clip>;
 }
 
-/// The default input device. Call [`ensure_microphone_access`] first.
+/// The chosen input device, or else the default one. Call [`ensure_microphone_access`] first.
 ///
 /// Building a stream takes about as long as starting the hardware, so a built stream waits between
 /// takes. macOS runs the microphone, and shows its indicator, only while a take is open.
 pub struct Microphone {
     host: cpal::Host,
+    chosen: Box<dyn Fn() -> Option<String> + Send>,
     ready: Ready,
 }
 
@@ -249,10 +253,21 @@ type Ready = Arc<Mutex<Option<Input>>>;
 
 impl Microphone {
     pub fn new(host: cpal::Host) -> Self {
+        Self::choosing(host, || None)
+    }
+
+    /// `chosen` returns the ID of an [`InputDevice`]. Each take asks for it, and records the default
+    /// input while the chosen one is not connected.
+    pub fn choosing(
+        host: cpal::Host,
+        chosen: impl Fn() -> Option<String> + Send + 'static,
+    ) -> Self {
         // Without a device now, the first take looks again and reports what is wrong.
-        let input = default_input(&host).and_then(|(device, config)| Input::build(device, config));
+        let input =
+            input(&host, chosen()).and_then(|(device, config)| Input::build(device, config));
         Self {
             host,
+            chosen: Box::new(chosen),
             ready: Arc::new(Mutex::new(input.ok())),
         }
     }
@@ -266,7 +281,7 @@ impl Default for Microphone {
 
 impl Source for Microphone {
     fn open(&mut self) -> Result<Box<dyn Recording>> {
-        let (device, config) = default_input(&self.host)?;
+        let (device, config) = input(&self.host, (self.chosen)())?;
         let ready = self.ready.lock().unwrap().take();
         let started = ready
             .filter(|input| input.fits(&device, config))
@@ -314,10 +329,19 @@ impl Recording for Playback {
     }
 }
 
-fn default_input(host: &cpal::Host) -> Result<(cpal::Device, cpal::StreamConfig)> {
+fn input(host: &cpal::Host, chosen: Option<String>) -> Result<(cpal::Device, cpal::StreamConfig)> {
+    let chosen = chosen.and_then(|id| host.device_by_id(&DeviceId::new(host.id(), id)));
+    // It has no format if it is disconnected just now.
+    if let Some(Ok(input)) = chosen.map(with_format) {
+        return Ok(input);
+    }
     let device = host
         .default_input_device()
         .ok_or_else(|| anyhow!("no audio input device; connect or enable a microphone"))?;
+    with_format(device)
+}
+
+fn with_format(device: cpal::Device) -> Result<(cpal::Device, cpal::StreamConfig)> {
     let config = device
         .default_input_config()
         .context("cannot read the input device's format")?

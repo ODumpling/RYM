@@ -1,6 +1,6 @@
 # Meetings
 
-`src/meeting.rs` records two tracks: the default microphone, and what all apps play. They are never mixed. `src/archive` saves them and their transcript. [What it does for a user](../README.md#meetings).
+`src/meeting.rs` records two tracks: the [microphone](microphone.md), and what all apps play. They are never mixed. `src/archive` saves them and their transcript. [What it does for a user](../README.md#meetings).
 
 ## The stream
 
@@ -140,7 +140,7 @@ RYM plays nothing while a meeting records, because the system track would have i
 ## Decisions
 
 - **Pause and Mute Me close the input.** RYM does not record and then throw away. macOS turns its indicator off, and there is nothing from that time to leak.
-- **The microphone follows the default input**, as the user would expect after connecting a headset. A dictation instead ends with the input it began with.
+- **The microphone follows the choice in the menu, or else the default input**, as the user would expect after connecting a headset. A dictation instead ends with the input it began with.
 - **A dictation and a meeting record apart.** Each has its own stream of the same microphone, so neither waits for the other or changes it.
 - **A meeting needs permission for the microphone** but not for the system audio.
 - **The code of a meeting has no way to paste.**

@@ -17,17 +17,21 @@ use objc2::{Message, msg_send};
 use objc2_core_audio::{
     AudioDeviceCreateIOProcIDWithBlock, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID,
     AudioDeviceStart, AudioDeviceStop, AudioHardwareCreateAggregateDevice,
-    AudioHardwareDestroyAggregateDevice, AudioObjectGetPropertyData,
-    AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
-    AudioObjectPropertySelector, kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,
-    kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey,
-    kAudioDevicePropertyNominalSampleRate, kAudioHardwarePropertyDefaultInputDevice,
-    kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
-    kAudioObjectUnknown, kAudioProcessPropertyIsRunningOutput, kAudioSubTapUIDKey,
+    AudioHardwareDestroyAggregateDevice, AudioObjectAddPropertyListenerBlock,
+    AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
+    AudioObjectPropertyAddress, AudioObjectPropertySelector, kAudioAggregateDeviceIsPrivateKey,
+    kAudioAggregateDeviceNameKey, kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey,
+    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyNominalSampleRate,
+    kAudioDevicePropertyStreams, kAudioHardwarePropertyDefaultInputDevice,
+    kAudioHardwarePropertyDevices, kAudioHardwarePropertyProcessObjectList,
+    kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
+    kAudioObjectSystemObject, kAudioObjectUnknown, kAudioProcessPropertyIsRunningOutput,
+    kAudioSubTapUIDKey,
 };
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
+use serde::{Deserialize, Serialize};
 
 use super::{HostTime, Inputs, Opened, Sink, Track};
 
@@ -35,6 +39,9 @@ use super::{HostTime, Inputs, Opened, Sink, Track};
 const STALE_FRAMES: usize = 512;
 
 const SYSTEM: AudioObjectID = kAudioObjectSystemObject as AudioObjectID;
+
+/// Before the UID of a device that RYM makes, which is no input to choose.
+const OWN: &str = "rym-meeting-";
 
 #[link(name = "CoreAudio", kind = "framework")]
 unsafe extern "C" {
@@ -69,15 +76,70 @@ fn from_ticks(ticks: u64) -> HostTime {
     HostTime(nanos as u64)
 }
 
-/// The default microphone and a tap of all apps. macOS must allow both, or they record silence. It
-/// asks the user when the tap is first opened, and blocks that call until the answer.
-pub struct CoreAudio;
+/// An input that the user can choose.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputDevice {
+    /// The UID of Core Audio. It stays the same when the input is connected again.
+    pub id: String,
+    pub name: String,
+}
+
+/// The connected inputs. This starts none of them.
+pub fn inputs() -> Vec<InputDevice> {
+    let has_input = |device: &AudioObjectID| {
+        let streams = AudioObjectPropertyAddress {
+            mScope: kAudioObjectPropertyScopeInput,
+            ..global(kAudioDevicePropertyStreams)
+        };
+        !list(*device, streams).is_empty()
+    };
+    let devices = list(SYSTEM, global(kAudioHardwarePropertyDevices));
+    let inputs = devices.into_iter().filter(has_input).filter_map(|device| {
+        Some(InputDevice {
+            id: text(device, kAudioDevicePropertyDeviceUID).ok()?,
+            name: text(device, kAudioObjectPropertyName).ok()?,
+        })
+    });
+    inputs.filter(|input| !input.id.starts_with(OWN)).collect()
+}
+
+pub fn default_input_name() -> Option<String> {
+    text(default_input()?, kAudioObjectPropertyName).ok()
+}
+
+/// Calls back on any thread when an input comes or goes, or another one is the default.
+pub fn watch_inputs(changed: impl Fn() + Send + Sync + 'static) -> Result<()> {
+    let changed = RcBlock::new(move |_: u32, _: NonNull<AudioObjectPropertyAddress>| changed());
+    for selector in [
+        kAudioHardwarePropertyDevices,
+        kAudioHardwarePropertyDefaultInputDevice,
+    ] {
+        // Core Audio keeps the block.
+        ok(unsafe {
+            AudioObjectAddPropertyListenerBlock(
+                SYSTEM,
+                NonNull::from(&global(selector)),
+                None,
+                RcBlock::as_ptr(&changed),
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// A microphone and a tap of all apps. macOS must allow both, or they record silence. It asks the
+/// user when the tap is first opened, and blocks that call until the answer.
+pub struct CoreAudio {
+    /// Returns the ID of an [`InputDevice`]. The meeting changes over when this does. The default input
+    /// stands in while that one is not connected.
+    pub microphone: Box<dyn Fn() -> Option<String> + Send>,
+}
 
 impl Inputs for CoreAudio {
     fn current(&mut self, track: Track) -> Option<u64> {
         match track {
             Track::Microphone => {
-                let device = default_input()?;
+                let device = self.microphone()?;
                 // A new sample rate needs a new input too.
                 let rate = sample_rate(device).ok()?;
                 Some(u64::from(device) << 32 | u64::from(rate))
@@ -90,8 +152,11 @@ impl Inputs for CoreAudio {
     fn open(&mut self, track: Track, sink: Sink) -> Result<Opened> {
         match track {
             Track::Microphone => {
-                let device = default_input().context("no microphone; connect or enable one")?;
-                let name = name(device).unwrap_or_else(|_| "Microphone".into());
+                let device = self
+                    .microphone()
+                    .context("no microphone; connect or enable one")?;
+                let name =
+                    text(device, kAudioObjectPropertyName).unwrap_or_else(|_| "Microphone".into());
                 let rate = sample_rate(device)?;
                 let running = Running::start(device, STALE_FRAMES, rate, move |at, samples| {
                     sink.hear(at, samples)
@@ -121,11 +186,18 @@ impl Inputs for CoreAudio {
     }
 
     fn is_playing(&mut self) -> bool {
-        let processes = list(SYSTEM, kAudioHardwarePropertyProcessObjectList);
+        let processes = list(SYSTEM, global(kAudioHardwarePropertyProcessObjectList));
         processes.into_iter().any(|process| {
             let runs = unsafe { get(process, kAudioProcessPropertyIsRunningOutput, 0u32) };
             runs.is_ok_and(|runs| runs == 1)
         })
+    }
+}
+
+impl CoreAudio {
+    fn microphone(&self) -> Option<AudioObjectID> {
+        let chosen = (self.microphone)().and_then(|id| find(&id));
+        chosen.or_else(default_input)
     }
 }
 
@@ -259,7 +331,10 @@ impl Tap {
             (kAudioAggregateDeviceNameKey, object(name)),
             (
                 kAudioAggregateDeviceUIDKey,
-                object(NSUUID::new().UUIDString()),
+                object(NSString::from_str(&format!(
+                    "{OWN}{}",
+                    NSUUID::new().UUIDString()
+                ))),
             ),
             (
                 kAudioAggregateDeviceIsPrivateKey,
@@ -308,23 +383,41 @@ fn default_input() -> Option<AudioObjectID> {
     device.ok().filter(|device| *device != kAudioObjectUnknown)
 }
 
+/// The device with this UID, if it is connected.
+fn find(uid: &str) -> Option<AudioObjectID> {
+    let uid = NSString::from_str(uid);
+    let selector = kAudioHardwarePropertyTranslateUIDToDevice;
+    let device = unsafe { get_for(SYSTEM, selector, Some(&uid), kAudioObjectUnknown) };
+    device.ok().filter(|device| *device != kAudioObjectUnknown)
+}
+
 fn sample_rate(device: AudioObjectID) -> Result<u32> {
     let rate = unsafe { get(device, kAudioDevicePropertyNominalSampleRate, 0.0f64) }?;
     ensure!(rate >= 1000.0, "the input has no sample rate");
     Ok(rate as u32)
 }
 
-fn name(device: AudioObjectID) -> Result<String> {
-    let name: *mut NSString =
-        unsafe { get(device, kAudioObjectPropertyName, std::ptr::null_mut()) }?;
-    let name = unsafe { Retained::from_raw(name) }.context("the input has no name")?;
-    Ok(name.to_string())
+/// The property must be a string.
+fn text(device: AudioObjectID, selector: AudioObjectPropertySelector) -> Result<String> {
+    let text: *mut NSString = unsafe { get(device, selector, std::ptr::null_mut()) }?;
+    let text = unsafe { Retained::from_raw(text) }.context("the input has no name")?;
+    Ok(text.to_string())
 }
 
 /// `T` must be the type of the property.
 unsafe fn get<T>(
     object: AudioObjectID,
     selector: AudioObjectPropertySelector,
+    value: T,
+) -> Result<T> {
+    unsafe { get_for(object, selector, None, value) }
+}
+
+/// `T` must be the type of the property, and `of` what it asks for.
+unsafe fn get_for<T>(
+    object: AudioObjectID,
+    selector: AudioObjectPropertySelector,
+    of: Option<&NSString>,
     mut value: T,
 ) -> Result<T> {
     let address = global(selector);
@@ -333,8 +426,8 @@ unsafe fn get<T>(
         AudioObjectGetPropertyData(
             object,
             NonNull::from(&address),
-            0,
-            null(),
+            of.map_or(0, |_| size_of::<&NSString>() as u32),
+            (&raw const of).cast(),
             NonNull::from(&mut size),
             NonNull::from(&mut value).cast(),
         )
@@ -343,8 +436,7 @@ unsafe fn get<T>(
 }
 
 /// The objects in a property, or none if it cannot be read.
-fn list(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Vec<AudioObjectID> {
-    let address = global(selector);
+fn list(object: AudioObjectID, address: AudioObjectPropertyAddress) -> Vec<AudioObjectID> {
     let mut size = 0;
     let read = unsafe {
         AudioObjectGetPropertyDataSize(

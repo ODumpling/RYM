@@ -46,7 +46,7 @@ function Summary() {
         <span>Default mode </span>
         {modes && <strong>{mode}</strong>}
       </button>
-      <button onClick={() => go("settings/models")}>
+      <button onClick={() => go("settings/library")}>
         <span>Speech model </span>
         {models && <strong>{speech?.title ?? "None"}</strong>}
       </button>

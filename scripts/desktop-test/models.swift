@@ -125,15 +125,13 @@ func testModels(_ wav: URL, _ expected: String) throws {
     let app = App(rym)
     let whisper = "Whisper large-v3-turbo"
     func says(_ model: String) -> String {
-        app.row(model).map { texts(tree($0)).joined(separator: "\n") } ?? "nothing"
+        app.model(model).map { texts(tree($0)).joined(separator: "\n") } ?? "nothing"
     }
     func expect(_ model: String, _ text: String, timeout: Double = 60) throws {
         try waitFor("\(model) to say \(text), not \(says(model))", timeout: timeout) { says(model).contains(text) }
     }
     func button(_ label: String, of model: String) -> AXUIElement? {
-        app.row(model).flatMap {
-            find($0) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(label, $0) }
-        }
+        app.modelButton(label, of: model)
     }
     func click(_ label: String, of model: String) throws {
         try app.press("\(label) of \(model)") { button(label, of: model) }
@@ -156,7 +154,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     // MARK: What is there
 
     try rym.start()
-    try app.openSettings("Models")
+    try app.openLibrary()
     try expect("mine.bin", "your own file · works with RYM")
     try expect("mine.bin", "In use. Loaded.")
     // Also the real model, if RYM did not download it.
@@ -164,8 +162,8 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try check("RYM does not offer to delete it", button("Remove…", of: whisper) == nil)
     try expect("letters.gguf", "RYM cannot use letters.gguf: the file is not a GGUF model.")
     try expect("Gemma 4 E2B", "3.35 GB · downloaded by RYM · does not work with RYM")
-    try shot("models", "Speech model")
-    try shot("models-formatting", "Language model")
+    try shot("models", whisper)
+    try shot("models-formatting", "Gemma 4 E2B")
     try dictate()
     print("PASS an earlier choice is still in use, and each file shows its size, owner, use and defect")
 
@@ -207,7 +205,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     // MARK: Removing
 
     try click("Remove…", of: "mine.bin")
-    try expect("Speech model", "Use another speech model before you remove this one.")
+    try expect("mine.bin", "Use another speech model before you remove this one.")
     try click("Use", of: whisper)
     try expect(whisper, "In use. Loaded.")
     try click("Remove…", of: "mine.bin")
@@ -222,7 +220,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try JSONEncoder().encode(["path": link.path]).write(to: settings("model"))
     try rym.quit()
     try rym.start()
-    try app.openSettings("Models")
+    try app.openLibrary()
     try expect("link.bin", "In use. Loaded.")
     try click("Use", of: whisper)
     try expect(whisper, "In use. Loaded.")
@@ -264,7 +262,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
     }
     try shot("models-required", "Edit Email")
     try app.click("Cancel")
-    try app.openSettings("Models")
+    try app.openLibrary()
     print("PASS a mode for a model on this Mac shows the download that it needs")
 
     // MARK: Downloads
@@ -283,7 +281,7 @@ func testModels(_ wav: URL, _ expected: String) throws {
         try JSONEncoder().encode(["path": target.path]).write(to: settings("model"))
         try files.removeItem(at: standard)
         try rym.start()
-        try app.openSettings("Models")
+        try app.openLibrary()
         try expect("elsewhere.bin", "In use. Loaded.")
         publisher.next(.sends(try Data(contentsOf: installed, options: .mappedIfSafe)))
         try click("Download", of: whisper)
@@ -299,10 +297,10 @@ func testModels(_ wav: URL, _ expected: String) throws {
         try JSONEncoder().encode(["path": alias.path]).write(to: settings("model"))
         try rym.quit()
         try rym.start()
-        try app.openSettings("Models")
+        try app.openLibrary()
         try expect("alias.bin", "In use. Loaded.")
         try click("Remove…", of: whisper)
-        try expect("Speech model", "Use another speech model before you remove this one.")
+        try expect(whisper, "Use another speech model before you remove this one.")
         try click("Use", of: "elsewhere.bin")
         try expect("elsewhere.bin", "In use. Loaded.")
         try click("Remove…", of: whisper)
@@ -346,6 +344,34 @@ func testModels(_ wav: URL, _ expected: String) throws {
     try dictate()
     print("PASS a refused, wrong, cancelled or interrupted download leaves the working model as it was")
     try rym.quit()
+}
+
+/// The model library in Settings.
+extension App {
+    func openLibrary() throws {
+        try openSettings("Models")
+        try press("the library") { inSettings(kAXButtonRole, "Model library") }
+        try waitFor("the library to show") { inSettings(kAXButtonRole, "Back to Models") != nil }
+    }
+
+    /// The row of a model, which it opens to show everything.
+    func model(_ title: String) -> AXUIElement? {
+        guard let row = row(title) else { return nil }
+        let name = find(row) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(title, $0) }
+        if let name, attribute(name, kAXExpandedAttribute) as? Bool == false {
+            AXUIElementPerformAction(name, kAXPressAction as CFString)
+            pump(0.1)
+        }
+        return row
+    }
+
+    /// WebKit shows the one that uses a model as a check box.
+    func modelButton(_ label: String, of title: String) -> AXUIElement? {
+        let name = label == "Use" ? "Use \(title)" : label
+        return model(title).flatMap {
+            find($0) { [kAXButtonRole, kAXCheckBoxRole].contains(string($0, kAXRoleAttribute)) && isNamed(name, $0) }
+        }
+    }
 }
 
 private extension App {

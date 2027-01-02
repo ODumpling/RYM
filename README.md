@@ -52,19 +52,19 @@ This builds an app for every Mac with Apple silicon, checks it, and packs it. It
 
 ## Get a model
 
-In the app, open Settings. Under Models, "Speech model" has two ways:
+In the app, open Settings, then Models, then Model library. It lists the [models that we picked](docs/models.md), with the size, and how fast and accurate each one is:
 
-- Download gets the default model, Whisper large-v3-turbo (`ggml-large-v3-turbo-q5_0.bin`, 574 MB), from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp).
-- Choose File… uses a whisper.cpp model that you already have, from where it is. This works offline.
+- The download button gets a model from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Start with Whisper large-v3-turbo (`ggml-large-v3-turbo-q5_0.bin`, 574 MB), the default.
+- Add File… uses a whisper.cpp model that you already have, from where it is. This works offline.
 
 RYM loads and tests a new model before it lets go of the old one. If the file is missing or does not load, dictation goes on with the old model. RYM remembers your choice. If your file is gone the next time RYM starts, it uses the default model, if installed.
 
 ### Manage your models
 
-Models in Settings lists the speech and the language models with their size, whether RYM downloaded them, whether they work, and which one is in use and in memory. All of this works offline.
+Models in Settings shows which models are in use and in memory. The library has all of them. Search it, or show only one type. Click a name to see where the model is, whether RYM downloaded it and whether it works. All of this works offline.
 
 - **Download** shows the size and the source first. RYM installs a file only if its size and SHA-256 match the ones Hugging Face publishes. Until then, or if the download fails, a file that is already there stays. An interrupted download starts from the beginning. RYM needs enough free disk space before it starts.
-- **Use** switches to another model. A dictation that you already began still arrives.
+- **The circle** in front of a model switches to it. A dictation that you already began still arrives. For the speech model, the menu of RYM does the same.
 - **Unload** frees the memory, after the dictation that uses the model. RYM loads it again for the next one, which takes longer then.
 - **Remove…** deletes a model that RYM downloaded, if its SHA-256 is still right. It only forgets a file of your own, wherever it is, and never deletes it. That includes a model that you put in the place of a download yourself, for example with `curl`. RYM names the modes that need the model. The speech model in use can only be removed once you use another one.
 
@@ -88,10 +88,10 @@ curl -L --fail --create-dirs \
 
 ### Get a language model
 
-A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. In Settings, under Models, "Language model" has two ways:
+A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. The model library in Settings has two ways:
 
-- Download gets [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), under the Apache 2.0 license. RYM was tested with it.
-- Choose File… uses another chat model in the GGUF format that you already have, from where it is.
+- Download one of the [models that we picked](docs/models.md), all under the Apache 2.0 license. Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
+- Add File… uses another chat model in the GGUF format that you already have, from where it is.
 
 What happens then:
 
@@ -103,7 +103,9 @@ What happens then:
 
 ## Run the app
 
-RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu has the [modes](#modes), Copy Last Transcript, Pause Dictation, [Start Meeting](#meetings), Meetings, Open RYM, Settings and Quit.
+RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu opens the window, the [meetings](#meetings) and the [saved dictations](#history), starts a meeting, copies the last transcript, and pauses dictation. It also switches the microphone, the [speech model](#get-a-model) and the [mode](#modes).
+
+RYM records from the input that macOS uses, unless you choose [another microphone](docs/microphone.md) in the menu. While that one is not connected, RYM uses the input of macOS again.
 
 The window has four pages: Home with the status and the [saved dictations](#history), Dictate with the [modes](#modes), Meetings, and [Vocabulary](#vocabulary). Settings opens over the page, from the sidebar or with Command-Comma.
 
@@ -344,6 +346,7 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `starting` | Push-to-talk pressed while the app starts: a notice says that it was not ready, leaves the keyboard alone and goes by itself. Nothing is recorded, and the next dictation works |
 | `preview` | Words in the overlay while you speak: only if switched on, with the focus and the cursor untouched, gone after Escape, and in no file or log. The text is the same as without them. With a model that is too slow, Settings says so |
 | `shortcuts` | Every shortcut key, picked in Settings |
+| `menu` | The items of the menu, and the microphone and the speech model switched in it, also with a microphone that is not connected and after a restart |
 | `modes` | Modes created, renamed and deleted in Settings and switched in the menu bar, also after a restart |
 | `formatting` | A stand-in for a language model that answers late, badly or never, with Escape, a change of focus or another take meanwhile |
 | `apps` | An app picked in Settings gets its mode and the formatted text, and one dictation there Plain. An unknown app and a rule without its mode get the default |

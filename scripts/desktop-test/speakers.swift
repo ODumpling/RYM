@@ -126,11 +126,11 @@ func testSpeakers(_ wav: URL) throws {
 
         // MARK: Found later
 
-        try app.openSettings("Models")
+        try app.openLibrary()
         publisher.next(.sends(try Data(contentsOf: published, options: .mappedIfSafe)))
         let offer = { app.row(speakerModel).flatMap { find($0) { isNamed("Download", $0) } } }
         try app.press("Download of the speaker model", offer)
-        func modelRow() -> String? { app.row(speakerModel).map { texts(tree($0)).joined(separator: " ") } }
+        func modelRow() -> String? { app.model(speakerModel).map { texts(tree($0)).joined(separator: " ") } }
         try waitFor("the speaker model to be in use", timeout: 60) { modelRow()?.contains("In use.") == true }
         try check("the download is complete", files.contentsEqual(atPath: downloaded.path, andPath: published.path))
         try picture("speakers-model", rym, .normal)
@@ -213,7 +213,7 @@ func testSpeakers(_ wav: URL) throws {
         try check("the transcript is there", try !saved.segments(second).isEmpty)
         try check("the audio is there", !saved.audio(second).isEmpty)
         try picture("speakers-failed", rym, .normal)
-        try app.openSettings("Models")
+        try app.openLibrary()
         publisher.next(.sends(try Data(contentsOf: published, options: .mappedIfSafe)))
         try app.press("Download of the speaker model", offer)
         try waitFor("the good model to be loaded", timeout: 60) { modelRow()?.contains("In use. Loaded.") == true }

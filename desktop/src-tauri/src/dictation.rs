@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
-use rym::audio::{Clip, Microphone, Source};
+use rym::audio::{self, Clip, Microphone, Source};
 use rym::claim::Claim;
 use rym::context;
 use rym::engine::{Engine, Event};
@@ -27,7 +27,7 @@ use crate::shortcuts::ShortcutSettings;
 use crate::status::{Status, Takes};
 use crate::store::Store;
 use crate::vocabulary::Vocabulary;
-use crate::{early, overlay, permissions, place, preview, tray};
+use crate::{early, microphone, overlay, permissions, place, preview, tray};
 
 /// Emitted to every window with the new [`Status`].
 const STATUS_EVENT: &str = "status";
@@ -249,7 +249,11 @@ fn open(app: &AppHandle, allowed: anyhow::Result<bool>) -> Result<(Receiver<Even
     };
     let source: Box<dyn Source> = match audio_file() {
         Some(path) => Box::new(Clip::from_wav(path.as_ref()).map_err(problem)?),
-        None => Box::new(Microphone::default()),
+        None => {
+            let handle = app.clone();
+            let chosen = move || microphone::chosen(&handle);
+            Box::new(Microphone::choosing(audio::default_host(), chosen))
+        }
     };
     let handle = app.clone();
     let transcribe = move |clip: &Clip| model::transcribe(&handle, clip);

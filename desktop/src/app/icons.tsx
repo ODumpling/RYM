@@ -63,6 +63,16 @@ export const InfoCircle = icon(
     <path d="M8 7.3v3.5M8 5.1v.1" />
   </>,
 );
+export const Lines = icon(<path d="M2.5 4.5h6M11 4.5h2.5M2.5 8h2.5M7.5 8h6M2.5 11.5h6M11 11.5h2.5" />);
+export const File = icon(
+  <path d="M9.2 2H5.3C4.6 2 4 2.6 4 3.3v9.4c0 .7.6 1.3 1.3 1.3h5.4c.7 0 1.3-.6 1.3-1.3V4.8ZM9 2.2V5h2.8" />,
+);
+export const Trash = icon(
+  <path d="M3 4.5h10M6.3 4.3V2.8h3.4v1.5M4.3 4.7l.6 8.5h6.2l.6-8.5M6.8 7v3.8M9.2 7v3.8" />,
+);
+export const Down = icon(<path d="M8 3v10M4.3 9.3 8 13l3.7-3.7" />);
+export const Check = icon(<path d="m4 8.3 2.7 2.7L12 5.4" />);
+export const Chevron = icon(<path d="m6 3.5 4.5 4.5L6 12.5" />);
 export const Plus = icon(<path d="M8 3v10M3 8h10" />);
 export const Close = icon(<path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />);
 export const Arrow = icon(<path d="M3 8h10M9.3 4.3 13 8l-3.7 3.7" />);

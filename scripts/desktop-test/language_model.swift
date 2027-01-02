@@ -50,15 +50,14 @@ func testLanguageModel() throws {
     func helpers() throws -> [pid_t] { try languageModelHelpers(of: rym) }
     /// A button of the model with this file.
     func button(_ label: String, of file: URL? = nil) -> AXUIElement? {
-        app.row((file ?? model).lastPathComponent).flatMap {
-            find($0) { string($0, kAXRoleAttribute) == kAXButtonRole && isNamed(label, $0) }
-        }
+        app.modelButton(label, of: (file ?? model).lastPathComponent)
     }
     /// Another one looks at a new file for a moment.
-    func waitForOneHelper() throws { try waitFor("one helper") { try helpers().count == 1 } }
+    func waitForOneHelper() throws { try waitFor("one helper", timeout: 60) { try helpers().count == 1 } }
     func waitForText(_ text: String) throws {
         try waitFor("Settings to say \(text)", timeout: 60) {
-            app.row("Language model").map { texts(tree($0)).contains { $0.contains(text) } } ?? false
+            let row = app.model(model.lastPathComponent) ?? app.row("Language model")
+            return row.map { texts(tree($0)).contains { $0.contains(text) } } ?? false
         }
     }
     func shot(_ name: String) throws {
@@ -126,8 +125,8 @@ func testLanguageModel() throws {
 
     try choose(model.path)
     // RYM looks again when Settings gets the keyboard.
-    try app.openSettings("Models")
-    try waitFor("Settings to offer the model, not \(app.row("Language model").map { texts(tree($0)) } ?? [])") {
+    try app.openLibrary()
+    try waitFor("Settings to offer the model, not \(app.row(model.lastPathComponent).map { texts(tree($0)) } ?? [])") {
         button("Load") != nil
     }
     try app.press("Load") { button("Load") }
@@ -151,7 +150,7 @@ func testLanguageModel() throws {
     }
     print("PASS a new mode uses the language model on this Mac once there is one")
 
-    try app.openSettings("Models")
+    try app.openLibrary()
     try app.press("Unload") { button("Unload") }
     try waitForText("Not loaded:")
     try waitFor("the helper to end") { try helpers().isEmpty }
@@ -214,7 +213,7 @@ func testLanguageModel() throws {
     }
     let files = ["files": [["purpose": "formatting", "path": other.path]]]
     try JSONSerialization.data(withJSONObject: files).write(to: rym.folder.appending(path: "settings/models.json"))
-    try app.openSettings("Models")
+    try app.openLibrary()
     try waitFor("the other model") { button("Use", of: other) != nil }
     try waitForOneHelper()
     let first = try helpers()

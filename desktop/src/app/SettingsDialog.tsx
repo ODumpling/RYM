@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { CloudSection } from "../sections/CloudSection";
 import { HistorySettings } from "../sections/HistorySection";
+import { ModelLibrary } from "../sections/ModelLibrary";
 import { ModelsSection } from "../sections/ModelsSection";
 import { PermissionsSection } from "../sections/PermissionsSection";
 import { PreviewSection } from "../sections/PreviewSection";
@@ -12,7 +13,14 @@ import { Chip, Close, Cloud, Dictate, Download, Keyboard, People, Share, Shield 
 import { NavItem } from "./NavItem";
 import { type Pane, useGo } from "./place";
 
-type Entry = { pane: Pane; name: string; icon: ReactNode; sections: ReactNode };
+type Entry = {
+  pane: Pane;
+  name: string;
+  icon: ReactNode;
+  sections: ReactNode;
+  /** Opens from the sections, and is not in the list. */
+  inner?: { pane: Pane; sections: ReactNode };
+};
 
 /** Settings from top to bottom. Each section loads and saves its own data. */
 const groups: Entry[][] = [
@@ -32,7 +40,13 @@ const groups: Entry[][] = [
     { pane: "shortcuts", name: "Shortcuts", icon: <Keyboard />, sections: <ShortcutsSection /> },
   ],
   [
-    { pane: "models", name: "Models", icon: <Chip />, sections: <ModelsSection /> },
+    {
+      pane: "models",
+      name: "Models",
+      icon: <Chip />,
+      sections: <ModelsSection />,
+      inner: { pane: "library", sections: <ModelLibrary /> },
+    },
     { pane: "cloud", name: "Anthropic", icon: <Cloud />, sections: <CloudSection /> },
     { pane: "sharing", name: "Agents", icon: <Share />, sections: <SharingSection /> },
   ],
@@ -52,7 +66,12 @@ export function SettingsDialog({ pane, close }: { pane: Pane; close: () => void 
     element.showModal();
     return () => element.close();
   }, []);
-  useEffect(() => content.current?.scrollTo(0, 0), [pane]);
+  useEffect(() => {
+    content.current!.scrollTo(0, 0);
+    // The button that led here is gone.
+    if (!dialog.current!.querySelector(":focus")) content.current!.querySelector("h2")?.focus();
+  }, [pane]);
+  const shown = groups.flat().find((entry) => entry.pane === pane || entry.inner?.pane === pane);
   return (
     <dialog
       ref={dialog}
@@ -74,7 +93,7 @@ export function SettingsDialog({ pane, close }: { pane: Pane; close: () => void 
                 <NavItem
                   key={other}
                   {...{ name, icon }}
-                  current={other === pane}
+                  current={other === shown?.pane}
                   go={() => go(`settings/${other}`)}
                 />
               ))}
@@ -82,7 +101,7 @@ export function SettingsDialog({ pane, close }: { pane: Pane; close: () => void 
           ))}
         </nav>
         <div className="content" ref={content}>
-          {groups.flat().find((entry) => entry.pane === pane)?.sections}
+          {shown?.inner?.pane === pane ? shown.inner.sections : shown?.sections}
         </div>
         <button className="close" aria-label="Close Settings" onClick={close}>
           <Close />

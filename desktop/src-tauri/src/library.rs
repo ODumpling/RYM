@@ -26,8 +26,9 @@ use crate::dictation::Dictation;
 use crate::download::{self, Cancel, Download};
 use crate::modes::Modes;
 use crate::store::Store;
+use crate::tray::{self, SpeechMenu};
 use crate::{language_model, model, speaker_model};
-use files::{CATALOG, Entry, Files};
+use files::{CATALOG, Entry, Files, Rating};
 
 /// The name of the settings file, and of the event with all [`Group`]s for every window.
 const NAME: &str = "models";
@@ -253,6 +254,10 @@ struct ModelView {
     /// Identifies it within its purpose.
     path: PathBuf,
     title: String,
+    /// `None` for the user's own file.
+    maker: Option<&'static str>,
+    english_only: bool,
+    rating: Option<Rating>,
     /// Where it is, or will be.
     place: String,
     /// In bytes, of the file or of the download.
@@ -430,6 +435,15 @@ pub fn use_model(app: AppHandle, purpose: Purpose, path: PathBuf) {
     if find(&app, purpose, &path).is_some() {
         purpose.switch(&app, path, Asker::User);
     }
+}
+
+/// The choice in the menu bar.
+pub fn use_speech_model(app: &AppHandle, path: &Path) {
+    let model = find(app, Purpose::Speech, path);
+    if model.is_some_and(|model| model.usage == Usage::Unused) {
+        Purpose::Speech.switch(app, path.into(), Asker::User);
+    }
+    publish(app);
 }
 
 #[tauri::command]
@@ -665,6 +679,9 @@ fn describe(
     let ours = entry.is_some_and(|entry| library.files.is_download(entry));
     ModelView {
         title: entry.map_or_else(|| name(&path), |entry| entry.title.into()),
+        maker: entry.map(|entry| entry.maker),
+        english_only: entry.is_some_and(|entry| entry.english_only),
+        rating: entry.and_then(|entry| entry.rating),
         place: display(&path),
         size: file
             .map(|(size, _)| size)
@@ -725,8 +742,33 @@ pub fn check_files(app: &AppHandle) {
 pub fn publish(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let _ = handle.emit(NAME, view(&handle));
+        let groups = view(&handle);
+        tray::show_speech_models(&handle, speech_menu(&groups));
+        let _ = handle.emit(NAME, groups);
     });
+}
+
+fn speech_menu(groups: &[Group]) -> SpeechMenu {
+    let speech = groups
+        .iter()
+        .filter(|group| group.purpose == Purpose::Speech);
+    let models = speech.flat_map(|group| &group.models);
+    let usable = models.filter(|model| model.usable);
+    // Until another one has loaded, RYM uses the previous one.
+    let in_use = usable
+        .clone()
+        .find(|model| matches!(model.usage, Usage::Loaded | Usage::Chosen));
+    let used = in_use.or_else(|| usable.clone().find(|model| model.usage == Usage::Loading));
+    let title = |model: &ModelView| match model.usage {
+        Usage::Loading => format!("{} (Loading…)", model.title),
+        _ => model.title.clone(),
+    };
+    SpeechMenu {
+        used: used.map(|model| model.path.clone()),
+        models: usable
+            .map(|model| (model.path.clone(), title(model)))
+            .collect(),
+    }
 }
 
 pub fn name(path: &Path) -> String {
@@ -742,5 +784,56 @@ fn display(path: &Path) -> String {
     match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
         Some(rest) => format!("~/{}", rest.display()),
         None => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn speech(title: &str, usage: Usage) -> ModelView {
+        ModelView {
+            path: title.into(),
+            title: title.into(),
+            maker: None,
+            english_only: false,
+            rating: None,
+            place: String::new(),
+            size: None,
+            source: Source::File,
+            installed: true,
+            usable: true,
+            usage,
+            cancellable: false,
+            download: None,
+            received: None,
+            removal: None,
+            checked: true,
+            problem: None,
+        }
+    }
+
+    #[test]
+    fn the_menu_marks_the_model_in_use_until_another_one_has_loaded() {
+        let marked = |models: Vec<ModelView>| {
+            let menu = speech_menu(&[Group {
+                purpose: Purpose::Speech,
+                models,
+                busy: false,
+                failure: None,
+            }]);
+            let used = menu
+                .models
+                .into_iter()
+                .find(|(path, _)| Some(path) == menu.used.as_ref());
+            used.unwrap().1
+        };
+        let old = || speech("old", Usage::Chosen);
+        assert_eq!(marked(vec![speech("new", Usage::Loading), old()]), "old");
+        assert_eq!(marked(vec![speech("new", Usage::Loaded), old()]), "new");
+        assert_eq!(
+            marked(vec![speech("first", Usage::Loading)]),
+            "first (Loading…)"
+        );
     }
 }
