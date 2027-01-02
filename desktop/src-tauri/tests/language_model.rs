@@ -173,9 +173,10 @@ fn apply(
         clipboard: excerpt(copied),
     };
     let prompt = Prompt::new(&mode, transcript, &context);
-    let messages = helper::messages(prompt.task, prompt.examples, prompt.request);
+    let messages = helper::messages(prompt.task, prompt.examples.clone(), prompt.request.clone());
     let texts = transcript.len() + context.quoted().len();
-    helper.generate(messages, helper::budget(texts), MINUTE, || false)
+    let answer = helper.generate(messages, helper::budget(texts), MINUTE, || false)?;
+    Ok(prompt.without_tags(&answer).to_owned())
 }
 
 #[test]
