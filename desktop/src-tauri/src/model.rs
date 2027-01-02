@@ -199,11 +199,11 @@ pub fn open(app: &AppHandle) -> Result<bool> {
         chosen
     };
     publish(app);
-    let mut opened = load(&chosen);
+    let mut opened = load(app, &chosen);
     let mut path = chosen.clone();
     let mut message = opened.as_ref().err().cloned();
     if opened.is_err() && chosen != default && default.is_file() {
-        opened = load(&default);
+        opened = load(app, &default);
         path = default;
     }
     let opened = opened.ok();
@@ -274,7 +274,7 @@ pub fn unload(app: &AppHandle) {
 /// Loads the model at `path` and uses it from then on. The previous model stays in use and stays
 /// the choice until that has worked. Call it during `Activity::Loading`.
 fn adopt(app: &AppHandle, path: PathBuf) {
-    let (new, message) = match load(&path) {
+    let (new, message) = match load(app, &path) {
         Ok(new) => {
             let message = choose(app, &path).err().map(|error| {
                 format!("RYM uses this model until you quit, but cannot remember it: {error:#}.")
@@ -310,10 +310,10 @@ fn finish(app: &AppHandle, new: Option<(Transcriber, PathBuf)>, failure: Option<
 }
 
 /// Returns what to tell the user if it fails.
-fn load(path: &Path) -> Result<Transcriber, String> {
+fn load(app: &AppHandle, path: &Path) -> Result<Transcriber, String> {
     let loaded = (|| {
         ensure!(path.exists(), "the file is missing");
-        Transcriber::load(path)
+        Ok(Transcriber::load(path)?.with_language(library::language(app, path)))
     })();
     loaded.map_err(|error| {
         eprintln!("{error:#}");

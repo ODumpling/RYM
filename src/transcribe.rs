@@ -9,12 +9,16 @@ use whisper_rs::{
 };
 
 use crate::audio::Clip;
-use crate::live::Segment;
+use crate::live::{Live, Segment};
 use crate::model_file;
 
 const DEFAULT_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
 const MIN_SAMPLES: usize = Clip::RATE as usize * 11 / 10;
+
+/// The Chinese model loses, repeats or invents sentences in a clip of more than 30 s, because it rarely
+/// writes the timestamps that whisper.cpp needs to go on after that. Fast speech loses them earlier.
+const LONGEST_CHINESE: usize = Clip::RATE as usize * 15;
 
 /// Some models invent words for noise, but doubt then that anybody speaks. In our tests, the
 /// doubt was at least 0.44 for noise, and at most 0.13 for soft, noisy and compressed speech.
@@ -36,7 +40,35 @@ fn failed(model: &Path) -> String {
     format!("cannot load model {}", model.display())
 }
 
+/// What somebody speaks. Whisper writes its text in the same language.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Language {
+    #[default]
+    English,
+    Chinese,
+}
+
+impl Language {
+    /// As Whisper names it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Chinese => "zh",
+        }
+    }
+
+    /// More than fast speech has. Whisper often needs two tokens for a Chinese character, and fast
+    /// speech from `say` had up to 15 in a second.
+    fn tokens_per_second(self) -> i32 {
+        match self {
+            Self::English => 7,
+            Self::Chinese => 16,
+        }
+    }
+}
+
 pub struct Transcriber {
+    language: Language,
     context: WhisperContext,
     state: WhisperState,
     /// Made for the first live text. With flash attention, whisper.cpp also reads what an earlier pass
@@ -55,6 +87,7 @@ pub enum Reading {
 }
 
 impl Transcriber {
+    /// For English. See [`with_language`](Self::with_language).
     pub fn load(model: &Path) -> Result<Self> {
         if !model.is_file() {
             let name = model.file_name().unwrap_or_default().to_string_lossy();
@@ -72,6 +105,7 @@ impl Transcriber {
             WhisperContext::new_with_params(model, params).with_context(|| failed(model))?;
         let state = context.create_state().with_context(|| failed(model))?;
         let mut transcriber = Self {
+            language: Language::default(),
             context,
             state,
             live: None,
@@ -80,12 +114,21 @@ impl Transcriber {
         Ok(transcriber)
     }
 
+    pub fn with_language(self, language: Language) -> Self {
+        Self { language, ..self }
+    }
+
     /// Returns an empty string when the clip holds no speech.
     pub fn transcribe(&mut self, clip: &Clip) -> Result<String> {
         if !has_speech(clip) {
             return Ok(String::new());
         }
-        let text = self.infer(clip.samples())?;
+        let samples = clip.samples();
+        let text = if self.language == Language::Chinese && samples.len() > LONGEST_CHINESE {
+            self.infer_in_parts(samples)?
+        } else {
+            self.infer(samples)?
+        };
         if text.contains(char::is_alphanumeric) {
             Ok(text)
         } else {
@@ -124,7 +167,7 @@ impl Transcriber {
         ensure!(!stop(), "stopped");
         let samples = padded(samples);
         let seconds = samples.len() as i32 / Clip::RATE as i32 + 1;
-        let mut params = params();
+        let mut params = params(self.language);
         // The encoder has 50 positions for a second. In steps of 256, whisper.cpp needs no padding,
         // which would hold what an earlier pass left there.
         let must_be_sure = reading != Reading::Provisional && self.repeats_itself();
@@ -137,7 +180,7 @@ impl Transcriber {
             params.set_audio_ctx(positions);
         }
         // Nobody speaks that fast, so this ends a repetition.
-        params.set_max_tokens(12 + seconds * 7);
+        params.set_max_tokens(12 + seconds * self.language.tokens_per_second());
         if reading == Reading::Provisional {
             // No second try at a doubtful text.
             params.set_temperature_inc(0.0);
@@ -190,8 +233,21 @@ impl Transcriber {
         self.context.model_n_text_layer() < self.context.model_n_audio_layer()
     }
 
+    /// Each part ends at a pause, if there is one. The text has no spaces between them, as in Chinese.
+    fn infer_in_parts(&mut self, samples: &[f32]) -> Result<String> {
+        let mut text = String::new();
+        let mut read = |part: &[f32]| {
+            text.push_str(&self.infer(part)?);
+            Ok(Vec::new())
+        };
+        let mut live = Live::default();
+        live.feed(Duration::ZERO, samples, &mut read)?;
+        live.finish(&mut read)?;
+        Ok(text)
+    }
+
     fn infer(&mut self, samples: &[f32]) -> Result<String> {
-        self.state.full(params(), &padded(samples))?;
+        self.state.full(params(self.language), &padded(samples))?;
 
         let mut text = String::new();
         for segment in self.state.as_iter() {
@@ -201,9 +257,9 @@ impl Transcriber {
     }
 }
 
-fn params() -> FullParams<'static, 'static> {
+fn params(language: Language) -> FullParams<'static, 'static> {
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    params.set_language(Some("en"));
+    params.set_language(Some(language.code()));
     params.set_no_context(true);
     params.set_suppress_nst(true);
     params.set_print_progress(false);

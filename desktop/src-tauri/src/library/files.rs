@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use rym::transcribe::Language;
 use serde::Serialize;
 
 use super::Purpose;
@@ -15,7 +16,8 @@ pub struct Entry {
     pub title: &'static str,
     /// Who trained it.
     pub maker: &'static str,
-    pub english_only: bool,
+    /// The only language that it is for. `None` if there are more: RYM then uses English.
+    pub only_language: Option<Language>,
     /// `None` if there is nothing to compare it with.
     pub rating: Option<Rating>,
     /// Inside the folder for models. Everything but the default speech model, which the command-line
@@ -42,7 +44,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper large-v3-turbo",
         maker: "OpenAI",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 3,
             accuracy: 4,
@@ -59,7 +61,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper large-v3",
         maker: "OpenAI",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 2,
             accuracy: 5,
@@ -76,7 +78,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper large-v2",
         maker: "OpenAI",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 2,
             accuracy: 4,
@@ -91,9 +93,26 @@ pub const CATALOG: &[Entry] = &[
     },
     Entry {
         purpose: Purpose::Speech,
+        title: "Whisper large-v3-turbo Chinese",
+        maker: "BELLE",
+        only_language: Some(Language::Chinese),
+        rating: Some(Rating {
+            speed: 3,
+            accuracy: 4,
+        }),
+        file: "downloads/ggml-belle-large-v3-turbo-zh-q5_0.bin",
+        page: "huggingface.co/uosx/Belle-whisper-large-v3-turbo-zh-ggml-quantized",
+        remote: Remote {
+            url: "https://huggingface.co/uosx/Belle-whisper-large-v3-turbo-zh-ggml-quantized/resolve/3295d65efd1e7fddf90a5317582f4b13b09eeaca/ggml-belle-large-v3-turbo-zh-q5_0.bin",
+            size: 574_041_195,
+            sha256: "bab0d61935b3f75e5435217eadfb1fceb6bcb09751b025a232e76ed33107747f",
+        },
+    },
+    Entry {
+        purpose: Purpose::Speech,
         title: "Whisper medium",
         maker: "OpenAI",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 3,
             accuracy: 3,
@@ -110,7 +129,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper medium.en",
         maker: "OpenAI",
-        english_only: true,
+        only_language: Some(Language::English),
         rating: Some(Rating {
             speed: 3,
             accuracy: 4,
@@ -127,7 +146,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper small",
         maker: "OpenAI",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 4,
             accuracy: 3,
@@ -144,7 +163,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper small.en",
         maker: "OpenAI",
-        english_only: true,
+        only_language: Some(Language::English),
         rating: Some(Rating {
             speed: 4,
             accuracy: 3,
@@ -161,7 +180,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper base",
         maker: "OpenAI",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 5,
             accuracy: 2,
@@ -178,7 +197,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper base.en",
         maker: "OpenAI",
-        english_only: true,
+        only_language: Some(Language::English),
         rating: Some(Rating {
             speed: 5,
             accuracy: 2,
@@ -195,7 +214,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper tiny",
         maker: "OpenAI",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 5,
             accuracy: 1,
@@ -212,7 +231,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Speech,
         title: "Whisper tiny.en",
         maker: "OpenAI",
-        english_only: true,
+        only_language: Some(Language::English),
         rating: Some(Rating {
             speed: 5,
             accuracy: 1,
@@ -229,7 +248,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Formatting,
         title: "Gemma 4 E2B",
         maker: "Google",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 3,
             accuracy: 5,
@@ -246,7 +265,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Formatting,
         title: "Qwen3.5 2B",
         maker: "Alibaba",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 4,
             accuracy: 3,
@@ -263,7 +282,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Formatting,
         title: "Granite 4.2 3B",
         maker: "IBM",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 3,
             accuracy: 3,
@@ -280,7 +299,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Formatting,
         title: "Ministral 3 8B",
         maker: "Mistral",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 1,
             accuracy: 4,
@@ -297,7 +316,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Formatting,
         title: "Llama 3.2 3B",
         maker: "Meta",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 3,
             accuracy: 2,
@@ -314,7 +333,7 @@ pub const CATALOG: &[Entry] = &[
         purpose: Purpose::Formatting,
         title: "Llama 3 8B",
         maker: "Meta",
-        english_only: false,
+        only_language: None,
         rating: Some(Rating {
             speed: 1,
             accuracy: 2,
@@ -328,10 +347,78 @@ pub const CATALOG: &[Entry] = &[
         },
     },
     Entry {
+        purpose: Purpose::Formatting,
+        title: "GPT-OSS 20B",
+        maker: "OpenAI",
+        only_language: None,
+        rating: Some(Rating {
+            speed: 3,
+            accuracy: 2,
+        }),
+        file: "downloads/gpt-oss-20b-MXFP4.gguf",
+        page: "huggingface.co/ggml-org/gpt-oss-20b-GGUF",
+        remote: Remote {
+            url: "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf",
+            size: 12_109_566_624,
+            sha256: "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+        },
+    },
+    Entry {
+        purpose: Purpose::Formatting,
+        title: "DeepSeek R1 8B",
+        maker: "DeepSeek",
+        only_language: None,
+        rating: Some(Rating {
+            speed: 1,
+            accuracy: 3,
+        }),
+        file: "downloads/DeepSeek-R1-0528-Qwen3-8B-Q4_K_M.gguf",
+        page: "huggingface.co/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF",
+        remote: Remote {
+            url: "https://huggingface.co/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/eb48357c179d34dbf515983f798dfb8752a0f261/DeepSeek-R1-0528-Qwen3-8B-Q4_K_M.gguf",
+            size: 5_027_785_216,
+            sha256: "a86349a4180c4e6bb43f874c29c404fa2be3f90b15509bd6d86f697dba724ec1",
+        },
+    },
+    Entry {
+        purpose: Purpose::Formatting,
+        title: "Mistral 7B",
+        maker: "Mistral",
+        only_language: None,
+        rating: Some(Rating {
+            speed: 1,
+            accuracy: 1,
+        }),
+        file: "downloads/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+        page: "huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF",
+        remote: Remote {
+            url: "https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/61fd4167fff3ab01ee1cfe0da183fa27a944db48/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+            size: 4_372_812_000,
+            sha256: "1270d22c0fbb3d092fb725d4d96c457b7b687a5f5a715abe1e818da303e562b6",
+        },
+    },
+    Entry {
+        purpose: Purpose::Formatting,
+        title: "EM German 7B",
+        maker: "Jan Philipp Harries",
+        only_language: None,
+        rating: Some(Rating {
+            speed: 1,
+            accuracy: 1,
+        }),
+        file: "downloads/em_german_leo_mistral.Q4_K_M.gguf",
+        page: "huggingface.co/TheBloke/em_german_leo_mistral-GGUF",
+        remote: Remote {
+            url: "https://huggingface.co/TheBloke/em_german_leo_mistral-GGUF/resolve/efd83f82df058e3e14a577caa1f32dcac3a80fd1/em_german_leo_mistral.Q4_K_M.gguf",
+            size: 4_368_438_912,
+            sha256: "8ba8c9ef4b7d1b08ef6e7759e5f4f6c457654b629682acf2291f4f674dcb3fd8",
+        },
+    },
+    Entry {
         purpose: Purpose::Speakers,
         title: "Nemotron 3 Diarization",
         maker: "NVIDIA",
-        english_only: false,
+        only_language: None,
         rating: None,
         file: "downloads/Nemotron-3-Diarization.q8_0.gguf",
         page: "huggingface.co/nvidia/Nemotron-3-Diarization",
@@ -426,7 +513,7 @@ mod tests {
         purpose: Purpose::Speech,
         title: "Fake",
         maker: "Nobody",
-        english_only: false,
+        only_language: None,
         rating: None,
         file: "fake.bin",
         page: "example.com",
