@@ -73,9 +73,10 @@ impl Permission {
 /// The part of the new process. Requests a permission if one is given, then prints every grant.
 pub fn answer(request: Option<String>) -> Result<()> {
     // A prompt can stay open for long, and the system audio with it. Neither may outlive RYM.
+    // If that is over already, the parent is the first process of the system.
     let parent = parent_id();
     thread::spawn(move || {
-        while parent_id() == parent {
+        while parent_id() == parent && parent != 1 {
             thread::sleep(Duration::from_millis(100));
         }
         std::process::exit(1);

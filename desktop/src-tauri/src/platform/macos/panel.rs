@@ -18,7 +18,7 @@ use objc2_foundation::{NSDictionary, NSPoint, NSPointInRect, NSRect, NSSize, NSS
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::platform::Place;
+use crate::platform::{Mouse, Place};
 
 /// Between a panel at the bottom and the Dock or the edge of the screen.
 const MARGIN: f64 = 24.0;
@@ -88,10 +88,12 @@ impl Panel {
         self.inner().panel.orderOut(None);
     }
 
-    /// Where the mouse is, if it is on the panel.
-    pub fn mouse(&self) -> Option<(f64, f64)> {
+    pub fn mouse(&self) -> Mouse {
         let mouse = NSEvent::mouseLocation();
-        NSPointInRect(mouse, self.inner().panel.frame()).then_some((mouse.x, mouse.y))
+        Mouse {
+            at: Some((mouse.x, mouse.y)),
+            is_on_panel: NSPointInRect(mouse, self.inner().panel.frame()),
+        }
     }
 }
 

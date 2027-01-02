@@ -20,16 +20,14 @@ export function SharingSection() {
               </label>
               <div id="sharing-use">
                 <p>
-                  An agent on {computer}, such as Claude Code, can then read the parts of a meeting that you
-                  approve, with their times. It gets nothing else: no audio and no other meeting.
+                  {`An agent on ${computer}, such as Claude Code, can then read the parts of a meeting that you approve, with their times. It gets nothing else: no audio and no other meeting.`}
                 </p>
                 <p>
                   A connected agent may send the text to its own provider over the internet. It may keep the
                   text after you stop sharing.
                 </p>
                 <p>
-                  Any program that you run on {computer} can ask RYM for what is shared, not only your agent.
-                  Share little, and stop when you are done.
+                  {`Any program that you run on ${computer} can ask RYM for what is shared, not only your agent. Share little, and stop when you are done.`}
                 </p>
                 <p>Quitting RYM ends all sharing and turns this off.</p>
               </div>

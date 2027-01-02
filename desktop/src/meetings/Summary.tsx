@@ -106,8 +106,7 @@ export const Summary = memo(function Summary({ meeting, segments, follow }: Prop
         )}
         {!shown && !isWriting && canWrite && (
           <p>
-            The language model on {computer} can write a summary with the decisions and the tasks, and
-            links to what was said. This can take some minutes.
+            {`The language model on ${computer} can write a summary with the decisions and the tasks, and links to what was said. This can take some minutes.`}
           </p>
         )}
         {ready && !isWriting && models && !hasModel(models, "formatting") && (

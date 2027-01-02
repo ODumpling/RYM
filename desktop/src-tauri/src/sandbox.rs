@@ -24,15 +24,27 @@ pub fn enter() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::fs::{self, File};
     use std::process::Command;
+    use std::time::SystemTime;
 
     /// The sandbox stays for all tests of this program. No other one needs what it denies.
     #[test]
     fn denies_the_network_files_and_other_programs() {
+        let file = std::env::temp_dir().join(format!("rym-sandbox-{}", std::process::id()));
+        fs::write(&file, "before").unwrap();
+        // Nothing can remove it later, and it stays readable until it is closed.
+        let open = File::open(&file).unwrap();
+        fs::remove_file(&file).unwrap();
         super::enter().unwrap();
-        let file = std::env::temp_dir().join("rym-sandbox-test");
-        assert!(fs::write(file, "text").is_err());
+
+        assert!(fs::write(&file, "after").is_err());
+        assert!(File::options().append(true).open("Cargo.toml").is_err());
+        let permissions = open.metadata().unwrap().permissions();
+        assert!(open.set_permissions(permissions).is_err());
+        assert!(open.set_modified(SystemTime::now()).is_err());
         assert!(Command::new("/usr/bin/true").status().is_err());
+        assert!(fs::read("Cargo.toml").is_ok());
+        assert!(std::thread::spawn(|| true).join().unwrap());
     }
 }

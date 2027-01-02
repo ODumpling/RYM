@@ -27,8 +27,7 @@ export function MeetingsPage({ hidden }: { hidden: boolean }) {
             <div>
               <strong>{titles[meeting.stage]}</strong>
               <p>
-                Records your microphone and what you hear on {computer}. A small window shows it until you
-                stop. RYM never pastes anything from a meeting. Ask the others before you record them.
+                {`Records your microphone and what you hear on ${computer}. A small window shows it until you stop. RYM never pastes anything from a meeting. Ask the others before you record them.`}
               </p>
               {archive && <p>{saved(archive)}</p>}
               <div role="status">

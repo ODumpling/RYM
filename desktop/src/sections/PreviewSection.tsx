@@ -23,7 +23,9 @@ export function PreviewSection() {
               </p>
               <div role="status">
                 {preview.enabled && preview.tooSlow && (
-                  <p>The speech model is too slow for this on {computer}. Dictation works as before.</p>
+                  <p>
+                    {`The speech model is too slow for this on ${computer}. Dictation works as before.`}
+                  </p>
                 )}
               </div>
             </div>

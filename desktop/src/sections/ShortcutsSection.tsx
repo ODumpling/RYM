@@ -12,8 +12,7 @@ export function ShortcutsSection() {
         <h2 id="shortcuts">Shortcuts</h2>
         <Info label="the keys">
           <p>
-            Choose a modifier key, such as {isMac ? "Left Option" : "Left Alt"}, or one of F13 to F20. The app in front gets
-            the key too. A modifier key does nothing there on its own, but F13 to F20 might.
+            {`Choose a modifier key, such as ${isMac ? "Left Option" : "Left Alt"}, or one of F13 to F20. The app in front gets the key too. A modifier key does nothing there on its own, but F13 to F20 might.`}
           </p>
           {isMac && <p>Two quick presses of a Command key open Type to Siri, if it is on.</p>}
         </Info>

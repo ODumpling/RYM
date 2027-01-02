@@ -205,7 +205,7 @@ fn expire(app: &AppHandle, id: u64, time: Duration) {
                 return;
             }
             let now = overlay.panel.mouse();
-            if now.is_some() && now != mouse {
+            if now.is_on_panel && now.at != mouse.at {
                 return expire(&handle, id, STAY);
             }
             overlay.takes().expire();

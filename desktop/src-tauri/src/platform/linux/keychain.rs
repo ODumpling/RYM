@@ -31,8 +31,11 @@ pub fn read(service: &str, account: &str) -> Result<Option<Vec<u8>>> {
 pub fn save(service: &str, account: &str, secret: &[u8]) -> Result<()> {
     let saved = || {
         let keyring = connect()?;
-        // Without one that is the default, the keyring may have any.
-        let collection = keyring.get_any_collection()?;
+        // If there is none yet, the keyring asks the user for its password. The collection `session` would
+        // lose the key at the next logout.
+        let collection = keyring
+            .get_default_collection()
+            .or_else(|_| keyring.create_collection("Default", "default"))?;
         collection.unlock()?;
         let attributes = attributes(service, account);
         collection.create_item(service, attributes, secret, true, "text/plain")?;

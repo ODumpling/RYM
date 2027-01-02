@@ -33,8 +33,7 @@ export function SavedMeetingsSection() {
                   <p>It does not recognize calls in a web browser.</p>
                 </Info>
                 <p id="record-calls-use">
-                  Meetings, calls and huddles in {isMac ? "their Mac apps" : "Slack and in teams-for-linux"}. The recording stops when the call ends. Ask
-                  the others before you record them: RYM does not tell them.
+                  {`Meetings, calls and huddles in ${isMac ? "their Mac apps" : "Slack and in teams-for-linux"}. The recording stops when the call ends. Ask the others before you record them: RYM does not tell them.`}
                 </p>
                 <div role="status">{calls.problem && <p>{calls.problem}</p>}</div>
               </div>
@@ -54,8 +53,7 @@ export function SavedMeetingsSection() {
               </label>
               <Info label="the audio">
                 <p>
-                  RYM saves the audio of a meeting while it records, about 230 MB for an hour, and
-                  transcribes it on {computer}. Nothing is sent anywhere.
+                  {`RYM saves the audio of a meeting while it records, about 230 MB for an hour, and transcribes it on ${computer}. Nothing is sent anywhere.`}
                 </p>
                 <p>
                   With the audio, you can check a doubtful text, or find the speakers later. If this is off,
@@ -79,8 +77,7 @@ export function SavedMeetingsSection() {
             <div>
               <strong>Find the speakers</strong>
               <p>
-                After a meeting, RYM finds out on {computer} which parts are from the same person. Only you can
-                give them names.
+                {`After a meeting, RYM finds out on ${computer} which parts are from the same person. Only you can give them names.`}
               </p>
               {models && !hasModel(models, "speakers") && <RequiredModel purpose="speakers" />}
             </div>

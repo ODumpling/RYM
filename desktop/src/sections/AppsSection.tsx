@@ -18,8 +18,7 @@ export function AppsSection() {
         <h2 id="apps">Modes for apps</h2>
         <Info label="modes for apps">
           <p>
-            The {tray} shows the mode for the app in front. There you can also choose another one
-            for the next dictation only. RYM looks at which app it is, not at what is in its windows.
+            {`The ${tray} shows the mode for the app in front. There you can also choose another one for the next dictation only. RYM looks at which app it is, not at what is in its windows.`}
           </p>
         </Info>
       </div>

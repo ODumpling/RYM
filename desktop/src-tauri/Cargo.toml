@@ -61,7 +61,6 @@ security-framework = { version = "3", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus-secret-service = { version = "4", features = ["crypto-rust"] }
 gtk = "0.19"
-landlock = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 seccompiler = "0.5"

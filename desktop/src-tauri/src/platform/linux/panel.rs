@@ -15,7 +15,7 @@ use gtk::{ffi, gdk};
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::platform::Place;
+use crate::platform::{Mouse, Place};
 
 /// Between a panel at the bottom and the edge of the screen, or a bar there.
 const MARGIN: i32 = 24;
@@ -114,9 +114,12 @@ impl Panel {
         self.inner().mouse.set(None);
     }
 
-    /// Where the mouse is, if it is on the panel.
-    pub fn mouse(&self) -> Option<(f64, f64)> {
-        self.inner().mouse.get()
+    pub fn mouse(&self) -> Mouse {
+        let at = self.inner().mouse.get();
+        Mouse {
+            at,
+            is_on_panel: at.is_some(),
+        }
     }
 }
 
@@ -127,7 +130,6 @@ impl Inner {
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
         window.set_title(title);
         window.set_decorated(false);
-        window.set_resizable(false);
         window.set_accept_focus(false);
         window.set_app_paintable(true);
         let screen = gtk::prelude::WidgetExt::screen(&window);

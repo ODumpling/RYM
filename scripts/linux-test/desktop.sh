@@ -6,6 +6,8 @@ work=$(mktemp -d)
 cleanup=()
 at_exit() {
   for job in "${cleanup[@]}"; do eval "$job" 2> /dev/null || true; done
+  # The bus can have started the portal for documents, which is a file system.
+  ! mountpoint -q "$XDG_RUNTIME_DIR/doc" || fusermount3 -uz "$XDG_RUNTIME_DIR/doc"
   rm -rf "$work"
 }
 trap at_exit EXIT
@@ -16,7 +18,7 @@ export XDG_STATE_HOME=$work/state XDG_CONFIG_HOME=$work/config.d XDG_DATA_HOME=$
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
 export GTK_A11Y=none NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory
 
-fail() { echo "FAILED: $*" >&2; tail -n 5 "$work"/log >&2 2> /dev/null || true; exit 1; }
+fail() { echo "FAILED: $*" >&2; tail -n 15 "$work"/log >&2 2> /dev/null || true; exit 1; }
 # Waits up to 15 s until the command succeeds.
 until_ok() {
   for _ in $(seq 300); do "$@" > /dev/null 2>&1 && return; sleep 0.05; done

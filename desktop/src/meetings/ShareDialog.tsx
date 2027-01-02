@@ -76,7 +76,9 @@ function ShareDialog({ preview, close }: { preview: Preview; close: (shared: boo
       </div>
       <ul>
         <li>A connected agent may send this to its own provider over the internet. What it has read, it may keep.</li>
-        <li>Any program that you run on {computer} can read it while it is shared.</li>
+        <li>
+          {`Any program that you run on ${computer} can read it while it is shared.`}
+        </li>
         <li>It is shared until you stop it, turn sharing off, delete the meeting or quit RYM.</li>
         <li>It stays as it is here, also if you change the meeting later.</li>
       </ul>

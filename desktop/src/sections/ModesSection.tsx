@@ -107,8 +107,7 @@ export function DictatePage({ hidden, children }: { hidden: boolean; children: R
           <h2 id="modes">Modes</h2>
           <Info label="the default mode">
             <p>
-              The selected mode is the default. You can also change it in the {tray}. A dictation
-              keeps the mode it started with.
+              {`The selected mode is the default. You can also change it in the ${tray}. A dictation keeps the mode it started with.`}
             </p>
           </Info>
         </div>
@@ -323,7 +322,9 @@ function Editor(props: {
         {model === "off" && <p>This mode pastes the plain transcript.</p>}
         {model === "local" && (
           <>
-            <p>Your words stay on {computer}.</p>
+            <p>
+              {`Your words stay on ${computer}.`}
+            </p>
             {!hasLocalModel && <RequiredModel purpose="formatting" />}
           </>
         )}
@@ -420,8 +421,7 @@ function Editor(props: {
           <p>{describeContext(model)}</p>
           {model !== "off" && (
             <p>
-              Text that you {isMac && "select or "}copy can change the result. Check the result if you did not
-              write that text yourself.
+              {`Text that you ${isMac ? "select or " : ""}copy can change the result. Check the result if you did not write that text yourself.`}
             </p>
           )}
         </div>

@@ -40,8 +40,7 @@ export function HistorySettings() {
                 <p>Saves to {history.path}</p>
               </Info>
               <p id="history-use">
-                RYM keeps the text and time of each finished dictation on {computer}. It never saves the
-                audio.
+                {`RYM keeps the text and time of each finished dictation on ${computer}. It never saves the audio.`}
               </p>
               <div role="status">{history.problem && <p>{history.problem}</p>}</div>
             </div>

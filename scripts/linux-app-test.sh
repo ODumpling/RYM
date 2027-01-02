@@ -25,7 +25,7 @@ export RYM_DATA_DIR=$work/data RYM_MEETING_DIR=$work/meeting
 
 pictures=${PICTURES:-$work/pictures}
 mkdir -p "$pictures"
-picture() { sleep 0.5; grim "$pictures/$1.png"; }
+picture() { grim "$pictures/$1.png"; }
 tray() { python3 "$here/tray.py" "$@"; }
 tray watch "$work/icons" > "$work/tray.log" 2>&1 3>&- &
 cleanup+=("kill $!")
@@ -52,19 +52,22 @@ quit_app() {
 windows() { swaymsg -t get_tree | jq -r '.. | select(.app_id? == "rym-desktop") | .name'; }
 has_window() { windows | grep -qx "$1"; }
 no_windows() { [ -z "$(windows)" ]; }
-# The place and the size of a panel, such as "440,800 400x40".
-panel() {
-  swaymsg -t get_outputs | jq -er --arg name "$1" '.[0].layer_shell_surfaces[]
-    | select(.namespace == $name) | .extent | "\(.x),\(.y) \(.width)x\(.height)"'
+# The lower part of the screen, where RYM shows its panels. The text field is above.
+below() { grim -t ppm -g "0,600 1280x290" "$1"; }
+# The left, top, width and height of the panel that is there since `below "$work/empty.ppm"`.
+panel() { below "$work/now.ppm" && python3 "$here/difference.py" "$work/empty.ppm" "$work/now.ppm"; }
+no_panel() { ! panel; }
+in_the_middle() {
+  local left width
+  read -r left _ width _ < <(panel) && [ $((left * 2 + width - 1280)) -ge -2 ] && [ $((left * 2 + width - 1280)) -le 2 ]
 }
-no_panel() { ! panel "$1"; }
 logged() { [ "$(grep -c "$1" "$work/log")" -ge "$2" ]; }
 
 start_app
 until_ok has_window RYM
 offers "Start Meeting" || fail "the menu is not complete: $(tray menu "$icon")"
 ! offers "Check for Updates…" || fail "offers an update that it cannot install"
-picture first-start
+sleep 2; picture first-start
 echo "ok: the first start shows the window, and an icon with a menu"
 
 swaymsg '[app_id=rym-desktop] kill' > /dev/null
@@ -83,25 +86,28 @@ start_app
 until_ok logged ready 1
 no_windows || fail "shows a window although nothing is missing"
 open python3 "$here/field.py" 4 empty 3>&-
+sleep 0.5; below "$work/empty.ppm"
 press $CONTROL
 paplay "$fixture" 3>&- & speech=$!
-until_ok panel "RYM Dictation"
+until_ok in_the_middle
 sleep 1; picture dictation
 ready || fail "the overlay took the focus"
 wait "$speech"; release $CONTROL
+sleep 0.5; in_the_middle || fail "the overlay is at $(panel)"
+picture transcribing
 heard() { [[ $(title) == *"updated budget to Sarah"* ]]; }
 until_ok heard
-until_ok no_panel "RYM Dictation"
+until_ok no_panel
 echo "ok: dictates into another app, and shows the overlay meanwhile"
 
 click "Start Meeting"
 until_ok offers "Stop Meeting"
-until_ok panel "RYM Meeting"
+until_ok panel
 ready || fail "the window of the meeting took the focus"
 paplay "$fixture" 3>&-
 picture meeting
 click "Stop Meeting"
-until_ok no_panel "RYM Meeting"
+until_ok no_panel
 text() {
   python3 - "$RYM_DATA_DIR"/meetings/*/meeting.sqlite3 <<'PYTHON'
 import sqlite3, sys

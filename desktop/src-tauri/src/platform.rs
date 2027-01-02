@@ -16,3 +16,11 @@ pub enum Place {
     /// At the bottom right, because systems show their notifications at the top.
     Corner,
 }
+
+/// The mouse, as far as a panel knows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mouse {
+    /// `None` if the system tells only about a mouse that moves on the panel.
+    pub at: Option<(f64, f64)>,
+    pub is_on_panel: bool,
+}
