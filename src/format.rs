@@ -1,6 +1,4 @@
 //! The optional step between a transcript and its delivery, which writes it in the style of a mode.
-//!
-//! See docs/formatting.md for what the user gets in each case.
 
 use std::cell::Cell;
 use std::io::{self, Write};

@@ -2,7 +2,7 @@
 //!
 //! [`find`] hears a saved meeting, [`Found`] keeps the result with it, [`edit`] keeps what the user
 //! corrects, and [`labels`] gives the transcript with both. They use [`Analyzer`], which finds the
-//! speakers in any audio, and [`Analysis::label`]. `docs/speakers.md` has the measurements behind this.
+//! speakers in any audio, and [`Analysis::label`].
 
 mod edits;
 mod gguf;

@@ -1,5 +1,5 @@
 //! Finds out whether anybody speaks. Whisper does not know: it invents words for noise and music, and
-//! the default model is as sure of them as of real ones. `docs/meetings.md` has the measurements.
+//! the default model is as sure of them as of real ones.
 
 use std::fs;
 use std::sync::atomic::{AtomicU32, Ordering};

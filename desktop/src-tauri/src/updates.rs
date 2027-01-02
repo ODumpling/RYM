@@ -1,8 +1,8 @@
 //! Finds a newer release and puts it in the place of this app.
 //!
 //! RYM asks only if the user wants that: with a button, or by itself once they turned it on. The address
-//! and the public key are in `tauri.conf.json`. docs/updates.md says what is sent and how a release is
-//! signed.
+//! and the public key are in `tauri.conf.json`. "Make a release" in README.md says
+//! how a release is signed.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

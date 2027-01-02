@@ -8,15 +8,15 @@ RYM comes as a menu bar app and as a command-line tool. Both use the same engine
 
 ## Install the app
 
-RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only on [macOS 26 and an M3 Pro](docs/release-checklist.md).
+RYM needs a Mac with Apple silicon and macOS 14.2 or later. It was tested only on macOS 26 and an M3 Pro.
 
 1. Download `RYM-<version>-arm64.dmg` from the [latest release](https://github.com/ODumpling/RYM/releases/latest) and open it. Drag RYM to Applications, and open it there. Up to 0.1.1, the download is a zip with `RYM.app` in it.
 2. At Home, [get a speech model](#get-a-model) and allow the [permissions](#permissions).
 3. Click into a text field in any app, hold Right Option, speak, and release.
 
-The app is signed and notarized. A disk image that you [build yourself](#package-the-app) is not notarized, and [macOS refuses to open it](docs/release-checklist.md#what-macos-does-without-notarization) on another Mac that downloaded it or got it by AirDrop.
+The app is signed and notarized. A disk image that you [build yourself](#package-the-app) is not notarized, and macOS refuses to open it on another Mac that downloaded it or got it by AirDrop.
 
-To update it, choose Check for Updates in Settings or in the menu of RYM, then Install and Relaunch. Your settings, models and permissions stay. RYM looks for updates by itself only if you turn on "Check automatically". [What it sends, and how it checks an update](docs/updates.md). RYM 0.1.0 cannot update itself, so replace it by hand once.
+To update it, choose Check for Updates in Settings or in the menu of RYM, then Install and Relaunch. Your settings, models and permissions stay. RYM looks for updates by itself only if you turn on "Check automatically". The check goes to `rym.ox7.dev` and GitHub, which see your IP address, but it has no ID and nothing about you. RYM installs only an update that is signed with its key. RYM 0.1.0 cannot update itself, so replace it by hand once.
 
 To remove RYM, quit it, [remove its data](#remove-your-data) and move it to the Trash.
 
@@ -48,11 +48,26 @@ This app is for your own Mac. whisper.cpp is built for its chip, and may crash o
 scripts/package.sh  # target/package/RYM-<version>-arm64.dmg
 ```
 
-This builds an app for every Mac with Apple silicon, checks it, and packs it. It uses `APPLE_SIGNING_IDENTITY` too, and uploads nothing. `scripts/release.sh` also notarizes it and publishes a release. The [release checklist](docs/release-checklist.md) has the steps, and what was tested.
+This builds an app for every Mac with Apple silicon, checks it, and packs it. It uses `APPLE_SIGNING_IDENTITY` too, and uploads nothing. `scripts/release.sh` also notarizes it and publishes a release.
+
+### Make a release
+
+1. Set `version` under `[workspace.package]` in `Cargo.toml`, run `cargo check --workspace` to update `Cargo.lock`, and commit both.
+2. If a dependency changed since the last release, run `scripts/notices.sh` and commit `assets/third-party.txt`.
+3. In a fresh clone of `main`, run `scripts/release.sh build`. It needs a Developer ID Application identity in your keychain, a login that `xcrun notarytool store-credentials rym` saved there once, and the [key for updates](#the-key-for-updates).
+4. Test the disk image: run `scripts/test.sh`, then `scripts/desktop-test.sh` with `RYM_APP=target/package/release/bundle/macos/RYM.app`, once with `RYM_OFFLINE=1` and once without. Install it on a clean Mac, such as a new virtual machine, and dictate with it.
+5. Run `scripts/release.sh publish` in the same clone. From then on, every RYM that looks for an update finds it.
+6. Open <https://rym.ox7.dev/latest.json>, which must show the new version. Update the previous release with Check for Updates, and dictate with it.
+
+#### The key for updates
+
+The private key is `~/.tauri/rym_updater.key`, or the file in `RYM_UPDATER_KEY`. Next to it are `rym_updater.key.pub` and `rym_updater.password.txt`. Keep a copy of all three in a safe place. Without them no installed RYM can be updated again. The public key is in `desktop/src-tauri/tauri.conf.json`.
+
+`rym.ox7.dev/latest.json` is a redirect rule in Cloudflare to `https://github.com/ODumpling/RYM/releases/latest/download/latest.json`. The address is in every installed RYM, so it has to stay.
 
 ## Get a model
 
-In the app, open Settings, then Models, then Model library. It lists the [models that we picked](docs/models.md), with the size, and how fast and accurate each one is:
+In the app, open Settings, then Models, then Model library. It lists the models that we picked, with the size, and how fast and accurate each one is:
 
 - The download button gets a model from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Start with Whisper large-v3-turbo (`ggml-large-v3-turbo-q5_0.bin`, 574 MB), the default.
 - Add File… uses a whisper.cpp model that you already have, from where it is. This works offline.
@@ -68,7 +83,7 @@ Models in Settings shows which models are in use and in memory. The library has 
 - **Unload** frees the memory, after the dictation that uses the model. RYM loads it again for the next one, which takes longer then.
 - **Remove…** deletes a model that RYM downloaded, if its SHA-256 is still right. It only forgets a file of your own, wherever it is, and never deletes it. That includes a model that you put in the place of a download yourself, for example with `curl`. RYM names the modes that need the model. The speech model in use can only be removed once you use another one.
 
-RYM uses the network only for these downloads, for [updates](docs/updates.md) and for [Anthropic](#anthropic).
+RYM uses the network only for these downloads, for [updates](#install-the-app) and for [Anthropic](#anthropic).
 
 For the command-line tool, use the default model that the app downloaded, or get it yourself:
 
@@ -90,7 +105,7 @@ curl -L --fail --create-dirs \
 
 A language model on your Mac can clean up or rewrite a dictation. RYM comes without one. The model library in Settings has two ways:
 
-- Download one of the [models that we picked](docs/models.md), all under the Apache 2.0 license. Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
+- Download one of the models that we picked, all under the Apache 2.0 license. Start with [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google (3.35 GB), which RYM was tested with the most.
 - Add File… uses another chat model in the GGUF format that you already have, from where it is.
 
 What happens then:
@@ -99,20 +114,18 @@ What happens then:
 - The model stays in memory until you choose Unload or quit RYM. While it waits, it does not slow down speech recognition.
 - It runs in a process of its own, `rym-language-model`, which macOS denies the network, the microphone and changes to your files.
 
-[How fast it is, and how it compares to other models](docs/language-model.md).
-
 ## Run the app
 
 RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is ready, recording, processing, paused, not set up yet, or has failed at a dictation. The menu opens the window, the [meetings](#meetings) and the [saved dictations](#history), starts a meeting, copies the last transcript, and pauses dictation. It also switches the microphone, the [speech model](#get-a-model) and the [mode](#modes).
 
-RYM records from the input that macOS uses, unless you choose [another microphone](docs/microphone.md) in the menu. While that one is not connected, RYM uses the input of macOS again.
+RYM records from the input that macOS uses, unless you choose another microphone in the menu. While that one is not connected, RYM uses the input of macOS again.
 
 The window has four pages: Home with the status and the [saved dictations](#history), Dictate with the [modes](#modes), Meetings, and [Vocabulary](#vocabulary). Settings opens over the page, from the sidebar or with Command-Comma.
 
 - The first time, the window opens at Home and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Home lists another problem, solve it and choose Check Again.
 - If you take a permission away while RYM runs, dictation stops until you allow it again and reopen RYM.
 - While you dictate, a small overlay at the bottom of the display in use shows the input level and the time, then that RYM transcribes and pastes. It never takes the keyboard. If the text was not pasted, it offers Copy and Dismiss. If RYM cannot confirm the paste, it offers them for 8 seconds. With Reduce Motion on, nothing in it moves.
-- "Show words while you speak" under Dictation in Settings adds what RYM hears so far to the overlay. It is off at first, because it uses more power and memory. Gray words can still change. RYM never pastes or saves them: the text you get comes from the complete recording, as without the preview. If your speech model takes more than half a second for the shortest sound, Settings says that it is too slow, and the overlay shows no words. [How it works and what it costs](docs/live.md).
+- "Show words while you speak" under Dictation in Settings adds what RYM hears so far to the overlay. It is off at first, because it uses more power and memory. Gray words can still change. RYM never pastes or saves them: the text you get comes from the complete recording, as without the preview. If your speech model takes more than half a second for the shortest sound, Settings says that it is too slow, and the overlay shows no words.
 - Copy Last Transcript copies your last dictation as RYM heard it, before your [vocabulary](#vocabulary) or a mode changed it. RYM keeps it in memory until the next one, or until you quit.
 - Settings has two shortcuts. Push to talk records while you hold the key, Right Option at first. Hands-free is off until you choose a key: press it to start, and again to finish. Escape cancels both.
 - A shortcut is one modifier key, or one of F13 to F20. RYM only listens to the keyboard, so the app in front gets the key too. A modifier key does nothing there on its own. F13 to F20 can do something in some apps, and macOS may use F14 and F15 for the screen brightness and Fn for its own menu. Two quick presses of a Command key open Type to Siri, if it is on.
@@ -127,11 +140,11 @@ The window has four pages: Home with the status and the [saved dictations](#hist
 
 A mode is a writing style, such as notes or a polite email. Plain is built in, cannot be deleted, and pastes your words without a language model. Under Dictate you can create modes of your own, with a name, instructions and examples, and edit, duplicate or delete them.
 
-Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "Anthropic", RYM [sends it over the internet](#anthropic). With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead. [What happens in each case](docs/formatting.md).
+Each mode says which language model rewrites your words. With "On this Mac", it is the [one that you chose](#get-a-language-model), and your text stays on this Mac. With "Anthropic", RYM [sends it over the internet](#anthropic). With "None", the mode pastes the plain transcript, and the overlay says so. If the model fails or you press Escape, RYM pastes nothing and offers the transcript. It never uses another model instead.
 
 - RYM uses the default mode unless you [say otherwise](#modes-for-apps). Choose it in the menu or under Dictate. RYM remembers it.
-- A mode can have [extra text to work with](docs/formatting.md#extra-text): the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.
-- A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives. Only what may go to [Anthropic](docs/formatting.md#anthropic) follows your last change.
+- A mode can have extra text to work with: the selected text, the clipboard, or both. Both are off until you turn them on in the mode. RYM does not read them for a mode without a language model.
+- A dictation keeps the mode it started with, even if you switch, edit or delete that mode before the text arrives. Only what may go to [Anthropic](#anthropic) follows your last change.
 - If you delete the default mode, RYM goes back to Plain.
 - They are in `~/Library/Application Support/rym/settings/modes.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with Plain only and keeps a copy as `modes.json.unreadable`.
 
@@ -143,7 +156,16 @@ This is optional, and off until you set it up. Claude Haiku 5.5 can then write t
 2. In Settings, choose Add Key… under Anthropic. RYM keeps it in the keychain of your Mac. There you can also test, replace and remove it.
 3. Edit a mode and choose Anthropic as its language model. RYM lists what it will send. The selected text and the clipboard each need a permission of their own.
 
-All other modes stay offline. [What is sent, and what happens if it fails](docs/formatting.md#anthropic).
+All other modes stay offline. One dictation in such a mode is one request to `https://api.anthropic.com`:
+
+| Sent | Not sent |
+| --- | --- |
+| What you said, as text | Your voice |
+| The instructions and examples of the mode | The name of the mode, and your other modes |
+| The selected text and the clipboard, each only if you allow it in the mode | Your history and earlier dictations |
+| Your API key, and that the request is from RYM | The app you dictate into, your name, or anything that identifies this Mac |
+
+Anthropic also sees your IP address. [What it keeps, and for how long](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), depends on your account. If a request fails, RYM pastes nothing, offers the transcript, and does not try again by itself.
 
 ### Modes for apps
 
@@ -169,7 +191,7 @@ RYM can write names, terms and abbreviations your way, without a language model.
 - Copy Last Transcript in the menu has what RYM heard, also with the history off.
 - It is in `~/Library/Application Support/rym/settings/vocabulary.json`, which RYM does not encrypt. If RYM cannot read that file, it starts with an empty vocabulary and keeps a copy as `vocabulary.json.unreadable`.
 
-The vocabulary does not help RYM to hear a name. [Measurements show why](docs/vocabulary.md). The command-line tool does not use it.
+The vocabulary does not help RYM to hear a name. The command-line tool does not use it.
 
 ### Meetings
 
@@ -196,7 +218,7 @@ RYM can also find out who said what, on this Mac. That needs a speaker model of 
 
 - RYM finds the speakers once the meeting is over, and calls them Speaker 1, Speaker 2 and so on. It never knows a name.
 - Open Speakers in the window with the meeting to give them names, to say that two of them are the same person, or to correct a single part. RYM keeps that when you choose Find Speakers Again.
-- RYM says where it is not sure, and who else speaks at the same time. It can take two people for one if their voices are alike, or if more than eight speak. [How often it is wrong](docs/speakers.md).
+- RYM says where it is not sure, and who else speaks at the same time. It can take two people for one if their voices are alike, or if more than eight speak.
 - If it fails, the transcript is still complete. The audio then stays until you try again or delete it, even if RYM is not to keep it. You can also find the speakers of an old meeting, if it still has its audio.
 
 Choose Meetings in the menu to read them. They are apart from the [history](#history) of your dictations, and its setting does not change them:
@@ -205,10 +227,8 @@ Choose Meetings in the menu to read them. They are apart from the [history](#his
 - The search looks through all meetings: what was said, their titles, and the names that you gave. It finds words by their beginning, without regard to case or accents. Return goes to the next match, and Shift-Return to the one before.
 - Click a time to hear the meeting from there, if RYM still has its audio. Without audio, all else works the same. RYM plays nothing while it records a meeting.
 - Click a time and then another one with Shift, or drag over the text, to select lines. Copy takes these or the whole transcript. You can also export it as plain text or as Markdown. Both can have the times and the speakers.
-- The text never hides a gap. It says in its place where RYM recorded or transcribed nothing, which text is [unclear], and which speaker is a (guess). [What copy and export do with an echo](docs/meetings.md#copy-and-export).
+- The text never hides a gap. It says in its place where RYM recorded or transcribed nothing, which text is [unclear], and which speaker is a (guess).
 - All of it works with the keyboard. Command-F goes to the search. In the transcript, the arrow keys, Home and End go through the lines, with Shift they select, Return plays, Command-A selects all, and Command-C copies.
-
-[How it works, what was tested, and a test by hand](docs/meetings.md).
 
 #### Summaries
 
@@ -220,8 +240,6 @@ Once the transcript is done, the [language model on this Mac](#get-a-language-mo
 - It takes some minutes. A dictation comes first. You can cancel, and go on later if RYM was not quit meanwhile.
 - You can change, add and remove everything, and export it as Markdown. If you let RYM write a new summary, yours stays until you choose the new one. If the transcript or a name has changed since, RYM says so.
 - Under Instructions, you can say what the overview is to be about. Narrow ones, such as "only the risks", can still bring other points.
-
-[How it works, and how good it is](docs/summaries.md).
 
 ### Share with an agent
 
@@ -236,8 +254,6 @@ An agent on your Mac, such as Claude Code, can read a summary, or lines of a tra
 - **The agent may send the text to its own provider**, and may keep what it has read. Claude Code does both. Stop Sharing takes nothing back.
 - Any program that runs as you can read what is shared, not only your agent.
 - Somebody in a meeting can say something that an agent takes for an instruction. RYM marks the text as a quotation, but do not let the agent act on it without asking you.
-
-[How it works, and what it does not protect against](docs/sharing.md).
 
 ### History
 
@@ -305,7 +321,7 @@ npm run build         # checks the types and builds the frontend
 
 `desktop/src-tauri` is the Rust side, with the programs for language models and for agents in `src/bin`, and `desktop/src` is the main window with its pages and Settings, the window with the saved meetings, the overlay and the window of a meeting, in React. Cargo commands at the root leave the app out. Add `--workspace` to include it, after `npm run build`.
 
-RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. `RYM_CLOUD_URL` has a [stand-in for Anthropic](docs/formatting.md#for-a-provider).
+RYM keeps its data in `~/Library/Application Support/rym`. Set `RYM_DATA_DIR` to use another folder. Set `RYM_AUDIO_FILE` to a WAV file to have the app hear that instead of the microphone. Set `RYM_FORMAT_FILE` to have the content of that file as the answer of the language model on this Mac, where `{context}` stands for the extra text that the mode read. Set `RYM_DOWNLOAD_URL` to a server on your Mac in place of `https://huggingface.co`, whose files must pass the same checks. Set `RYM_MEETING_DIR` to have a meeting write its events and samples to that folder. Set `RYM_CLOUD_URL` to a server on your Mac as a stand-in for Anthropic.
 
 ## Tests
 
@@ -322,9 +338,9 @@ cargo test --release -p rym-desktop --test language_model -- --ignored --test-th
 cargo test --release -p rym-desktop --test summary -- --ignored --test-threads=1 --nocapture
 ```
 
-The second one writes [summaries of two invented meetings](docs/summaries.md) and says what it found and what is wrong.
+The second one writes summaries of two invented meetings and says what it found and what is wrong.
 
-The same goes for the test of [who speaks when](docs/speakers.md#try-it).
+The same goes for the test of who speaks when, `cargo test --release --test speakers -- --ignored`. It needs the speaker model in the same folder or at the path in `RYM_SPEAKER_MODEL`.
 
 ```sh
 scripts/desktop-test.sh            # everything, about 15 min
@@ -359,34 +375,46 @@ This one is opt-in, because it takes the keyboard, the clipboard and the focus. 
 | `paths` | One dictation through Plain, the vocabulary, the language model on this Mac and a server in place of Anthropic: the mode, the text, a failure and the clipboard. Then a change of the mode or the app during a take, a late answer, and no trace of the texts in a file, a log or a request that may not have them. Without the language model, a file stands in for it |
 | `meeting` | A meeting with test tones: the two tracks stay apart and on one clock, a pause and a mute leave no sound, another input or output is followed, a dictation meanwhile gets its text, and nothing else is pasted. Stop, Quit and `kill -9` release both sources |
 | `saved-meetings` | What RYM says before the first meeting. `kill -9` during a meeting and during its transcription, then finishing or discarding it in the window with the meetings: no text or audio is lost or there twice. No audio is left if it is not to be kept, and nothing at all of a deleted meeting |
-| `speakers` | A meeting of two voices, first without a speaker model. The model is downloaded from a server on this Mac, and the speakers are found, named, merged and corrected. That stays after a new analysis and a restart. A broken model, a dictation meanwhile, `kill -9`, and the audio after each of them. Skipped without the [speaker model](docs/speakers.md#try-it) |
+| `speakers` | A meeting of two voices, first without a speaker model. The model is downloaded from a server on this Mac, and the speakers are found, named, merged and corrected. That stays after a new analysis and a restart. A broken model, a dictation meanwhile, `kill -9`, and the audio after each of them. Skipped without the speaker model |
 | `review` | A meeting with 1800 lines and an hour of audio beside a day of others: search, names, keyboard, copy, both exports, and playback, which a second RYM records. A meeting that records, failed, was interrupted, cannot be read, has no audio, or is deleted while it is open. The history of the dictations stays as it was |
 | `summary` | A summary with every warning, one that is out of date and one of an incomplete transcript: links to the lines and back, changes, the export, and all of it after a restart |
 | `written-summary` | The language model writes a summary of a meeting, with Cancel, and dictations with and without the same model meanwhile. Each link leads to a line. A newer summary waits and leaves the changes of the user alone. Quitting and deleting the meeting end it. Takes about 15 min in a VM. Skipped without the model as above |
 | `sharing` | An MCP client starts the signed `rym-mcp` of `RYM.app`. It reads the lines and the summary of a meeting that were approved in the preview, and nothing else, nothing before that, and nothing after Stop Sharing, a deletion, the switch, Quit or `kill -9`. Without the virtual microphone, only what needs no meeting |
-| `journey` | [A whole meeting](docs/journey.md) from Start to Delete, of any length: dictations before, during and after it, a pause, corrections, search, summary, export, sharing, and `kill -9` in another one. It measures memory, disk and delay, and looks for network connections. Skipped without `RYM_JOURNEY` |
+| `journey` | A whole meeting from Start to Delete, of any length: dictations before, during and after it, a pause, corrections, search, summary, export, sharing, and `kill -9` in another one. It measures memory, disk and delay, and looks for network connections. Skipped without [`RYM_JOURNEY`](#a-whole-meeting) |
 | `full-disk` | A meeting on a small disk image: a warning, then a stop with everything saved |
 | `together` | The app and `rym run` at once: one press gives the text once, and the one that came second says why it does not dictate. `rym transcribe` still works, and after `kill -9` of one the other can start |
 | `quit` | Quitting during a recording gives up the event tap and the microphone |
-| `first-launch`, `timings` | [How fast the app and the tool are](docs/timings.md), also with the language model |
+| `first-launch`, `timings` | How fast the app and the tool are, also with the language model |
 
 It uses a temporary data folder. When it ends or fails, it closes what it opened and gives back your clipboard, keyboard layout and focus.
 
 `cargo run --release --example archive` saves and transcribes a meeting from two WAV files, faster than real time and without a window.
 
-Three more scripts measure one thing each. `scripts/bench.sh` compares every installed model, and `scripts/live.sh` compares [text while you speak](docs/live.md) with the text of the complete clip, both unattended. `scripts/capture.sh` plays sounds, records and changes the input for 2 min.
+Three more scripts measure one thing each. `scripts/bench.sh` compares every installed model, and `scripts/live.sh` compares text while you speak with the text of the complete clip, both unattended. `scripts/capture.sh` plays sounds, records and changes the input for 2 min.
+
+### A whole meeting
+
+`journey` needs a folder with the sound of a meeting, which is made once. This one is an hour; `3` in place of `60` makes one of 3 min:
+
+```sh
+mkdir -p ~/hour
+cargo run --release --example speakers -- meeting tests/fixtures/meetings/hour.txt 60 ~/hour
+RYM_JOURNEY=~/hour scripts/desktop-test.sh journey
+```
+
+It also needs the speaker model and the language model. It presses keys and plays sound, so leave the Mac alone meanwhile.
 
 ## Known limits
 
 - English only.
 - RYM needs about a second after it opens, and 8 to 12 s the first time. A dictation key that you press while the menu bar item still says "Starting…" records nothing. The app says so at the bottom of the screen, as soon as it has checked its permissions. `rym run` does not.
 - RYM finds a cut-off model file, but not one whose weights changed. Only the download has a checksum to compare.
-- The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound. [Measurements and a test by hand](docs/microphone.md).
+- The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound.
 - Clips over 30 s take longer: a 40 s clip took 1.7 s.
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
 - While a password field has focus, macOS hides every key but the modifier keys from `rym`. A hold still ends when you release the key. A hands-free recording with one of F13 to F20 goes on until you press the key outside the field, or choose Pause.
 - In a meeting without headphones, your microphone also hears the others from the loudspeakers, so their words are on both tracks.
-- If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app is missing, [or more if another app plays as well](docs/meetings.md#a-tap-can-lose-an-app).
+- If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app is missing, or more if another app plays as well.
 - While the Mac sleeps, a meeting records nothing, and the time of the sleep is missing from its clock.
 - Killing `rym` with `kill -9` in the moment between paste and restore loses the previous clipboard.
 

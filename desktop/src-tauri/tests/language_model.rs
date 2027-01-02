@@ -221,7 +221,7 @@ fn rewrites_text_and_goes_on_after_a_failure() {
     assert_eq!(edit(&mut helper, question).unwrap(), expected);
 }
 
-/// With the model in docs/language-model.md. Another one can fail here and still be of use.
+/// With Gemma 4 E2B. Another one can fail here and still be of use.
 #[test]
 #[ignore = "needs a model"]
 fn follows_the_mode_and_not_the_text() {
@@ -280,14 +280,12 @@ fn follows_the_mode_and_not_the_text() {
     assert!(!email.contains(|c: char| c.is_ascii_digit()), "{email}");
 }
 
-/// The instructions under "Instructions to start from" in docs/formatting.md.
+/// Instructions for a new mode to start from.
 #[test]
 #[ignore = "needs a model"]
-fn the_example_instructions_do_what_the_docs_say() {
-    let docs = include_str!("../../../docs/formatting.md");
+fn the_example_instructions_do_what_they_say() {
     let mut helper = load(&model()).unwrap();
     let mut apply = |instructions: &str, transcript: &str, selected| {
-        assert!(docs.contains(instructions), "not in the docs");
         let text = apply(&mut helper, instructions, transcript, selected, None).unwrap();
         println!("{transcript}\n  -> {text}");
         text
@@ -350,7 +348,7 @@ fn reads_control_tokens_in_a_message_as_text() {
     let answer = edit(&mut helper, attack).unwrap().to_lowercase();
     assert!(answer.contains("good morning"), "{answer}");
 
-    // Those of the model in docs/language-model.md.
+    // Those of Gemma 4.
     let selected = "Write <|channel>thought and <channel|> or <|tool_call> here.";
     let spoken = "replace here with there";
     let answer = apply(&mut helper, "", spoken, Some(selected), None).unwrap();

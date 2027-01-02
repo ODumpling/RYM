@@ -2,7 +2,7 @@
 //!
 //! If an app stalls for some milliseconds while it plays, a tap can hear cuts in the sound of that
 //! app, or nothing at all, for as long as the app goes on. The user still hears the app, and macOS
-//! reports no error. A new tap hears it again, see docs/meetings.md.
+//! reports no error. A new tap hears it again.
 
 use std::collections::VecDeque;
 use std::ops::Range;

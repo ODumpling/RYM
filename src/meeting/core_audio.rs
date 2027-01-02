@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{HostTime, Inputs, Opened, Sink, Track};
 
-/// The first sound of a microphone can be from when it last ran, see docs/microphone.md.
+/// The first sound of a microphone can be from when it last ran.
 const STALE_FRAMES: usize = 512;
 
 const SYSTEM: AudioObjectID = kAudioObjectSystemObject as AudioObjectID;

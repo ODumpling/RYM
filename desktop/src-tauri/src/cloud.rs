@@ -1,7 +1,7 @@
 //! Lets Claude, the service of Anthropic, apply a mode. Only for a mode whose user chose that, and with
 //! the user's own API key.
 //!
-//! docs/formatting.md says what is sent. Never log a request, a reply or the key.
+//! "Anthropic" in README.md says what is sent. Never log a request, a reply or the key.
 
 mod http;
 mod key;

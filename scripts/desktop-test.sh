@@ -8,7 +8,7 @@
 # RYM_APP          tests this RYM.app instead of building one
 # RYM_OFFLINE=1    denies RYM and all it starts the network, and nothing else on this Mac
 # RYM_ROUNDS       takes per side in timings, 10 at first
-# RYM_JOURNEY      the folder with the meeting for journey, see docs/journey.md
+# RYM_JOURNEY      the folder with the meeting for journey, see "A whole meeting" in README.md
 # RYM_SCREENSHOTS  a folder for pictures of the overlay, the modes, the apps and formatting
 set -euo pipefail
 cd "$(dirname "$0")/.."

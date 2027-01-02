@@ -3,7 +3,7 @@
 //!
 //! A [`Job`] has a language model take notes of one part of the transcript after another, and then sum up
 //! the notes. The model only ever sees and writes line numbers. What they stand for is decided here, and
-//! every claim is checked against its segments at the end. See docs/summaries.md.
+//! every claim is checked against its segments at the end.
 
 /// Without the text of the meeting, so that it cannot get into a log.
 macro_rules! debug_without_text {

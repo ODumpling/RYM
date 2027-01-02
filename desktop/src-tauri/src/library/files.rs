@@ -26,7 +26,7 @@ pub struct Entry {
     pub remote: Remote,
 }
 
-/// From 1 to 5, among the models of the same purpose. See `docs/models.md`.
+/// From 1 to 5, among the models of the same purpose.
 #[derive(Clone, Copy, Serialize)]
 pub struct Rating {
     pub speed: u8,

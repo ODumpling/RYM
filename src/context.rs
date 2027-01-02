@@ -1,6 +1,6 @@
 //! The text besides the transcript that a mode may read: what is selected, and what was copied last.
 //!
-//! See docs/formatting.md for the rules. Never log or save this text.
+//! Never log or save this text.
 
 use std::fmt;
 use std::sync::Arc;
