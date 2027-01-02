@@ -22,6 +22,7 @@ mod panel;
 mod permissions;
 mod place;
 mod preview;
+mod process;
 mod review;
 mod sharing;
 mod shortcuts;

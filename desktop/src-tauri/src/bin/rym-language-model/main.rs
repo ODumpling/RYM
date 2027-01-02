@@ -8,6 +8,7 @@
 mod model;
 #[path = "../../language_model/protocol.rs"]
 mod protocol;
+#[path = "../../sandbox.rs"]
 mod sandbox;
 mod template;
 

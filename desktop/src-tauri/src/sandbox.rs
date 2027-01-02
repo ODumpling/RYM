@@ -1,4 +1,4 @@
-//! Takes away what the helper does not need, before it reads a model file.
+//! Takes away what a helper does not need, before it reads a model file. Both helpers compile this file.
 
 use std::ffi::{CString, c_char, c_int};
 use std::io::ErrorKind;

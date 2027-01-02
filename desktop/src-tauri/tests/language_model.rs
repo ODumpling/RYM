@@ -6,6 +6,8 @@
 mod cleanup;
 #[path = "../src/language_model/helper.rs"]
 mod helper;
+#[path = "../src/process.rs"]
+mod process;
 #[path = "../src/formatting/prompt.rs"]
 mod prompt;
 #[path = "../src/language_model/protocol.rs"]

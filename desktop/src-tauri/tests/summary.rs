@@ -5,6 +5,8 @@
 #[path = "../src/language_model/helper.rs"]
 #[allow(dead_code)]
 mod helper;
+#[path = "../src/process.rs"]
+mod process;
 #[path = "../src/language_model/protocol.rs"]
 mod protocol;
 

@@ -23,6 +23,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::formatting::{Prompt, cleanup};
 use crate::library::{self, Asker, InUse, Memory, Purpose, name, publish};
+use crate::process;
 use crate::store::Store;
 use helper::{Failure, Helper};
 use protocol::Problem;
@@ -483,8 +484,7 @@ pub fn check(slot: Slot, path: &Path) -> Result<(), String> {
 }
 
 fn program() -> Result<PathBuf, Failure> {
-    let app = std::env::current_exe().map_err(|_| Failure::Stopped)?;
-    Ok(app.with_file_name("rym-language-model"))
+    process::program("rym-language-model").map_err(|_| Failure::Stopped)
 }
 
 const STOPPED: &str = "The language model was stopped.";
