@@ -350,9 +350,16 @@ func testCloud(_ wav: URL, _ expected: String) throws {
         header: (String) -> String
     ) throws {
         let key = "test-\(name.uppercased())-KEY-MARKER"
+        // OpenAI can forbid a key to look up models, and still let it write.
+        let isSaved = name == "OpenAI"
+        service.answer(403, "{}")
+        try app.enterKey("Add Key…", key, for: name)
+        try waitFor("the key to be saved: \(isSaved)") {
+            shows(isSaved ? "RYM saved the API key but could not check it." : "RYM did not save the key.")
+        }
         service.answer(200, "{}")
         let before = service.requests.count
-        try app.enterKey("Add Key…", key, for: name)
+        try app.enterKey(isSaved ? "Replace Key…" : "Add Key…", key, for: name)
         let works = "\(name) accepts the API key. Your API key for \(name) is in the keychain"
         try waitFor("the key for \(name) to work") { shows(works) }
         try app.click("Test Key (\(name))")
