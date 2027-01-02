@@ -4,6 +4,7 @@ import { Empty } from "../app/Page";
 import { Info } from "../app/Info";
 import { Copy } from "../Copy";
 import { useLive } from "../live";
+import { computer } from "../system";
 
 /** Mirrors `View` in src-tauri/src/history.rs. */
 type History = {
@@ -39,7 +40,7 @@ export function HistorySettings() {
                 <p>Saves to {history.path}</p>
               </Info>
               <p id="history-use">
-                RYM keeps the text and time of each finished dictation on this Mac. It never saves the
+                RYM keeps the text and time of each finished dictation on {computer}. It never saves the
                 audio.
               </p>
               <div role="status">{history.problem && <p>{history.problem}</p>}</div>
@@ -76,7 +77,7 @@ export function HistorySection() {
           <p>
             {history.enabled
               ? "The next one that you finish is here to read, search and copy."
-              : "If you want that, it keeps their text and time on this Mac. It never saves the audio."}
+              : `If you want that, it keeps their text and time on ${computer}. It never saves the audio.`}
           </p>
           {!history.enabled && (
             <button

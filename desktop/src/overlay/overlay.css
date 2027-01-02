@@ -26,6 +26,15 @@ body {
   border-radius: 14px;
 }
 
+/* Elsewhere nothing clips the panel, so what is outside of the corners stays clear. */
+[data-system="other"] {
+  background: none;
+}
+
+[data-system="other"] .box {
+  background: var(--surface);
+}
+
 .line {
   display: flex;
   align-items: center;

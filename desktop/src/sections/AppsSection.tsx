@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { Info } from "../app/Info";
 import { useLive } from "../live";
 import { listModes, type Modes } from "./ModesSection";
+import { tray } from "../system";
 
 /** Mirrors `Rule` in src-tauri/src/apps.rs. */
 type Rule = { app: string; name: string; mode: string; enabled: boolean };
@@ -17,7 +18,7 @@ export function AppsSection() {
         <h2 id="apps">Modes for apps</h2>
         <Info label="modes for apps">
           <p>
-            The menu bar shows the mode for the app in front. There you can also choose another one
+            The {tray} shows the mode for the app in front. There you can also choose another one
             for the next dictation only. RYM looks at which app it is, not at what is in its windows.
           </p>
         </Info>

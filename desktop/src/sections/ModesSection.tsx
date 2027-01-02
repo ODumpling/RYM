@@ -8,6 +8,7 @@ import { useLive } from "../live";
 import { hasModel, useModels } from "../models";
 import type { Cloud } from "./CloudSection";
 import { RequiredModel } from "./ModelsSection";
+import { computer, isMac, tray } from "../system";
 
 /** These mirror src/mode.rs. */
 type Example = { spoken: string; written: string };
@@ -106,7 +107,7 @@ export function DictatePage({ hidden, children }: { hidden: boolean; children: R
           <h2 id="modes">Modes</h2>
           <Info label="the default mode">
             <p>
-              The selected mode is the default. You can also change it in the menu bar. A dictation
+              The selected mode is the default. You can also change it in the {tray}. A dictation
               keeps the mode it started with.
             </p>
           </Info>
@@ -257,6 +258,19 @@ function describe({ model, context }: Mode) {
 const mayUse = (model: ModelChoice, access: Access) =>
   model === "cloud" ? access === "remote" : access !== "off";
 
+/** What happens with the extra text. Linux does not tell what is selected. */
+function describeContext(model: ModelChoice) {
+  const [them, passwords] = isMac ? ["them", " It never reads password fields."] : ["it", ""];
+  switch (model) {
+    case "off":
+      return `RYM reads ${isMac ? "neither" : "nothing"} while this mode has no language model.`;
+    case "local":
+      return `RYM reads ${them} only when you dictate in this mode, processes ${them} on ${computer} and does not save ${them}.${passwords}`;
+    case "cloud":
+      return `RYM reads ${them} only when you dictate in this mode, sends ${them} to Anthropic with your words and does not save ${them}.${passwords}`;
+  }
+}
+
 function Editor(props: {
   draft: Draft;
   hasLocalModel: boolean;
@@ -301,7 +315,7 @@ function Editor(props: {
           onChange={(e) => setModel(e.target.value as ModelChoice)}
         >
           <option value="off">None</option>
-          <option value="local">On this Mac</option>
+          <option value="local">{`On ${computer}`}</option>
           <option value="cloud">Anthropic</option>
         </select>
       </label>
@@ -309,7 +323,7 @@ function Editor(props: {
         {model === "off" && <p>This mode pastes the plain transcript.</p>}
         {model === "local" && (
           <>
-            <p>Your words stay on this Mac.</p>
+            <p>Your words stay on {computer}.</p>
             {!hasLocalModel && <RequiredModel purpose="formatting" />}
           </>
         )}
@@ -384,14 +398,16 @@ function Editor(props: {
             ? "Extra text this mode may send to Anthropic"
             : "Extra text this mode may read"}
         </legend>
-        <Source
-          name="Selected text"
-          model={model}
-          access={context.selected_text}
-          change={(selected_text) => setContext({ ...context, selected_text })}
-        >
-          What is selected when you start to speak, so that you can say “make this shorter”.
-        </Source>
+        {isMac && (
+          <Source
+            name="Selected text"
+            model={model}
+            access={context.selected_text}
+            change={(selected_text) => setContext({ ...context, selected_text })}
+          >
+            What is selected when you start to speak, so that you can say “make this shorter”.
+          </Source>
+        )}
         <Source
           name="Clipboard"
           model={model}
@@ -401,18 +417,10 @@ function Editor(props: {
           The text that you copied last.
         </Source>
         <div id="about-context">
-          <p>
-            {model === "off" && "RYM reads neither while this mode has no language model."}
-            {model === "local" &&
-              "RYM reads them only when you dictate in this mode, processes them on this Mac and " +
-                "does not save them. It never reads password fields."}
-            {model === "cloud" &&
-              "RYM reads them only when you dictate in this mode, sends them to Anthropic with your " +
-                "words and does not save them. It never reads password fields."}
-          </p>
+          <p>{describeContext(model)}</p>
           {model !== "off" && (
             <p>
-              Text that you select or copy can change the result. Check the result if you did not
+              Text that you {isMac && "select or "}copy can change the result. Check the result if you did not
               write that text yourself.
             </p>
           )}

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useLive } from "../live";
+import { computer } from "../system";
 
 /** Mirrors `View` in src-tauri/src/preview.rs. */
 type Preview = { enabled: boolean; tooSlow: boolean | null };
@@ -22,7 +23,7 @@ export function PreviewSection() {
               </p>
               <div role="status">
                 {preview.enabled && preview.tooSlow && (
-                  <p>The speech model is too slow for this on your Mac. Dictation works as before.</p>
+                  <p>The speech model is too slow for this on {computer}. Dictation works as before.</p>
                 )}
               </div>
             </div>

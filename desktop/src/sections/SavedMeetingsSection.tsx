@@ -3,6 +3,7 @@ import { Info } from "../app/Info";
 import { saved, useArchive } from "../archive";
 import { hasModel, useModels } from "../models";
 import { RequiredModel } from "./ModelsSection";
+import { computer } from "../system";
 
 /** What becomes of a meeting. */
 export function SavedMeetingsSection() {
@@ -21,7 +22,7 @@ export function SavedMeetingsSection() {
               <Info label="the audio">
                 <p>
                   RYM saves the audio of a meeting while it records, about 230 MB for an hour, and
-                  transcribes it on this Mac. Nothing is sent anywhere.
+                  transcribes it on {computer}. Nothing is sent anywhere.
                 </p>
                 <p>
                   With the audio, you can check a doubtful text, or find the speakers later. If this is off,
@@ -45,7 +46,7 @@ export function SavedMeetingsSection() {
             <div>
               <strong>Find the speakers</strong>
               <p>
-                After a meeting, RYM finds out on this Mac which parts are from the same person. Only you can
+                After a meeting, RYM finds out on {computer} which parts are from the same person. Only you can
                 give them names.
               </p>
               {models && !hasModel(models, "speakers") && <RequiredModel purpose="speakers" />}

@@ -5,6 +5,8 @@ import { formatSize } from "../models";
 /** Mirrors `View` in src-tauri/src/updates.rs. */
 export type Updates = {
   version: string;
+  /** Whether RYM can look for a new version and install it. */
+  canUpdate: boolean;
   automatic: boolean;
   work:
     | { state: "none" | "checking" | "installing" }
@@ -20,7 +22,17 @@ export function UpdatesSection() {
   return (
     <section aria-labelledby="updates">
       <h2 id="updates">Updates</h2>
-      {updates && (
+      {updates?.canUpdate === false && (
+        <div className="group">
+          <div className="row">
+            <div>
+              <strong>{`RYM ${updates.version}`}</strong>
+              <p>RYM does not update itself on Linux. New versions are on github.com/ODumpling/RYM/releases.</p>
+            </div>
+          </div>
+        </div>
+      )}
+      {updates?.canUpdate && (
         <div className="group">
           <div className="row">
             <div>

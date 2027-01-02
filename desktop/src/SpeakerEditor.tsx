@@ -1,10 +1,11 @@
 import { Field } from "./Field";
 import { clock } from "./sound";
 import type { Edit, Person, Segment } from "./speakers";
+import { computer, isMac } from "./system";
 
 type Change = (edit: Edit) => void;
 
-const places = { here: "On your microphone", there: "In the sound of this Mac" };
+const places = { here: "On your microphone", there: `In the sound of ${computer}` };
 
 /** The people in a meeting: gives them names, and says who is the same person. */
 export function People({ people, change }: { people: Person[]; change: Change }) {
@@ -66,7 +67,7 @@ export function SpeakerPicker(props: {
   const { segment, people, change, tabIndex } = props;
   const { id, speaker, echo, byUser, start, place } = segment;
   // Without speakers, it is at least known where it was heard. Like `who` in src/review/text.rs.
-  const nobody = people.length > 0 ? "Unknown" : place === "here" ? "Microphone" : "This Mac";
+  const nobody = people.length > 0 ? "Unknown" : place === "here" ? "Microphone" : isMac ? "This Mac" : "This computer";
   return (
     <select
       aria-label={`Speaker at ${clock(start)}`}

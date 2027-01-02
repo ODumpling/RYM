@@ -4,6 +4,7 @@ import { Empty, Page } from "../app/Page";
 import { useGo } from "../app/place";
 import { Sliders } from "../app/icons";
 import { type Meeting, useMeeting } from "../meeting";
+import { computer } from "../system";
 
 /** Recording one, and the way to the saved ones, which have a window of their own. */
 export function MeetingsPage({ hidden }: { hidden: boolean }) {
@@ -26,7 +27,7 @@ export function MeetingsPage({ hidden }: { hidden: boolean }) {
             <div>
               <strong>{titles[meeting.stage]}</strong>
               <p>
-                Records your microphone and what you hear on this Mac. A small window shows it until you
+                Records your microphone and what you hear on {computer}. A small window shows it until you
                 stop. RYM never pastes anything from a meeting. Ask the others before you record them.
               </p>
               {archive && <p>{saved(archive)}</p>}

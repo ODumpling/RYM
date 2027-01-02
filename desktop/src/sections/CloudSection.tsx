@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 import { useLive } from "../live";
+import { isMac } from "../system";
 
 /** Mirrors `View` in src-tauri/src/cloud.rs. It never has the key. */
 export type Cloud = { hasKey: boolean; model: string; checking: boolean; note: string | null };
@@ -59,6 +60,6 @@ export function CloudSection() {
 
 function describe({ hasKey, checking, note }: Cloud) {
   if (checking) return "Asking Anthropic whether the API key works…";
-  const key = hasKey ? "Your API key is in the keychain of this Mac." : "RYM has no API key.";
+  const key = hasKey ? `Your API key is in the ${isMac ? "keychain of this Mac" : "keyring of this computer"}.` : "RYM has no API key.";
   return note ? `${note} ${key}` : key;
 }
