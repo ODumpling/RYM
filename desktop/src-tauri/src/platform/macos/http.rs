@@ -27,7 +27,7 @@ impl Request {
     /// Nothing is sent before `start`.
     pub fn new(
         url: &str,
-        headers: &[(&str, &str)],
+        headers: &[(&str, String)],
         json: Option<Vec<u8>>,
         patience: Duration,
         done: Sender<Result<Reply, Failure>>,
@@ -90,7 +90,7 @@ fn session(patience: Duration) -> Retained<NSURLSession> {
 
 fn request(
     url: &str,
-    headers: &[(&str, &str)],
+    headers: &[(&str, String)],
     json: Option<Vec<u8>>,
 ) -> Option<Retained<NSMutableURLRequest>> {
     let url = NSURL::URLWithString(&NSString::from_str(url))?;

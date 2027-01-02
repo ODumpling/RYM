@@ -13,7 +13,7 @@ use rym::context::{
 };
 use rym::engine::{Engine, Event, TakeId};
 use rym::format::{Formatter, Provider, Request};
-use rym::mode::{CustomMode, Mode, ModelChoice};
+use rym::mode::{CustomMode, Mode, ModelChoice, Service};
 use rym::paste::{Delivery, Skipped};
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -182,9 +182,21 @@ fn a_remote_provider_gets_only_what_the_user_let_it_have() {
     let selected = Some("selected");
     let copied = Some("copied");
     for (place, access, expected) in [
-        (Place::Remote, access(Local, Local), [None, None]),
-        (Place::Remote, access(Remote, Local), [selected, None]),
-        (Place::Remote, access(Off, Remote), [None, copied]),
+        (
+            Place::Remote(Service::Anthropic),
+            access(Local, Local),
+            [None, None],
+        ),
+        (
+            Place::Remote(Service::Anthropic),
+            access(Remote, Local),
+            [selected, None],
+        ),
+        (
+            Place::Remote(Service::Anthropic),
+            access(Off, Remote),
+            [None, copied],
+        ),
         (Place::Local, access(Local, Remote), [selected, copied]),
     ] {
         let read = |source| match source {
@@ -194,7 +206,7 @@ fn a_remote_provider_gets_only_what_the_user_let_it_have() {
         let desk = Desk::new(place, read, move |request| {
             assert_eq!(texts(&request.context), expected, "{place:?} {access:?}");
             // Not even that there was something.
-            let left_out = expected[0].is_none() && place == Place::Remote;
+            let left_out = expected[0].is_none() && place == Place::Remote(Service::Anthropic);
             assert!(!left_out || request.context.selected_text.is_none());
             "written".into()
         });
@@ -223,19 +235,19 @@ fn consent_can_be_taken_back_but_not_given_during_a_take() {
     use Access::{Local, Off, Remote};
     for (place, start, then, expected) in [
         (
-            Place::Remote,
+            Place::Remote(Service::Anthropic),
             access(Remote, Remote),
             access(Local, Remote),
             [None, Some("text")],
         ),
         (
-            Place::Remote,
+            Place::Remote(Service::Anthropic),
             access(Remote, Remote),
             access(Off, Off),
             [None, None],
         ),
         (
-            Place::Remote,
+            Place::Remote(Service::Anthropic),
             access(Local, Off),
             access(Remote, Remote),
             [None, None],
@@ -355,7 +367,7 @@ fn a_cancel_while_a_source_is_read_keeps_the_text_from_the_provider() {
     };
     let runs = Arc::new(AtomicUsize::new(0));
     let count = runs.clone();
-    let desk = Desk::new(Place::Remote, read, move |_| {
+    let desk = Desk::new(Place::Remote(Service::Anthropic), read, move |_| {
         count.fetch_add(1, Relaxed);
         "written".into()
     });
@@ -413,7 +425,9 @@ fn a_text_about_a_part_of_the_selection_does_not_replace_all_of_it() {
     assert_eq!(desk.dictate(Some(clipboard)), Delivery::Confirmed);
 
     // The provider knows nothing of the selection, so its text is about the voice.
-    let desk = Desk::new(Place::Remote, long, |_| "written".into());
+    let desk = Desk::new(Place::Remote(Service::Anthropic), long, |_| {
+        "written".into()
+    });
     assert_eq!(desk.dictate(Some(selection)), Delivery::Confirmed);
 }
 

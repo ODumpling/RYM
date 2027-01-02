@@ -32,7 +32,7 @@ pub enum Failure {
 /// waits until there is a reply, but not longer than `patience` and not after `cancelled`.
 pub fn send(
     url: &str,
-    headers: &[(&str, &str)],
+    headers: &[(&str, String)],
     json: Option<Vec<u8>>,
     patience: Duration,
     may_send: impl FnOnce() -> bool,

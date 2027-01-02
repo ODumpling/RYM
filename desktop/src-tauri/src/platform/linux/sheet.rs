@@ -9,19 +9,27 @@ use gtk::{
 };
 use tauri::WebviewWindow;
 
+use crate::cloud::Api;
+
 /// Call it on the main thread. `entered` gets what the user typed, unless they cancel.
-pub fn ask(window: &WebviewWindow, entered: impl Fn(String) + 'static) -> Result<()> {
+pub fn ask(window: &WebviewWindow, api: &Api, entered: impl Fn(String) + 'static) -> Result<()> {
+    let Api {
+        name,
+        console,
+        keys,
+        ..
+    } = api;
     let dialog = MessageDialog::new(
         Some(&window.gtk_window()?),
         DialogFlags::MODAL | DialogFlags::DESTROY_WITH_PARENT,
         MessageType::Question,
         ButtonsType::None,
-        "Enter your Anthropic API key",
+        &format!("Enter your {name} API key"),
     );
-    dialog.set_secondary_text(Some(
-        "You can create one in the Claude Console, at platform.claude.com. RYM keeps it in the \
-         keyring of this computer and sends it only to Anthropic.",
-    ));
+    dialog.set_secondary_text(Some(&format!(
+        "You can create one in {console}, at {keys}. RYM keeps it in the keyring of this computer \
+         and sends it only to {name}."
+    )));
     dialog.add_button("Cancel", ResponseType::Cancel);
     dialog.add_button("Save", ResponseType::Accept);
     dialog.set_default_response(ResponseType::Accept);
@@ -29,7 +37,7 @@ pub fn ask(window: &WebviewWindow, entered: impl Fn(String) + 'static) -> Result
     let field = Entry::new();
     field.set_visibility(false);
     field.set_input_purpose(InputPurpose::Password);
-    field.set_placeholder_text(Some("sk-ant-…"));
+    field.set_placeholder_text(Some(api.placeholder));
     field.set_activates_default(true);
     if let Some(field) = field.accessible() {
         field.set_name("API key");

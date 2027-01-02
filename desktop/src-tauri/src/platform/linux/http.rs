@@ -23,7 +23,7 @@ impl Request {
     /// Nothing is sent before `start`.
     pub fn new(
         url: &str,
-        headers: &[(&str, &str)],
+        headers: &[(&str, String)],
         json: Option<Vec<u8>>,
         patience: Duration,
         done: Sender<Result<Reply, Failure>>,
@@ -48,7 +48,7 @@ impl Request {
         };
         let request = request.header(ACCEPT_LANGUAGE, "*");
         let request = (headers.iter()).fold(request, |request, (name, value)| {
-            request.header(*name, *value)
+            request.header(*name, value)
         });
         Some(Self {
             client,

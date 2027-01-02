@@ -177,6 +177,13 @@ button {
   font: inherit;
 }
 
+kbd {
+  display: block;
+  /* The secondary color is too faint on a button. */
+  opacity: 0.8;
+  font: 11px/1.2 -apple-system, system-ui, sans-serif;
+}
+
 button:active {
   filter: brightness(0.9);
 }

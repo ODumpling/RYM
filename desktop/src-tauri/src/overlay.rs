@@ -3,6 +3,7 @@
 //! The engine's events change [`Takes`]. The page draws the view and reports its size, and only
 //! then does the panel show it, so that the panel never shows what the page drew before.
 
+pub mod keys;
 mod takes;
 
 use std::sync::{Mutex, MutexGuard};
@@ -17,8 +18,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::modes::Modes;
 use crate::platform::Place;
+use crate::platform::overlay_keys::Keys;
 use crate::platform::panel::{self, Panel};
 
+use self::keys::Key;
 use self::takes::{Takes, View};
 
 /// The window, and the event it gets with each new [`Shown`].
@@ -32,6 +35,7 @@ const STAY: Duration = Duration::from_secs(3);
 pub struct Overlay {
     takes: Mutex<Takes>,
     shown: Mutex<Shown>,
+    keys: Mutex<Keys>,
     panel: Panel,
 }
 
@@ -44,6 +48,8 @@ pub struct Shown {
     view: View,
     /// The name of the mode during a recording, if there is more than one.
     mode: Option<String>,
+    /// Those that work now.
+    keys: Vec<Key>,
 }
 
 #[derive(Serialize)]
@@ -55,6 +61,15 @@ pub struct Sound {
 /// Call it on the main thread.
 pub fn create(app: &AppHandle) -> Result<()> {
     let panel = Panel::new(app, OVERLAY, "overlay.html", "RYM Dictation", Place::Bottom)?;
+    let handle = app.clone();
+    let keys = Keys::new(move |key| {
+        let take = handle.state::<Overlay>().shown().take;
+        match (key, take) {
+            (Key::Copy, Some(take)) => overlay_copy(handle.clone(), take),
+            (Key::Dismiss, Some(take)) => overlay_dismiss(handle.clone(), take),
+            (_, None) => {}
+        }
+    })?;
     app.manage(Overlay {
         takes: Mutex::default(),
         shown: Mutex::new(Shown {
@@ -62,7 +77,9 @@ pub fn create(app: &AppHandle) -> Result<()> {
             take: None,
             view: View::Hidden,
             mode: None,
+            keys: Vec::new(),
         }),
+        keys: Mutex::new(keys),
         panel,
     });
     Ok(())
@@ -161,11 +178,13 @@ fn update(app: &AppHandle) {
         if shown.take != take {
             overlay.panel.aim();
         }
+        let keys = overlay.keys.lock().unwrap().follow(keys::keys_of(&view));
         *shown = Shown {
             id: shown.id + 1,
             take,
             view,
             mode,
+            keys,
         };
         shown.clone()
     };
@@ -175,11 +194,12 @@ fn update(app: &AppHandle) {
         View::Notice {
             title,
             detail,
+            can_copy,
             brief,
-            ..
         } => {
-            panel::announce(&format!("{title}. {detail}"));
-            if *brief {
+            panel::announce(&keys::announcement(title, detail, &shown.keys));
+            // Whoever listens to it may need longer to get at the text.
+            if *brief && !(*can_copy && panel::voice_over()) {
                 expire(app, shown.id, BRIEF);
             }
         }

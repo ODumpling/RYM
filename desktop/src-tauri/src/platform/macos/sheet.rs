@@ -9,8 +9,10 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::WebviewWindow;
 
+use crate::cloud::Api;
+
 /// Call it on the main thread. `entered` gets what the user typed, unless they cancel.
-pub fn ask(window: &WebviewWindow, entered: impl Fn(String) + 'static) -> Result<()> {
+pub fn ask(window: &WebviewWindow, api: &Api, entered: impl Fn(String) + 'static) -> Result<()> {
     let main = MainThreadMarker::new().context("not on the main thread")?;
     let window = window.ns_window()?;
     // Alive as long as `window`, and only used here.
@@ -20,15 +22,21 @@ pub fn ask(window: &WebviewWindow, entered: impl Fn(String) + 'static) -> Result
     let size = NSSize::new(300.0, 24.0);
     let field = NSRect::new(NSPoint::ZERO, size);
     let field = NSSecureTextField::initWithFrame(NSSecureTextField::alloc(main), field);
-    field.setPlaceholderString(Some(&text("sk-ant-…")));
+    field.setPlaceholderString(Some(&text(api.placeholder)));
     field.setAccessibilityLabel(Some(&text("API key")));
 
     let alert = NSAlert::new(main);
-    alert.setMessageText(&text("Enter your Anthropic API key"));
-    alert.setInformativeText(&text(
-        "You can create one in the Claude Console, at platform.claude.com. RYM keeps it in the \
-         keychain of this Mac and sends it only to Anthropic.",
-    ));
+    let Api {
+        name,
+        console,
+        keys,
+        ..
+    } = api;
+    alert.setMessageText(&text(&format!("Enter your {name} API key")));
+    alert.setInformativeText(&text(&format!(
+        "You can create one in {console}, at {keys}. RYM keeps it in the keychain of this Mac and \
+         sends it only to {name}."
+    )));
     alert.addButtonWithTitle(&text("Save"));
     alert.addButtonWithTitle(&text("Cancel"));
     alert.setAccessoryView(Some(&field));

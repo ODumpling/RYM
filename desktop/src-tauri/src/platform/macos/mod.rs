@@ -16,6 +16,7 @@ pub mod files;
 pub mod front;
 pub mod http;
 pub mod keychain;
+pub mod overlay_keys;
 pub mod panel;
 pub mod permissions;
 pub mod sheet;

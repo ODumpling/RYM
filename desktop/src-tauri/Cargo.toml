@@ -50,8 +50,9 @@ uuid = { version = "1", features = ["v4"] }
 block2 = "0.6"
 core-foundation = "0.10"
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
+global-hotkey = "=0.11.0"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibilityConstants", "NSAlert", "NSAnimation", "NSApplication", "NSButton", "NSColor", "NSControl", "NSEvent", "NSGraphics", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSecureTextField", "NSStatusBarButton", "NSStatusItem", "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace", "block2", "libc", "objc2-quartz-core"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSAccessibilityConstants", "NSAlert", "NSAnimation", "NSApplication", "NSButton", "NSColor", "NSControl", "NSEvent", "NSGraphics", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSecureTextField", "NSStatusBarButton", "NSStatusItem", "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace", "block2", "libc", "objc2-quartz-core"] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSHTTPCookieStorage", "NSNotification", "NSOperation", "NSString", "NSURL", "NSURLCache", "NSURLCredentialStorage", "NSURLError", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSUUID", "NSValue", "block2"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer"] }

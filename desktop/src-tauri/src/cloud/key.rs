@@ -24,9 +24,9 @@ impl Key {
 }
 
 /// Where the system keeps the key. This is the name that the user sees there.
-pub struct Item(pub &'static str);
+pub struct Item<'a>(pub &'a str);
 
-impl Item {
+impl Item<'_> {
     /// Does not read the key, so the system has nothing to ask the user.
     pub fn exists(&self) -> bool {
         keychain::exists(self.0, ACCOUNT)

@@ -6,7 +6,7 @@ use std::time::Instant;
 use rym::audio::Level;
 use rym::context::{Outcome, Place, Source, Summary, Unavailable};
 use rym::engine::{Event, Stage, TakeId};
-use rym::mode::Mode;
+use rym::mode::{Mode, Service};
 use rym::paste::{Delivery, Skipped};
 use serde::Serialize;
 
@@ -88,8 +88,8 @@ pub enum View {
         context: Vec<&'static str>,
     },
     Formatting {
-        /// Another service gets the text.
-        remote: bool,
+        /// Who gets the text, if it leaves this Mac.
+        service: Option<Service>,
         context: Vec<&'static str>,
     },
     Pasting,
@@ -303,8 +303,12 @@ impl Takes {
                 return View::Transcribing { context };
             }
             Take::Formatting { place, context, .. } => {
-                let (remote, context) = (*place == Place::Remote, describe(*context));
-                return View::Formatting { remote, context };
+                let service = match place {
+                    Place::Local => None,
+                    Place::Remote(service) => Some(*service),
+                };
+                let context = describe(*context);
+                return View::Formatting { service, context };
             }
             Take::Pasting { .. } => return View::Pasting,
             Take::Ended(notice) => notice,
@@ -592,7 +596,8 @@ mod tests {
         takes.on(&transcribing(1));
         assert_eq!(context_of(&takes), lines);
         takes.on(&custom(1));
-        for (place, elsewhere) in [(Place::Local, false), (Place::Remote, true)] {
+        let remote = Service::ALL.map(|service| (Place::Remote(service), Some(service)));
+        for (place, expected) in [(Place::Local, None)].into_iter().chain(remote) {
             takes.on(&custom(1));
             takes.on(&Event::Formatting {
                 take,
@@ -600,7 +605,9 @@ mod tests {
                 context,
             });
             assert_eq!(context_of(&takes), lines);
-            assert!(matches!(takes.view(), View::Formatting { remote, .. } if remote == elsewhere));
+            assert!(
+                matches!(takes.view(), View::Formatting { service, .. } if service == expected)
+            );
         }
         // The next take starts without it.
         takes.on(&recording(2));

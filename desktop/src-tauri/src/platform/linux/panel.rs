@@ -259,6 +259,11 @@ impl Inner {
     }
 }
 
+/// Linux does not say whether a screen reader runs.
+pub fn voice_over() -> bool {
+    false
+}
+
 /// Asks a screen reader to say `text`, also while another app is in front. Call it on the main thread.
 pub fn announce(text: &str) {
     const SIGNAL: &str = "announcement";
