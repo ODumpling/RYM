@@ -137,6 +137,8 @@ RYM lives in the menu bar and has no Dock icon. The icon shows whether RYM is re
 
 RYM records from the input that macOS uses, unless you choose another microphone in the menu. While that one is not connected, RYM uses the input of macOS again.
 
+While you dictate, RYM pauses what plays in an app that the media keys control, such as Spotify or a video in a browser, and lets it play on when the recording ends. It also mutes the output of the Mac meanwhile, for sound that cannot pause, such as a call. What you had paused or muted yourself stays so.
+
 The window has four pages: Home with the status and the [saved dictations](#history), Dictate with the [modes](#modes), Meetings, and [Vocabulary](#vocabulary). Settings opens over the page, from the sidebar or with Command-Comma.
 
 - The first time, the window opens at Home and shows the [permissions](#permissions) that RYM needs. macOS asks for one only when you choose Allow… next to it. Dictation starts when all are allowed. If Home lists another problem, solve it and choose Check Again.
@@ -453,6 +455,10 @@ It also needs the speaker model and the language model. It presses keys and play
 - The microphone is off between takes and needs 35 to 55 ms to start, so a word spoken at the very moment of the press can lose its first sound.
 - Clips over 30 s take longer: a 40 s clip took 1.7 s. Parakeet and Cohere Transcribe get a long clip in parts of up to 25 s, cut at pauses, because Cohere Transcribe (03-2026) skipped words in a clip of a minute.
 - Some apps, such as many terminals, do not expose their text. Pastes there are always unconfirmed and keep the transcript on the clipboard for 2 s.
+- RYM pauses only the one app that the media keys control. If several play, the others go on, muted.
+- macOS cannot mute some outputs, such as most displays. What RYM cannot pause is heard there while you dictate.
+- If RYM crashes or is killed during a recording, the Mac stays muted and paused until you change that.
+- macOS has no public way to pause other apps, so RYM uses a private one, which an update of macOS can break. RYM then only mutes.
 - While a password field has focus, macOS hides every key but the modifier keys from `rym`. A hold still ends when you release the key. A hands-free recording with one of F13 to F20 goes on until you press the key outside the field, or choose Pause.
 - In a meeting without headphones, your microphone also hears the others from the loudspeakers, so their words are on both tracks.
 - If an app stalls for a moment, macOS can stop giving its sound to RYM. RYM notices and starts again, but a second of that app is missing, or more if another app plays as well.

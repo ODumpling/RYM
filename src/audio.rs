@@ -11,7 +11,9 @@ use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAud
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
 
-pub use crate::meeting::core_audio::{InputDevice, default_input_name, inputs, watch_inputs};
+pub use crate::meeting::core_audio::{
+    InputDevice, default_input_name, inputs, mute_output, watch_inputs,
+};
 
 /// Mono samples at [`Clip::RATE`].
 #[derive(Clone, Debug)]
