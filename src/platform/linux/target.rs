@@ -27,6 +27,24 @@ impl Target {
     }
 }
 
+/// The app that has the focus, by the ID that its windows give to the desktop.
+pub fn app() -> Option<String> {
+    Desktop::connect().ok()?.app().ok()?
+}
+
+/// Calls back each time that another app has the focus. Returns when the desktop is gone, or at once if
+/// it does not tell.
+pub fn watch_app(mut changed: impl FnMut()) {
+    let Ok(desktop) = Desktop::connect() else {
+        return;
+    };
+    let mut known = None;
+    while let Ok(next) = desktop.next_app(known.as_deref()) {
+        known = next;
+        changed();
+    }
+}
+
 /// Wayland keeps what was selected last in any window, which need not be the focused one. So RYM does
 /// not take that for the selection.
 pub fn selected_text(_limit: usize) -> Result<String, Unavailable> {
